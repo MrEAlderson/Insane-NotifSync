@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -34,7 +33,6 @@ class MessengerSyncService : NotificationListenerService() {
     private lateinit var networkReceiver: NetworkReceiver
     lateinit var notificationManager: NotificationManager
 
-    private var isForeground = false
     private var isListenerConnected = false
     private val processedContentHashCache = LruCache<Int, Long>(50)
     private val recentlyRemovedIds = LruCache<String, Long>(50)
@@ -74,6 +72,16 @@ class MessengerSyncService : NotificationListenerService() {
         }.launchIn(scope)
 
         app.connectionManager.incomingEvents.onEach { event ->
+            if (!app.settingsManager.showNotifications) {
+                when (event) {
+                    is SyncEvent.NotificationAbsolute,
+                    is SyncEvent.NotificationDelta,
+                    is SyncEvent.NotificationRemoved,
+                    is SyncEvent.NotificationSwipeRequest,
+                    is SyncEvent.NotificationActionRequest -> return@onEach
+                    else -> {}
+                }
+            }
             when (event) {
                 is SyncEvent.NotificationAbsolute -> handleIncomingAbsolute(event)
                 is SyncEvent.NotificationDelta -> handleIncomingDelta(event)
@@ -99,6 +107,12 @@ class MessengerSyncService : NotificationListenerService() {
         app.settingsManager.settingsChanged.onEach {
             updateStatusNotification(app.connectionManager.connectionStatus.value)
             refreshMirroredNotifications()
+        }.launchIn(scope)
+
+        app.settingsManager.showNotificationsFlow.onEach { enabled ->
+            if (!enabled) {
+                clearMirroredNotifications()
+            }
         }.launchIn(scope)
 
         app.syncController.onNetworkChanged()
@@ -152,6 +166,7 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleIncomingAbsolute(event: SyncEvent.NotificationAbsolute) {
+        if (!app.settingsManager.showNotifications) return
         val peerId = app.connectionManager.currentPeerId ?: return
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
 
@@ -162,6 +177,7 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleIncomingDelta(event: SyncEvent.NotificationDelta) {
+        if (!app.settingsManager.showNotifications) return
         receiveProcessor.handle(event)
     }
 
@@ -188,10 +204,12 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        try {
-            app.overlayManager.onLocalNotificationPosted(sbn)
-        } catch (e: Exception) {
-            Log.e("SyncService", "Failed to post to overlay manager", e)
+        scope.launch(Dispatchers.Default) {
+            try {
+                app.overlayManager.onLocalNotificationPosted(sbn)
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to post to overlay manager", e)
+            }
         }
     }
 
@@ -208,6 +226,8 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        updateStatusNotification(app.connectionManager.connectionStatus.value)
+
         when (intent?.action) {
             ACTION_REMOTE_INPUT -> {
                 val packageName = intent.getStringExtra("packageName") ?: return START_NOT_STICKY
@@ -258,17 +278,23 @@ class MessengerSyncService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         super.onNotificationRemoved(sbn, rankingMap, reason)
-        try {
-            app.overlayManager.onLocalNotificationRemoved(sbn.key)
-        } catch (e: Exception) {
-            Log.e("SyncService", "Failed to remove from overlay manager", e)
+        scope.launch(Dispatchers.Default) {
+            try {
+                app.overlayManager.onLocalNotificationRemoved(sbn.key)
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to remove from overlay manager", e)
+            }
         }
     }
 
     private fun checkAndStartOverlayService() {
         if (app.settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
-            val intent = Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
-            startService(intent)
+            try {
+                val intent = Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
+                startService(intent)
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to start NotificationOverlayService", e)
+            }
         }
     }
 
@@ -279,16 +305,17 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun updateStatusNotification(status: ConnectionStatus) {
-        if (!app.settingsManager.showPersistentNotification || status is ConnectionStatus.Idle) {
-            if (isForeground) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                isForeground = false
-            }
-            return
+        if (!::notificationManager.isInitialized) {
+            notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         }
 
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-            Log.w("SyncService", "Notifications are disabled, skipping foreground notification")
+        if (!app.settingsManager.showPersistentNotification || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {}
+            try {
+                notificationManager.cancel(STATUS_NOTIFICATION_ID)
+            } catch (_: Exception) {}
             return
         }
 
@@ -309,22 +336,24 @@ class MessengerSyncService : NotificationListenerService() {
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
-        if (!isForeground) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(STATUS_NOTIFICATION_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                } else {
-                    startForeground(STATUS_NOTIFICATION_ID, builder.build())
-                }
-                isForeground = true
-            } catch (e: Exception) {
-                Log.e("SyncService", "Failed to start foreground", e)
+        val notification = builder.build()
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    STATUS_NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(STATUS_NOTIFICATION_ID, notification)
             }
-        } else {
+        } catch (e: Exception) {
+            Log.e("SyncService", "Failed to start foreground notification, falling back to notify()", e)
             try {
-                notificationManager.notify(STATUS_NOTIFICATION_ID, builder.build())
-            } catch (e: Exception) {
-                Log.e("SyncService", "Failed to update notification", e)
+                notificationManager.notify(STATUS_NOTIFICATION_ID, notification)
+            } catch (e2: Exception) {
+                Log.e("SyncService", "Failed to post notification fallback", e2)
             }
         }
     }

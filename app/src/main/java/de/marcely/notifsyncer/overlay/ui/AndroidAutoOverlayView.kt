@@ -220,40 +220,58 @@ private fun isPhoneNumber(text: String): Boolean {
     return Regex("^\\+?[0-9\\s\\-()]{5,25}$").matches(trimmed)
 }
 
-private fun getConfirmPrompt(displayName: String, text: String): String {
-    val isPhone = isPhoneNumber(displayName)
-    return when (Locale.getDefault().language) {
-        "de" -> if (isPhone) "An die Person senden: $text?" else "$displayName: $text?"
-        "fr" -> if (isPhone) "Envoyer à la personne : $text ?" else "$displayName : $text ?"
-        "es" -> if (isPhone) "¿Enviar a la persona: $text?" else "$displayName: $text?"
-        else -> if (isPhone) "Send to the person: $text?" else "Send to $displayName: $text?"
+object OverlayVoiceTranslations {
+    private fun getLang(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
+        val ttsLocale = tts?.voice?.locale ?: tts?.language
+        val langTag = primaryLang ?: ttsLocale?.toLanguageTag() ?: Locale.getDefault().toLanguageTag()
+        return Locale.forLanguageTag(langTag).language.lowercase(Locale.ROOT)
     }
-}
 
-private fun getOkSentText(): String {
-    return when (Locale.getDefault().language) {
-        "de" -> "Gesendet"
-        "fr" -> "Envoyé"
-        "es" -> "Enviado"
-        else -> "Sent"
+    fun getSays(sender: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "$sender schrieb"
+            "fr" -> "$sender a dit"
+            "es" -> "$sender dice"
+            else -> "$sender says"
+        }
     }
-}
 
-private fun getTryAgainText(): String {
-    return when (Locale.getDefault().language) {
-        "de" -> "Nochmal"
-        "fr" -> "Encore"
-        "es" -> "Otra vez"
-        else -> "Again"
+    fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        val isPhone = isPhoneNumber(displayName)
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> if (isPhone) "An die Person senden: $text?" else "An $displayName senden: $text?"
+            "fr" -> if (isPhone) "Envoyer à la personne : $text ?" else "Envoyer à $displayName : $text ?"
+            "es" -> if (isPhone) "¿Enviar a la persona: $text?" else "¿Enviar a $displayName: $text?"
+            else -> if (isPhone) "Send to the person: $text?" else "Send to $displayName: $text?"
+        }
     }
-}
 
-private fun getNothingSentText(): String {
-    return when (Locale.getDefault().language) {
-        "de" -> "Abgebrochen"
-        "fr" -> "Annulé"
-        "es" -> "Cancelado"
-        else -> "Canceled"
+    fun getOkSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Gesendet"
+            "fr" -> "Envoyé"
+            "es" -> "Enviado"
+            else -> "Sent"
+        }
+    }
+
+    fun getTryAgainText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Nochmal"
+            "fr" -> "Encore"
+            "es" -> "Otra vez"
+            else -> "Again"
+        }
+    }
+
+    fun getNothingSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Abgebrochen"
+            "fr" -> "Annulé"
+            "es" -> "Cancelado"
+            else -> "Canceled"
+        }
     }
 }
 
@@ -711,7 +729,7 @@ private fun AndroidAutoNotificationCard(
 
                     Column {
                         Text(
-                            text = item.appName,
+                            text = if (item.isConversation && item.title.isNotBlank()) item.title else item.appName,
                             color = Color(0xFF9095A6),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -732,10 +750,9 @@ private fun AndroidAutoNotificationCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Notification Title
-            if (item.title.isNotBlank()) {
+            // Notification Title (Hidden if it's a conversation message)
+            if (item.title.isNotBlank() && !item.isConversation) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = item.title,
                     color = Color.White,
@@ -822,39 +839,9 @@ private fun AndroidAutoNotificationCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Action Buttons (with fallback reply action if missing)
-            val replyAction = item.actions.find { it.isReply } ?: if (item.isSocialMedia || item.title.isNotBlank()) {
-                val actionWithInput = item.sbn?.notification?.actions?.find { it.remoteInputs != null && it.remoteInputs.isNotEmpty() }
-                OverlayNotificationAction(
-                    title = "Reply",
-                    isReply = true,
-                    onPerform = { text ->
-                        if (!text.isNullOrBlank() && item.sbn != null && actionWithInput != null) {
-                            try {
-                                val remoteInput = actionWithInput.remoteInputs.find { it.resultKey != null }
-                                if (remoteInput != null) {
-                                    val bundle = Bundle().apply { putCharSequence(remoteInput.resultKey, text) }
-                                    val intent = Intent()
-                                    android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
-                                    actionWithInput.actionIntent.send(context, 0, intent)
-                                } else {
-                                    actionWithInput.actionIntent.send()
-                                }
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        } else if (!text.isNullOrBlank() && item.remoteState != null) {
-                            (context.applicationContext as de.marcely.notifsyncer.MessengerApp).connectionManager.sendEvent(
-                                SyncEvent.NotificationActionRequest(
-                                    item.remoteState.branding.pkgName,
-                                    item.remoteState.id,
-                                    0,
-                                    text
-                                )
-                            )
-                        }
-                    }
-                )
+            // Action Buttons (Reply action only if it's an actual conversation with a reply action)
+            val replyAction = if (item.isConversation) {
+                item.actions.find { it.isReply }
             } else null
 
             val onPerformReply: (String) -> Unit = { text ->
@@ -891,7 +878,7 @@ private fun AndroidAutoNotificationCard(
                                     isListeningConvo = true
                                     playSound(SoundType.BLINK)
                                     val textToSpeak = unreadReceivedMessages.joinToString(". ") { msg ->
-                                        val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") "${msg.sender} says" else ""
+                                        val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") OverlayVoiceTranslations.getSays(msg.sender, tts, speechLanguages) else ""
                                         if (sender.isNotBlank()) "$sender: ${msg.text}" else msg.text
                                     }
                                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -999,10 +986,10 @@ private fun AndroidAutoNotificationCard(
                                                     if (replyText.isNotBlank()) {
                                                         voiceState = VoiceState.CONFIRMING
                                                         val displayName = item.title.takeIf { it.isNotBlank() && it != item.appName } ?: item.appName
-                                                        val prompt = getConfirmPrompt(displayName, replyText)
+                                                        val prompt = OverlayVoiceTranslations.getConfirmPrompt(displayName, replyText, tts, speechLanguages)
                                                         tts?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, null)
                                                     } else {
-                                                        tts?.speak(getNothingSentText(), TextToSpeech.QUEUE_FLUSH, null, null)
+                                                        tts?.speak(OverlayVoiceTranslations.getNothingSentText(tts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
                                                         voiceState = VoiceState.IDLE
                                                         replyText = ""
                                                         isReplying = false
@@ -1041,13 +1028,14 @@ private fun AndroidAutoNotificationCard(
                                                 override fun onEvent(eventType: Int, params: Bundle?) {}
                                             })
                                             val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
-                                            val allLangs = speechLanguages.filter { it.isNotBlank() }.joinToString(",")
+                                            val langCode = primaryLang.replace('_', '-')
+                                            val altLangCode = primaryLang.replace('-', '_')
+                                            val baseLang = if (primaryLang.contains("-")) primaryLang.substringBefore("-") else if (primaryLang.contains("_")) primaryLang.substringBefore("_") else primaryLang
+                                            val allLangs = (speechLanguages.filter { it.isNotBlank() } + listOf(langCode, altLangCode, baseLang)).distinct().joinToString(",")
                                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang)
-                                                if (allLangs.isNotBlank()) {
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, allLangs)
-                                                }
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, allLangs)
                                                 putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                                                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                                                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
@@ -1175,7 +1163,7 @@ private fun AndroidAutoNotificationCard(
                             Button(
                                 onClick = {
                                     playSound(SoundType.INVERTED_BLINK)
-                                    tts?.speak(getOkSentText(), TextToSpeech.QUEUE_FLUSH, null, null)
+                                    tts?.speak(OverlayVoiceTranslations.getOkSentText(tts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
                                     onPerformReply(replyText)
                                     voiceState = VoiceState.IDLE
                                     isReplying = false
@@ -1189,7 +1177,7 @@ private fun AndroidAutoNotificationCard(
                             Button(
                                 onClick = {
                                     playSound(SoundType.BLINK)
-                                    tts?.speak(getTryAgainText(), TextToSpeech.QUEUE_FLUSH, null, null)
+                                    tts?.speak(OverlayVoiceTranslations.getTryAgainText(tts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
                                     replyText = ""
                                     voiceState = VoiceState.LISTENING
                                     lastSpeechTime = System.currentTimeMillis()
@@ -1231,10 +1219,10 @@ private fun AndroidAutoNotificationCard(
                                                     if (replyText.isNotBlank()) {
                                                         voiceState = VoiceState.CONFIRMING
                                                         val dName = item.title.takeIf { it.isNotBlank() && it != item.appName } ?: item.appName
-                                                        val prompt = getConfirmPrompt(dName, replyText)
+                                                        val prompt = OverlayVoiceTranslations.getConfirmPrompt(dName, replyText, tts, speechLanguages)
                                                         tts?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, null)
                                                     } else {
-                                                        tts?.speak(getNothingSentText(), TextToSpeech.QUEUE_FLUSH, null, null)
+                                                        tts?.speak(OverlayVoiceTranslations.getNothingSentText(tts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
                                                         voiceState = VoiceState.IDLE
                                                         replyText = ""
                                                         isReplying = false
@@ -1312,7 +1300,7 @@ private fun AndroidAutoNotificationCard(
                                     } catch (_: Exception) {}
                                     speechRecognizer = null
                                     playSound(SoundType.INVERTED_BLINK)
-                                    tts?.speak(getNothingSentText(), TextToSpeech.QUEUE_FLUSH, null, null)
+                                    tts?.speak(OverlayVoiceTranslations.getNothingSentText(tts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
                                     voiceState = VoiceState.IDLE
                                     replyText = ""
                                     isReplying = false

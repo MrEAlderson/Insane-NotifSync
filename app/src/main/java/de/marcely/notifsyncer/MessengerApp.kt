@@ -35,13 +35,18 @@ class MessengerApp : Application() {
 
         try {
             val intent = android.content.Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                startForegroundService(intent)
-            } else {
-                startService(intent)
-            }
+            startService(intent)
         } catch (e: Exception) {
             Log.e("MessengerApp", "Failed to start MessengerSyncService", e)
+        }
+
+        if (settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
+            try {
+                val intent = android.content.Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
+                startService(intent)
+            } catch (e: Exception) {
+                Log.e("MessengerApp", "Failed to start NotificationOverlayService", e)
+            }
         }
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
@@ -56,6 +61,14 @@ class MessengerApp : Application() {
             override fun onActivityStarted(activity: Activity) {
                 activeActivities++
                 isAppInForeground = true
+                if (settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(activity)) {
+                    try {
+                        val intent = android.content.Intent(activity, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
+                        activity.startService(intent)
+                    } catch (e: Exception) {
+                        Log.e("MessengerApp", "Failed to start NotificationOverlayService", e)
+                    }
+                }
             }
             override fun onActivityStopped(activity: Activity) {
                 activeActivities--

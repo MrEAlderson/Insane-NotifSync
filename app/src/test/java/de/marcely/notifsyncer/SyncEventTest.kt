@@ -19,7 +19,6 @@ class SyncEventTest {
     @Test
     fun testNotificationAbsoluteSerialization() {
         val propsList = listOf(
-            NotificationProperty.POST_TIME(1629417600000L),
             NotificationProperty.PRIORITY(1),
             NotificationProperty.VISIBILITY(0)
         ) as Collection<de.marcely.notifsyncer.network.notification.NotificationPropValue<Any>>

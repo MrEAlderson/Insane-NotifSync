@@ -7,10 +7,12 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.core.app.NotificationCompat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,23 +67,19 @@ class NotificationOverlayService : Service() {
         app = application as MessengerApp
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-        lifecycleOwner.onCreate()
-        lifecycleOwner.onStart()
-
         if (!Settings.canDrawOverlays(this) || !app.settingsManager.overlayEnabled) {
             stopSelf()
             return
         }
 
+        lifecycleOwner.onCreate()
+        lifecycleOwner.onStart()
+
         setupViews()
 
         try {
             val intent = Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
-            } else {
-                startService(intent)
-            }
+            startService(intent)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -174,10 +172,18 @@ class NotificationOverlayService : Service() {
 
         setupDragTouchListener(floatingComposeView!!, floatingParams)
 
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w("NotificationOverlayService", "Overlay permission not granted, stopping service.")
+            stopSelf()
+            return
+        }
+
         try {
             windowManager.addView(floatingComposeView, floatingParams)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e("NotificationOverlayService", "Failed to add floating compose view to window manager", e)
+            stopSelf()
+            return
         }
 
         // Setup Panel View
@@ -279,11 +285,7 @@ class NotificationOverlayService : Service() {
         if (expand) {
             try {
                 val intent = Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
-                }
+                startService(intent)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     android.service.notification.NotificationListenerService.requestRebind(
                         android.content.ComponentName(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
@@ -296,6 +298,11 @@ class NotificationOverlayService : Service() {
             app.overlayManager.checkConsistency()
             app.overlayManager.markAllAsSeen()
             setupPanelParams()
+
+            if (!Settings.canDrawOverlays(this)) {
+                Log.w("NotificationOverlayService", "Overlay permission lost, cannot toggle panel.")
+                return
+            }
 
             if (!isPanelAdded && panelComposeView != null) {
                 try {

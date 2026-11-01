@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -58,9 +59,10 @@ class NotificationOverlayManager(private val context: Context) {
         _rawNotifications,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
         app.settingsManager.overlayTypeFilterFlow,
+        app.settingsManager.overlayHideNonConversationsFlow,
         app.settingsManager.settingsChanged
-    ) { notifications, includeLocal, typeFilter, _ ->
-        filterNotifications(notifications.values, includeLocal, typeFilter)
+    ) { notifications, includeLocal, typeFilter, hideNonConvos, _ ->
+        filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
@@ -68,9 +70,9 @@ class NotificationOverlayManager(private val context: Context) {
         _unseenKeys,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
         app.settingsManager.overlayTypeFilterFlow,
-        app.settingsManager.settingsChanged
-    ) { notifications, unseen, includeLocal, typeFilter, _ ->
-        val filtered = filterNotifications(notifications.values, includeLocal, typeFilter)
+        app.settingsManager.overlayHideNonConversationsFlow
+    ) { notifications, unseen, includeLocal, typeFilter, hideNonConvos ->
+        val filtered = filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos)
         val filteredKeys = filtered.map { it.key }.toSet()
         unseen.count { filteredKeys.contains(it) }
     }.stateIn(scope, SharingStarted.Eagerly, 0)
@@ -78,15 +80,19 @@ class NotificationOverlayManager(private val context: Context) {
     private fun filterNotifications(
         items: Collection<OverlayNotificationItem>,
         includeLocal: Boolean,
-        typeFilter: OverlayTypeFilter
+        typeFilter: OverlayTypeFilter,
+        hideNonConvos: Boolean
     ): List<OverlayNotificationItem> {
         val list = items.filter { item ->
             if (!item.isRemote && !includeLocal) {
                 return@filter false
             }
+            if (hideNonConvos && !item.isConversation) {
+                return@filter false
+            }
             when (typeFilter) {
                 OverlayTypeFilter.ALL -> true
-                OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> item.isSocialMedia
+                OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> item.isSocialMedia || item.isConversation
             }
         }
 
@@ -268,6 +274,18 @@ class NotificationOverlayManager(private val context: Context) {
             )
         }
 
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val flags = sbn.notification.flags
+        val isConversation = isConversationNotification(
+            packageName = sbn.packageName,
+            category = sbn.notification.category,
+            flags = flags,
+            extras = extras,
+            actions = actions,
+            title = title,
+            text = text
+        )
+
         val item = OverlayNotificationItem(
             key = key,
             packageName = sbn.packageName,
@@ -277,11 +295,12 @@ class NotificationOverlayManager(private val context: Context) {
             avatarBitmap = avatarBitmap,
             title = title,
             text = text,
-            subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            subText = subText,
             postTime = sbn.postTime,
             isRemote = false,
             remoteDeviceName = null,
             isSocialMedia = isSocial,
+            isConversation = isConversation,
             actions = actions,
             sbn = sbn,
             remoteState = null
@@ -351,6 +370,18 @@ class NotificationOverlayManager(private val context: Context) {
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
         val peerName = peerInfo?.name ?: "Remote Device"
 
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val flags: Int = state.props.getProp(NotificationProperty.FLAGS) ?: 0
+        val isConversation = isConversationNotification(
+            packageName = state.branding.pkgName,
+            category = category,
+            flags = flags,
+            extras = extras,
+            actions = actions,
+            title = title,
+            text = text
+        )
+
         val item = OverlayNotificationItem(
             key = key,
             packageName = state.branding.pkgName,
@@ -359,11 +390,12 @@ class NotificationOverlayManager(private val context: Context) {
             appIcon = getAppIcon(state.branding.pkgName),
             title = title,
             text = text,
-            subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            subText = subText,
             postTime = postTime,
             isRemote = true,
             remoteDeviceName = peerName,
             isSocialMedia = isSocial,
+            isConversation = isConversation,
             actions = actions,
             sbn = null,
             remoteState = state
@@ -441,6 +473,42 @@ class NotificationOverlayManager(private val context: Context) {
         } catch (e: Exception) {
             Log.e("NotificationOverlayManager", "Failed to execute local action", e)
         }
+    }
+
+    private fun isGroupSummary(flags: Int): Boolean {
+        return (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+    }
+
+    private fun isConversationNotification(
+        packageName: String,
+        category: String?,
+        flags: Int,
+        extras: Bundle,
+        actions: List<OverlayNotificationAction>,
+        title: String,
+        text: String
+    ): Boolean {
+        if (isGroupSummary(flags)) {
+            return false
+        }
+
+        val hasMessagingStyle = extras.containsKey(Notification.EXTRA_MESSAGES) ||
+                extras.containsKey("android.messagingStyleUser") ||
+                extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && extras.containsKey(Notification.EXTRA_HISTORIC_MESSAGES))
+
+        if (hasMessagingStyle) return true
+
+        val hasReplyAction = actions.any { it.isReply }
+        if (hasReplyAction) return true
+
+        if (category == Notification.CATEGORY_MESSAGE) return true
+
+        if (isSocialMediaApp(packageName, category, extras) && title.isNotBlank() && text.isNotBlank()) {
+            return true
+        }
+
+        return false
     }
 
     private fun isSocialMediaApp(packageName: String, category: String?, extras: Bundle): Boolean {

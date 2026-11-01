@@ -12,6 +12,7 @@ import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 class NotificationPropValueSerializer(
     private val context: Context?
 ) : KSerializer<NotificationPropValue<Any>> {

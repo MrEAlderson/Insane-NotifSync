@@ -53,12 +53,9 @@ class SettingsManager(private val context: Context) {
     }
 
     var stealthModeEnabled: Boolean
-        get() = prefs.getBoolean("stealth_mode", false)
-        set(value) {
-            // Using commit() instead of apply() to ensure the file is written to disk immediately
-            // for the Xposed module (XSharedPreferences) to pick up the change.
-            prefs.edit(commit = true) { putBoolean("stealth_mode", value) }
-            
+        get() = false
+        set(_) {
+            prefs.edit(commit = true) { putBoolean("stealth_mode", false) }
             _settingsChanged.tryEmit(Unit)
         }
 
@@ -78,8 +75,20 @@ class SettingsManager(private val context: Context) {
         get() = prefs.getBoolean("swipe_sync", true)
         set(value) = prefs.edit().putBoolean("swipe_sync", value).apply()
 
+    val showNotificationsFlow = MutableStateFlow(showNotifications)
+
+    var showNotifications: Boolean
+        get() = prefs.getBoolean("show_notifications", true)
+        set(value) {
+            prefs.edit().putBoolean("show_notifications", value).apply()
+            showNotificationsFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     val overlayEnabledFlow = MutableStateFlow(overlayEnabled)
     val overlayIncludeLocalDeviceFlow = MutableStateFlow(overlayIncludeLocalDevice)
+    val overlayHideNonConversationsFlow = MutableStateFlow(overlayHideNonConversations)
+    val overlayAutoStartFlow = MutableStateFlow(overlayAutoStart)
     val overlayTypeFilterFlow = MutableStateFlow(overlayTypeFilter)
     val overlayPanelPositionFlow = MutableStateFlow(overlayPanelPosition)
     val overlayPanelSizePercentFlow = MutableStateFlow(overlayPanelSizePercent)
@@ -87,6 +96,22 @@ class SettingsManager(private val context: Context) {
     val overlaySimpleNotificationCenterFlow = MutableStateFlow(prefs.getBoolean("overlay_simple_notif_center", false))
     val overlayReplaceTextWithVoiceFlow = MutableStateFlow(prefs.getBoolean("overlay_replace_text_with_voice", false))
     val overlaySpeechLanguageFlow = MutableStateFlow(prefs.getString("overlay_speech_language", "") ?: "")
+
+    var overlayHideNonConversations: Boolean
+        get() = prefs.getBoolean("overlay_hide_non_conversations", true)
+        set(value) {
+            prefs.edit().putBoolean("overlay_hide_non_conversations", value).apply()
+            overlayHideNonConversationsFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    var overlayAutoStart: Boolean
+        get() = prefs.getBoolean("overlay_auto_start", true)
+        set(value) {
+            prefs.edit().putBoolean("overlay_auto_start", value).apply()
+            overlayAutoStartFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 
     var overlaySimpleNotificationCenter: Boolean
         get() = prefs.getBoolean("overlay_simple_notif_center", false)

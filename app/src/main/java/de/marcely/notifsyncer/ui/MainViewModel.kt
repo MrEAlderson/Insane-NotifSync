@@ -45,6 +45,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showPersistentNotification = MutableStateFlow(app.settingsManager.showPersistentNotification)
     val showPersistentNotification = _showPersistentNotification.asStateFlow()
 
+    private val _showNotifications = MutableStateFlow(app.settingsManager.showNotifications)
+    val showNotifications = _showNotifications.asStateFlow()
+
     private val _selectedRole = MutableStateFlow(app.settingsManager.selectedRole)
     val selectedRole = _selectedRole.asStateFlow()
 
@@ -59,6 +62,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _overlayIncludeLocalDevice = MutableStateFlow(app.settingsManager.overlayIncludeLocalDevice)
     val overlayIncludeLocalDevice = _overlayIncludeLocalDevice.asStateFlow()
+
+    private val _overlayHideNonConversations = MutableStateFlow(app.settingsManager.overlayHideNonConversations)
+    val overlayHideNonConversations = _overlayHideNonConversations.asStateFlow()
+
+    private val _overlayAutoStart = MutableStateFlow(app.settingsManager.overlayAutoStart)
+    val overlayAutoStart = _overlayAutoStart.asStateFlow()
 
     private val _overlayTypeFilter = MutableStateFlow(app.settingsManager.overlayTypeFilter)
     val overlayTypeFilter = _overlayTypeFilter.asStateFlow()
@@ -295,6 +304,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showPersistentNotification.value = show
     }
 
+    fun setShowNotifications(enabled: Boolean) {
+        app.settingsManager.showNotifications = enabled
+        _showNotifications.value = enabled
+    }
+
     fun setOverlayEnabled(enabled: Boolean) {
         app.settingsManager.overlayEnabled = enabled
         _overlayEnabled.value = enabled
@@ -370,6 +384,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOverlaySpeechLanguages(languages: Set<String>) {
         app.settingsManager.overlaySpeechLanguages = languages
         _overlaySpeechLanguages.value = languages
+    }
+
+    fun setOverlayHideNonConversations(enabled: Boolean) {
+        app.settingsManager.overlayHideNonConversations = enabled
+        _overlayHideNonConversations.value = enabled
+    }
+
+    fun setOverlayAutoStart(enabled: Boolean) {
+        app.settingsManager.overlayAutoStart = enabled
+        _overlayAutoStart.value = enabled
     }
 
     fun refreshConnection(deviceId: String) {

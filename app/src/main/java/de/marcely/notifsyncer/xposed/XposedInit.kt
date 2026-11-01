@@ -50,19 +50,9 @@ class XposedInit : XposedModule() {
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         logMsg(
             Log.INFO,
-            "[SystemServerStarting]: Initializing Notification Spoofing hooks in system_server"
+            "[SystemServerStarting]: Xposed hooks are completely disabled."
         )
-        val classLoader = param.classLoader
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            logMsg(
-                Log.WARN,
-                "System server notification spoofing requires Android O (API 26) or higher"
-            )
-            return
-        }
-
-        registerAllHooks(classLoader)
+        return
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

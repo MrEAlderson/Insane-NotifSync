@@ -21,27 +21,33 @@ class ValueType<T>(
 
 
     constructor(serializer: KSerializer<T>) :
-            this({ _ -> serializer }, { ValueDelta.simple(it) })
+            this({ _ -> serializer }, { ValueDelta.simple(it) }) {
+        cachedSerializer = serializer
+    }
 
     constructor(serializer: KSerializer<T>, deltaFactory: (ValueType<T>) -> ValueDelta<T>) :
-            this({ _ -> serializer }, deltaFactory)
+            this({ _ -> serializer }, deltaFactory) {
+        cachedSerializer = serializer
+    }
 
     fun getSerializer(context: Context?): KSerializer<T> {
-        return cachedSerializer ?: run {
-            val dummyContext = context ?: try {
-                val activityThreadClass = Class.forName("android.app.ActivityThread")
-                val method = activityThreadClass.getMethod("currentApplication")
-                method.invoke(null) as? Context
-            } catch (_: Exception) { null }
-            if (dummyContext != null) {
-                serializerFactory(dummyContext)
-            } else {
-                @Suppress("UNCHECKED_CAST")
-                (String.serializer() as KSerializer<T>)
-            }
-        }.also {
-            cachedSerializer = it
+        cachedSerializer?.let { return it }
+        val dummyContext = context ?: try {
+            val activityThreadClass = Class.forName("android.app.ActivityThread")
+            val method = activityThreadClass.getMethod("currentApplication")
+            method.invoke(null) as? Context
+        } catch (_: Exception) { null }
+
+        if (dummyContext != null) {
+            try {
+                val s = serializerFactory(dummyContext)
+                cachedSerializer = s
+                return s
+            } catch (_: Exception) {}
         }
+
+        @Suppress("UNCHECKED_CAST")
+        return String.serializer() as KSerializer<T>
     }
 
     fun getDelta(): ValueDelta<T> {

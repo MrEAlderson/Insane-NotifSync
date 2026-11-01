@@ -54,4 +54,40 @@ class NotificationOverlayManagerTest {
         assertFalse(item.isRemote)
         assertTrue(item.isSocialMedia)
     }
+
+    @Test
+    fun testNonConversationItemCreation() {
+        val systemItem = OverlayNotificationItem(
+            key = "local_com.android.systemui_456",
+            packageName = "com.android.systemui",
+            notificationId = 456,
+            appName = "System UI",
+            title = "Charging",
+            text = "80% - 15 min until full",
+            isRemote = false,
+            isSocialMedia = false,
+            isConversation = false
+        )
+
+        assertFalse(systemItem.isSocialMedia)
+        assertFalse(systemItem.isConversation)
+    }
+
+    @Test
+    fun testConversationItemCreation() {
+        val convoItem = OverlayNotificationItem(
+            key = "local_com.whatsapp_789",
+            packageName = "com.whatsapp",
+            notificationId = 789,
+            appName = "WhatsApp",
+            title = "Alice",
+            text = "Hello!",
+            isRemote = false,
+            isSocialMedia = true,
+            isConversation = true
+        )
+
+        assertTrue(convoItem.isSocialMedia)
+        assertTrue(convoItem.isConversation)
+    }
 }

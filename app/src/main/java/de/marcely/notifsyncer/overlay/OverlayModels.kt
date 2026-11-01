@@ -49,6 +49,7 @@ data class OverlayNotificationItem(
     val isRemote: Boolean,
     val remoteDeviceName: String? = null,
     val isSocialMedia: Boolean,
+    val isConversation: Boolean = false,
     val actions: List<OverlayNotificationAction> = emptyList(),
     val messages: List<OverlayConversationMessage> = emptyList(),
     val sbn: StatusBarNotification? = null,
