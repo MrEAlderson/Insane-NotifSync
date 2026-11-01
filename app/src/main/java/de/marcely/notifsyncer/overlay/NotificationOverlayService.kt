@@ -1,0 +1,459 @@
+package de.marcely.notifsyncer.overlay
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
+import de.marcely.notifsyncer.overlay.ui.FloatingIconView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlin.math.hypot
+
+class NotificationOverlayService : Service() {
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private lateinit var app: MessengerApp
+    private lateinit var windowManager: WindowManager
+
+    private var floatingComposeView: ComposeView? = null
+    private var panelComposeView: ComposeView? = null
+
+    private lateinit var floatingParams: WindowManager.LayoutParams
+    private lateinit var panelParams: WindowManager.LayoutParams
+
+    private var isPanelExpanded by mutableStateOf(false)
+    private var isPanelAdded = false
+
+    private val lifecycleOwner = OverlayLifecycleOwner()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        app = application as MessengerApp
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        lifecycleOwner.onCreate()
+        lifecycleOwner.onStart()
+
+        if (!Settings.canDrawOverlays(this) || !app.settingsManager.overlayEnabled) {
+            stopSelf()
+            return
+        }
+
+        setupViews()
+
+        try {
+            val intent = Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        app.overlayManager.checkConsistency()
+
+        app.settingsManager.overlayEnabledFlow.onEach { enabled ->
+            if (!enabled) {
+                stopSelf()
+            }
+        }.launchIn(scope)
+
+        app.settingsManager.settingsChanged.onEach {
+            updateViews()
+        }.launchIn(scope)
+
+        app.settingsManager.overlayIconSizeDpFlow.onEach { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelPositionFlow.onEach { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelSizePercentFlow.onEach { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelMarginDpFlow.onEach { updateViews() }.launchIn(scope)
+    }
+
+    override fun onDestroy() {
+        removeViews()
+        lifecycleOwner.onDestroy()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun setupViews() {
+        // Setup Floating Icon View
+        val iconSizeDp = app.settingsManager.overlayIconSizeDp
+        val iconSizePx = (iconSizeDp * resources.displayMetrics.density).toInt() + 32
+
+        val initialX = if (app.settingsManager.overlayIconX != -1) {
+            app.settingsManager.overlayIconX
+        } else {
+            resources.displayMetrics.widthPixels - iconSizePx - 32
+        }
+
+        val initialY = if (app.settingsManager.overlayIconY != -1) {
+            app.settingsManager.overlayIconY
+        } else {
+            resources.displayMetrics.heightPixels / 2 - iconSizePx / 2
+        }
+
+        floatingParams = WindowManager.LayoutParams(
+            iconSizePx,
+            iconSizePx,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = initialX
+            y = initialY
+        }
+
+        floatingComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeViewModelStoreOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+
+            setContent {
+                val iconSize by app.settingsManager.overlayIconSizeDpFlow.collectAsState()
+                val bgColorHex by app.settingsManager.overlayIconBgColorHexFlow.collectAsState()
+                val opacity by app.settingsManager.overlayIconOpacityFlow.collectAsState()
+                val form by app.settingsManager.overlayIconFormFlow.collectAsState()
+                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsState()
+                val unseenCountState = app.overlayManager.unseenCount.collectAsState()
+                val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
+                val isConnected = connectionStatus is ConnectionStatus.Connected
+
+                FloatingIconView(
+                    iconSizeDp = iconSize,
+                    unseenCount = unseenCountState.value,
+                    bgColorHex = bgColorHex,
+                    opacity = opacity,
+                    isConnected = isConnected,
+                    includeLocalDevice = includeLocalDevice,
+                    form = form
+                )
+            }
+        }
+
+        setupDragTouchListener(floatingComposeView!!, floatingParams)
+
+        try {
+            windowManager.addView(floatingComposeView, floatingParams)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        // Setup Panel View
+        setupPanelParams()
+
+        panelComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeViewModelStoreOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+
+            setContent {
+                val notifications by app.overlayManager.filteredNotifications.collectAsState()
+                val panelPosition by app.settingsManager.overlayPanelPositionFlow.collectAsState()
+                val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsState()
+                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsState()
+                val simpleNotificationCenter by app.settingsManager.overlaySimpleNotificationCenterFlow.collectAsState()
+                val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsState()
+                val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsState()
+                val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
+                val isConnected = connectionStatus is ConnectionStatus.Connected
+
+                val isNotificationAccessGranted = remember {
+                    androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@NotificationOverlayService).contains(packageName)
+                }
+
+                AndroidAutoOverlayView(
+                    isVisible = isPanelExpanded,
+                    panelSize = OverlayPanelSize.MEDIUM,
+                    panelPosition = panelPosition,
+                    notifications = notifications,
+                    isConnected = isConnected,
+                    includeLocalDevice = includeLocalDevice,
+                    swipeToCloseEnabled = swipeToClose,
+                    simpleNotificationCenter = simpleNotificationCenter,
+                    replaceTextWithVoice = replaceTextWithVoice,
+                    speechLanguages = speechLanguages,
+                    isNotificationAccessGranted = isNotificationAccessGranted,
+                    onCloseClick = { togglePanel(false) },
+                    onClearAllClick = { app.overlayManager.clearAllNotifications() },
+                    onDismissItem = { app.overlayManager.dismissNotification(it) },
+                    onOpenNotificationSettings = {
+                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            startActivity(intent)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    },
+                    onInputFocusChanged = { isFocused -> setPanelFocusMode(isFocused) }
+                )
+            }
+        }
+    }
+
+    private fun setupPanelParams() {
+        val density = resources.displayMetrics.density
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+
+        val percent = app.settingsManager.overlayPanelSizePercent / 100f
+        val marginDp = app.settingsManager.overlayPanelMarginDp
+        val marginPx = (marginDp * density).toInt()
+
+        val maxWidthPx = screenWidth - (2 * marginPx)
+        val maxHeightPx = screenHeight - (2 * marginPx)
+
+        val widthPx = (screenWidth * percent).toInt().coerceIn(200, maxWidthPx.coerceAtLeast(200))
+        val heightPx = (screenHeight * percent).toInt().coerceIn(250, maxHeightPx.coerceAtLeast(250))
+
+        val position = app.settingsManager.overlayPanelPosition
+        val gravityFlags = when (position) {
+            OverlayPanelPosition.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
+            OverlayPanelPosition.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+            OverlayPanelPosition.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+        }
+
+        panelParams = WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = gravityFlags
+            x = marginPx
+            y = marginPx
+        }
+    }
+
+    private fun togglePanel(expand: Boolean = !isPanelExpanded) {
+        if (expand) {
+            try {
+                val intent = Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    android.service.notification.NotificationListenerService.requestRebind(
+                        android.content.ComponentName(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
+                    )
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+
+            app.overlayManager.checkConsistency()
+            app.overlayManager.markAllAsSeen()
+            setupPanelParams()
+
+            if (!isPanelAdded && panelComposeView != null) {
+                try {
+                    isPanelExpanded = false
+                    windowManager.addView(panelComposeView, panelParams)
+                    isPanelAdded = true
+
+                    android.os.Handler(mainLooper).post {
+                        isPanelExpanded = true
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            } else if (isPanelAdded && panelComposeView != null) {
+                try {
+                    windowManager.updateViewLayout(panelComposeView, panelParams)
+                    isPanelExpanded = true
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        } else {
+            isPanelExpanded = false
+            scope.launch {
+                delay(300)
+                if (!isPanelExpanded && isPanelAdded && panelComposeView != null) {
+                    try {
+                        windowManager.removeView(panelComposeView)
+                        isPanelAdded = false
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun setPanelFocusMode(isFocused: Boolean) {
+        if (!isPanelAdded || panelComposeView == null) return
+
+        if (isFocused) {
+            panelParams.flags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            panelParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
+        try {
+            windowManager.updateViewLayout(panelComposeView, panelParams)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun updateViews() {
+        val iconSizeDp = app.settingsManager.overlayIconSizeDp
+        val iconSizePx = (iconSizeDp * resources.displayMetrics.density).toInt() + 32
+        floatingParams.width = iconSizePx
+        floatingParams.height = iconSizePx
+        try {
+            windowManager.updateViewLayout(floatingComposeView, floatingParams)
+        } catch (_: Exception) {}
+
+        setupPanelParams()
+        if (isPanelAdded && panelComposeView != null) {
+            try {
+                windowManager.updateViewLayout(panelComposeView, panelParams)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun setupDragTouchListener(view: View, params: WindowManager.LayoutParams) {
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var initialX = 0
+        var initialY = 0
+
+        view.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    initialX = params.x
+                    initialY = params.y
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    try {
+                        windowManager.updateViewLayout(view, params)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val dist = hypot(event.rawX - initialTouchX, event.rawY - initialTouchY)
+                    if (dist < 10) {
+                        // Treat as Tap / Click -> Toggle Panel!
+                        togglePanel()
+                    } else {
+                        // Save new position permanently
+                        app.settingsManager.overlayIconX = params.x
+                        app.settingsManager.overlayIconY = params.y
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun removeViews() {
+        if (floatingComposeView != null) {
+            try {
+                windowManager.removeView(floatingComposeView)
+            } catch (_: Exception) {}
+            floatingComposeView = null
+        }
+        if (isPanelAdded && panelComposeView != null) {
+            try {
+                windowManager.removeView(panelComposeView)
+            } catch (_: Exception) {}
+            panelComposeView = null
+            isPanelAdded = false
+        }
+    }
+
+    private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+        private val lifecycleRegistry = LifecycleRegistry(this)
+        private val store = ViewModelStore()
+        private val savedStateRegistryController = SavedStateRegistryController.create(this)
+
+        override val lifecycle: Lifecycle get() = lifecycleRegistry
+        override val viewModelStore: ViewModelStore get() = store
+        override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
+
+        fun onCreate() {
+            savedStateRegistryController.performRestore(null)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        }
+
+        fun onStart() {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+
+        fun onDestroy() {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            store.clear()
+        }
+    }
+}

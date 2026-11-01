@@ -1,0 +1,429 @@
+package de.marcely.notifsyncer.network
+
+import android.util.Base64
+import android.util.Log
+import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.serializers.ImplSerializersModule
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.protobuf.ProtoBuf
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.Socket
+import javax.crypto.SecretKey
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalSerializationApi::class)
+abstract class SyncEngine(protected val app: MessengerApp) {
+    protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    
+    private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
+    val connectionStatus = _connectionStatus.asStateFlow()
+
+    private val _events = MutableStateFlow<List<SyncEvent>>(emptyList())
+    val events = _events.asStateFlow()
+
+    private val _incomingEvents = MutableSharedFlow<SyncEvent>()
+    val incomingEvents = _incomingEvents.asSharedFlow()
+
+    private val _connectedPeers = MutableStateFlow<Set<String>>(emptySet())
+    val connectedPeers = _connectedPeers.asStateFlow()
+
+    protected var clientSocket: Socket? = null
+    protected var dataWriter: DataOutputStream? = null
+    protected var dataReader: DataInputStream? = null
+
+    var currentPeerId: String? = null
+        protected set
+    protected var currentPeerKey: SecretKey? = null
+    protected var pendingKey: ByteArray? = null
+
+    protected var sentNonce: String? = null
+    protected var isPeerVerified = false 
+    protected var isMeVerified = false   
+
+    protected val sendChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    protected var isIntentionalDisconnect = false
+    private var keepAliveJob: Job? = null
+
+    protected val protobuf = ProtoBuf {
+        serializersModule = ImplSerializersModule.construct(app)
+        encodeDefaults = false
+    }
+
+    init {
+        scope.launch {
+            for (bytes in sendChannel) {
+                try {
+                    dataWriter?.apply {
+                        writeInt(bytes.size)
+                        write(bytes)
+                        flush()
+                    }
+                } catch (e: Exception) {
+                    Log.e("SyncEngine", "Send failed", e)
+                }
+            }
+        }
+    }
+
+    abstract fun start()
+    abstract fun stop()
+
+    fun updateStatus(status: ConnectionStatus) {
+        _connectionStatus.value = status
+    }
+
+    protected suspend fun handleConnection(socket: Socket, peerName: String? = null) {
+        if (clientSocket != null) {
+            withContext(Dispatchers.IO) { socket.close() }
+            return
+        }
+
+        try {
+            clientSocket = socket
+            socket.keepAlive = true
+            socket.soTimeout = 30000 
+            
+            dataWriter = DataOutputStream(withContext(Dispatchers.IO) { socket.getOutputStream() })
+            dataReader = DataInputStream(withContext(Dispatchers.IO) { socket.getInputStream() })
+
+            resetState()
+
+            withContext(Dispatchers.Main) {
+                updateStatus(ConnectionStatus.Handshaking(peerName ?: socket.inetAddress.hostAddress ?: "Unknown", isAuthorized = false))
+            }
+
+            sendEventInternal(SyncEvent.Handshake(ConnectionManager.PROTOCOL_MAGIC, ConnectionManager.PROTOCOL_VERSION, app.deviceId, android.os.Build.MODEL))
+
+            val ctx = currentCoroutineContext()
+            var handshakeReceived = false
+
+            while (ctx.isActive) {
+                val bytes = withContext(Dispatchers.IO) {
+                    try {
+                        val length = dataReader?.readInt() ?: -1
+                        if ((length <= 0) || (length > 10 * 1024 * 1024)) return@withContext null
+                        val buffer = ByteArray(length)
+                        dataReader?.readFully(buffer)
+                        buffer
+                    } catch (_: Exception) { null }
+                }
+                
+                if (bytes == null) break
+                
+                try {
+                    val event = protobuf.decodeFromByteArray<SyncEvent>(bytes)
+                    if (!handshakeReceived) {
+                        if (event is SyncEvent.Handshake) {
+                            if (event.magic != ConnectionManager.PROTOCOL_MAGIC) break
+                            if (event.version != ConnectionManager.PROTOCOL_VERSION) {
+                                withContext(Dispatchers.Main) {
+                                    app.syncController.onProtocolVersionMismatch(event.deviceName)
+                                }
+                                break
+                            }
+                            handshakeReceived = true
+                            sentNonce = app.securityManager.generateNonce()
+                            sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+                            
+                            startKeepAlive()
+                        } else break
+                    } else {
+                        if (event !is SyncEvent.Ping) handleIncomingEvent(event)
+                    }
+                } catch (e: Exception) {
+                    Log.w("SyncEngine", "Failed to decode event", e)
+                }
+            }
+        } catch (e: Exception) {
+            if (!isIntentionalDisconnect) Log.e("SyncEngine", "Receive error", e)
+        } finally {
+            disconnect()
+        }
+    }
+
+    private fun resetState() {
+        currentPeerId = null
+        currentPeerKey = null
+        isPeerVerified = false
+        isMeVerified = false
+        sentNonce = app.securityManager.generateNonce()
+    }
+
+    protected fun startKeepAlive() {
+        keepAliveJob?.cancel()
+        keepAliveJob = scope.launch {
+            while (isActive) {
+                delay(10.seconds)
+                if (clientSocket?.isConnected == true) {
+                    sendEventInternal(SyncEvent.Ping)
+                }
+            }
+        }
+    }
+
+    protected open suspend fun handleIncomingEvent(event: SyncEvent) {
+        when (event) {
+            is SyncEvent.AuthChallenge -> {
+                if (event.deviceId == app.deviceId) {
+                    disconnect()
+                    return
+                }
+                currentPeerId = event.deviceId
+                val key = app.securityManager.getDeviceKey(event.deviceId)
+                if (key != null) {
+                    currentPeerKey = key
+                    val signature = app.securityManager.signNonce(event.nonce, key)
+                    sendEventInternal(SyncEvent.AuthResponse(app.deviceId, signature))
+                    isMeVerified = true
+                    checkFullConnected()
+                } else {
+                    isMeVerified = false
+                    withContext(Dispatchers.Main) {
+                        val current = connectionStatus.value
+                        if (current !is ConnectionStatus.Handshaking || (current.pin == null)) {
+                            updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = false))
+                        }
+                    }
+                }
+            }
+            is SyncEvent.AuthResponse -> {
+                val key = app.securityManager.getDeviceKey(event.deviceId)
+                if (key == null) {
+                    sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                    return
+                }
+                val nonce = sentNonce
+                if (nonce != null) {
+                    val expectedSignature = app.securityManager.signNonce(nonce, key)
+                    if (event.signature == expectedSignature) {
+                        currentPeerId = event.deviceId
+                        currentPeerKey = key
+                        isPeerVerified = true
+                        checkFullConnected()
+                    } else {
+                        sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                        disconnect()
+                    }
+                }
+            }
+            is SyncEvent.NotAuthorized -> {
+                val id = event.deviceId
+                val name = app.securityManager.getDeviceName(id)
+                app.securityManager.removeDevice(id)
+                withContext(Dispatchers.Main) {
+                    app.syncController.onPeerRemovedUs(name)
+                    _incomingEvents.emit(SyncEvent.Ping) 
+                }
+                disconnect()
+            }
+            is SyncEvent.PairingRequest -> {
+                if (app.isAppInForeground) {
+                    val keyBytes = Base64.decode(event.publicKey, Base64.NO_WRAP)
+                    val pin = app.securityManager.computePin(keyBytes)
+                    withContext(Dispatchers.Main) {
+                        updateStatus(ConnectionStatus.PairingRequested(event, pin))
+                        _incomingEvents.emit(event)
+                    }
+                } else {
+                    disconnect()
+                }
+            }
+            is SyncEvent.PairingResponse -> {
+                if (event.accepted && (pendingKey != null)) {
+                    app.securityManager.saveDeviceKey(event.deviceId, event.deviceName, pendingKey!!)
+                    currentPeerId = event.deviceId
+                    currentPeerKey = app.securityManager.getDeviceKey(event.deviceId)
+                    withContext(Dispatchers.Main) { 
+                        _incomingEvents.emit(SyncEvent.Ping) 
+                        updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = true))
+                    } 
+                    sentNonce = app.securityManager.generateNonce()
+                    sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+                }
+                withContext(Dispatchers.Main) { _incomingEvents.emit(event) }
+                pendingKey = null
+                if (!event.accepted) disconnect()
+            }
+            is SyncEvent.Deauthorize -> {
+                val id = currentPeerId
+                if (id != null) {
+                    val name = app.securityManager.getDeviceName(id)
+                    app.securityManager.removeDevice(id)
+                    withContext(Dispatchers.Main) {
+                        app.syncController.onPeerRemovedUs(name)
+                        _incomingEvents.emit(SyncEvent.Ping)
+                    }
+                }
+                disconnect()
+            }
+            is SyncEvent.SyncSettings -> {
+                currentPeerId?.let { id ->
+                    app.securityManager.setPeerSyncEnabled(id, event.isEnabled)
+                    withContext(Dispatchers.Main) { _incomingEvents.emit(event) }
+                }
+            }
+            is SyncEvent.SecureWrapper -> {
+                val key = currentPeerKey
+                if (key != null && isPeerVerified && isMeVerified) {
+                    try {
+                        val decryptedBytes = app.securityManager.decrypt(event.data, key)
+                        val innerEvent = protobuf.decodeFromByteArray<SyncEvent>(decryptedBytes)
+                        if (innerEvent is SyncEvent.SyncSettings) {
+                            handleIncomingEvent(innerEvent)
+                        } else {
+                            withContext(Dispatchers.Main) {
+                                _events.update { list -> list + innerEvent }
+                                _incomingEvents.emit(innerEvent)
+                            }
+                        }
+                    } catch (_: Exception) {
+                        sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                    }
+                } else {
+                    sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                }
+            }
+            else -> { }
+        }
+    }
+
+    private suspend fun checkFullConnected() {
+        if (isPeerVerified && isMeVerified) {
+            val peerId = currentPeerId ?: return
+            val deviceName = app.securityManager.getDeviceName(peerId)
+            _connectedPeers.update { it + peerId }
+            
+            val devices = app.securityManager.getAuthorizedDevices()
+            val selfInfo = devices.find { it.id == peerId }
+            if (selfInfo != null) {
+                sendEvent(SyncEvent.SyncSettings(selfInfo.isSyncEnabled))
+            }
+
+            withContext(Dispatchers.Main) {
+                updateStatus(ConnectionStatus.Connected(peerId, deviceName))
+            }
+            
+            // Client asks for initial state
+            if (this is ClientSyncEngine) {
+                sendEvent(SyncEvent.RequestAll)
+            }
+        }
+    }
+
+    fun acceptPairing(request: SyncEvent.PairingRequest) {
+        val keyBytes = Base64.decode(request.publicKey, Base64.NO_WRAP)
+        app.securityManager.saveDeviceKey(request.deviceId, request.deviceName, keyBytes)
+        currentPeerId = request.deviceId
+        currentPeerKey = app.securityManager.getDeviceKey(request.deviceId)
+        sendEventInternal(SyncEvent.PairingResponse(true, app.deviceId, android.os.Build.MODEL))
+        sentNonce = app.securityManager.generateNonce()
+        sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+    }
+
+    fun declinePairing() {
+        scope.launch {
+            sendEventInternal(SyncEvent.PairingResponse(accepted = false, deviceId = app.deviceId, deviceName = android.os.Build.MODEL))
+            delay(500.milliseconds)
+            disconnect()
+        }
+    }
+
+    fun initiatePairing() {
+        scope.launch {
+            if (app.securityManager.getAuthorizedDevices().isNotEmpty()) {
+                withContext(Dispatchers.Main) {
+                    app.syncController.onProtocolEvent("You already have an authorized device. Remove it first to pair with a new one.")
+                }
+                return@launch
+            }
+
+            val sharedKey = app.securityManager.generateSharedKey()
+            pendingKey = sharedKey
+            val pin = app.securityManager.computePin(sharedKey)
+            
+            withContext(Dispatchers.Main) {
+                val current = connectionStatus.value
+                if (current is ConnectionStatus.Handshaking) {
+                    updateStatus(ConnectionStatus.Handshaking(current.peer, true, pin))
+                }
+            }
+            
+            val publicKeyStr = Base64.encodeToString(sharedKey, Base64.NO_WRAP)
+            sendEventInternal(SyncEvent.PairingRequest(app.deviceId, android.os.Build.MODEL, publicKeyStr))
+        }
+    }
+
+    fun sendDeauthorize() {
+        sendEventInternal(SyncEvent.Deauthorize)
+    }
+
+    fun sendEvent(event: SyncEvent) {
+        val key = currentPeerKey
+        val isFullConnected = isPeerVerified && isMeVerified
+        
+        if (key != null && isFullConnected && event !is SyncEvent.SecureWrapper && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+            val bytes = protobuf.encodeToByteArray(event)
+            val encrypted = app.securityManager.encrypt(bytes, key)
+            sendEventInternal(SyncEvent.SecureWrapper(encrypted))
+        } else if (!isFullConnected && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+            Log.w("SyncEngine", "Blocked sensitive event before authorization.")
+        } else {
+            sendEventInternal(event)
+        }
+
+        if (isFullConnected && event !is SyncEvent.SecureWrapper && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+            _events.update { list -> list + event }
+        }
+    }
+
+    protected fun sendEventInternal(event: SyncEvent) {
+        val bytes = protobuf.encodeToByteArray(event)
+        sendChannel.trySend(bytes)
+    }
+
+    fun clearLog() {
+        _events.value = emptyList()
+    }
+
+    open fun disconnect() {
+        isIntentionalDisconnect = true
+        pendingKey = null
+        sentNonce = null
+        keepAliveJob?.cancel()
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    dataWriter?.close()
+                    dataReader?.close()
+                    clientSocket?.close()
+                }
+            } catch (_: Exception) {
+            } finally {
+                dataWriter = null
+                dataReader = null
+                clientSocket = null
+                val oldPeer = currentPeerId
+                if (oldPeer != null) {
+                    _connectedPeers.update { it - oldPeer }
+                }
+                currentPeerId = null
+                currentPeerKey = null
+                isPeerVerified = false
+                isMeVerified = false
+                onDisconnected()
+                delay(500.milliseconds)
+                isIntentionalDisconnect = false
+            }
+        }
+    }
+
+    protected abstract fun onDisconnected()
+}

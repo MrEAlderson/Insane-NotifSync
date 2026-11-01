@@ -1,0 +1,228 @@
+package de.marcely.notifsyncer.network.notification
+
+import android.app.Notification
+import android.app.NotificationHidden
+import android.content.Context
+import android.os.Build
+import android.service.notification.StatusBarNotification
+import androidx.annotation.RequiresApi
+import dev.rikka.tools.refine.Refine
+import kotlin.reflect.full.isSubtypeOf
+import kotlin.reflect.full.memberProperties
+import kotlin.reflect.typeOf
+
+private typealias VT = ValueType.Companion
+
+class NotificationProperty<T>(
+    val id: Int,
+    val type: ValueType<T>,
+    val serialize: (StatusBarNotification) -> T?,
+    val deserializeBuilder: (Notification.Builder, T, Context) -> Unit
+) {
+
+    val name by lazy { NAME_BY_ALL[this] }
+
+    fun of(value: T): NotificationPropValue<T> = NotificationPropValue(this, value)
+    operator fun invoke(value: T): NotificationPropValue<T> = NotificationPropValue(this, value)
+
+    companion object {
+
+        val POST_TIME = from(
+            0,
+            VT.LONG,
+            { it.postTime },
+            { builder, value, _ -> builder.setWhen(value) }
+        )
+
+        val PRIORITY = from(
+            1,
+            VT.INT,
+            { it.notification.priority },
+            { builder, value, _ -> builder.setPriority(value) }
+        )
+
+        val VISIBILITY = from(
+            2,
+            VT.INT,
+            { it.notification.visibility },
+            { builder, value, _ -> builder.setVisibility(value) }
+        )
+
+        val CATEGORY = from(
+            3,
+            VT.STRING,
+            { it.notification.category },
+            { builder, value, _ -> builder.setCategory(value) }
+        )
+
+        val COLOR = from(
+            4,
+            VT.INT,
+            { it.notification.color },
+            { builder, value, _ -> builder.setColor(value) }
+        )
+
+        val NUMBER = from(
+            5,
+            VT.INT,
+            { it.notification.number },
+            { builder, value, _ -> builder.setNumber(value) }
+        )
+
+        val FLAGS = from(
+            6,
+            VT.INT,
+            { it.notification.flags },
+            { builder, value, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    builder.setFlag(value, true)
+                else {
+                    Refine.unsafeCast<NotificationHidden.Builder>(builder)
+                        .setFlags(value)
+                    /*builder.setOngoing(value and Notification.FLAG_ONGOING_EVENT != 0)
+                    builder.setOnlyAlertOnce(value and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                    builder.setAutoCancel(value and Notification.FLAG_AUTO_CANCEL != 0)
+                    builder.setLocalOnly(value and Notification.FLAG_LOCAL_ONLY != 0)
+                    builder.setGroupSummary(value and Notification.FLAG_GROUP_SUMMARY != 0)*/
+                }
+            }
+        )
+
+        val EXTRAS = from(
+            7,
+            VT.BUNDLE,
+            { it.notification.extras },
+            { builder, value, _ -> builder.extras = value }
+        )
+
+        val SMALL_ICON = from(
+            8,
+            VT.ICON,
+            { it.notification.smallIcon },
+            { builder, value, _ ->
+                Refine.unsafeCast<NotificationHidden.Builder>(builder)
+                    .setSmallIcon(value) }
+        )
+
+        val LARGE_ICON = from(
+            9,
+            VT.BITMAP,
+            { it.notification.largeIcon },
+            { builder, value, _ -> builder.setLargeIcon(value) }
+        )
+
+        val ACTIONS = fromArray(
+            10,
+            VT.NOTIFICATION_ACTION,
+            {
+                it.notification.actions
+                    ?.map(SerializedNotificationAction::from)
+                    ?.toTypedArray()
+            },
+            { builder, value, _ -> value?.forEach({ builder.addAction(it.build()) }) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.O)
+        val BADGE_ICON_TYPE = from(
+            11,
+            VT.INT,
+            { it.notification.badgeIconType },
+            { builder, value, _ -> builder.setBadgeIconType(value) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.O)
+        val SETTINGS_TEXT = from(
+            12,
+            VT.STRING,
+            { it.notification.settingsText as String? },
+            { builder, value, _ -> builder.setSettingsText(value) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.O)
+        val GROUP_ALERT_BEHAVIOR = from(
+            13,
+            VT.INT,
+            { it.notification.groupAlertBehavior },
+            { builder, value, _ -> builder.setGroupAlertBehavior(value) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.O)
+        val TIMEOUT = from(
+            14,
+            VT.LONG,
+            { it.notification.timeoutAfter },
+            { builder, value, _ -> builder.setTimeoutAfter(value) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        val ALLOW_SYSTEM_GENERATED_CONTEXTUAL_ACTIONS = from(
+            15,
+            VT.BOOLEAN,
+            { it.notification.allowSystemGeneratedContextualActions },
+            { builder, value, _ -> builder.setAllowSystemGeneratedContextualActions(value) }
+        )
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        val BUBBLE_METADATA = from(
+            16,
+            VT.BUBBLE_METADATA,
+            {
+                it.notification.bubbleMetadata?.let { bubble ->
+                    SerializedBubbleMetadata.from(bubble)
+                }
+            },
+            { builder, value, _ -> value.build() }
+        )
+
+
+        private val NAME_BY_ALL: Map<NotificationProperty<*>, String> by lazy {
+            Companion::class.memberProperties
+                .filter { it.returnType.isSubtypeOf(typeOf<NotificationProperty<*>>()) }
+                .associate { property ->
+                    val value = property.getter.call(Companion) as NotificationProperty<*>
+                    value to property.name
+                }
+        }
+        val ALL by lazy { NAME_BY_ALL.keys }
+        private val ALL_MAP_BY_ID by lazy { ALL.associateBy { it.id } }
+
+        @JvmStatic
+        private fun <T> from(
+            id: Int,
+            type: ValueType<T>,
+            serialize: (StatusBarNotification) -> T?,
+            deserializeBuilder: (Notification.Builder, T, Context) -> Unit
+        ): NotificationProperty<T> {
+            return NotificationProperty(id, type, serialize, deserializeBuilder)
+        }
+
+        @JvmStatic
+        private inline fun <reified T : Any> fromArray(
+            id: Int,
+            type: ValueType<T>,
+            noinline serialize: (StatusBarNotification) -> Array<T>?,
+            noinline deserializeBuilder: (Notification.Builder, Array<T>?, Context) -> Unit
+        ): NotificationProperty<Array<T>> {
+            return NotificationProperty(id, ValueType.array(type), serialize, deserializeBuilder)
+        }
+
+        @JvmStatic
+        fun byId(id: Int): NotificationProperty<*>? =
+            ALL_MAP_BY_ID[id]
+    }
+
+    fun serializeInto(sbn: StatusBarNotification, container: NotificationPropsContainer) {
+        val value = serialize(sbn) ?: return
+
+        container[this as NotificationProperty<Any>] = value
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+fun <T> Collection<NotificationPropValue<*>>.findProp(property: NotificationProperty<T>): NotificationPropValue<T>? {
+    return firstOrNull { it.type == property } as? NotificationPropValue<T>
+}
+
+operator fun <T> Collection<NotificationPropValue<*>>.get(property: NotificationProperty<T>): T? {
+    return findProp(property)?.value
+}

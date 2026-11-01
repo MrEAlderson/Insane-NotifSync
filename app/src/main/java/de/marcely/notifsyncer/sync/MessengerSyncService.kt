@@ -1,0 +1,382 @@
+package de.marcely.notifsyncer.sync
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import android.util.LruCache
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
+import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.network.toDisplayString
+import de.marcely.notifsyncer.ui.MainActivity
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+
+class MessengerSyncService : NotificationListenerService() {
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private lateinit var app: MessengerApp
+    private lateinit var sendProcessor: NotificationSendProcessor
+    private lateinit var receiveProcessor: NotificationReceiveProcessor
+    lateinit var renderer: MirrorRenderer
+    lateinit var identityManager: IdentityManager
+    private lateinit var networkReceiver: NetworkReceiver
+    lateinit var notificationManager: NotificationManager
+
+    private var isForeground = false
+    private var isListenerConnected = false
+    private val processedContentHashCache = LruCache<Int, Long>(50)
+    private val recentlyRemovedIds = LruCache<String, Long>(50)
+
+    companion object {
+        const val STATUS_NOTIFICATION_ID = 100
+        const val ACTION_REMOTE_INPUT = "de.marcely.notifsyncer.ACTION_REMOTE_INPUT"
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        app = application as MessengerApp
+        sendProcessor = NotificationSendProcessor(this)
+        receiveProcessor = NotificationReceiveProcessor(this)
+        renderer = MirrorRenderer(this)
+        identityManager = IdentityManager(this)
+        networkReceiver = NetworkReceiver(app.syncController)
+        notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+        createNotificationChannels()
+        registerNetworkReceiver()
+
+        app.overlayManager.syncService = this
+        app.overlayManager.checkConsistency()
+        checkAndStartOverlayService()
+
+        app.connectionManager.connectionStatus.onEach { status ->
+            if (status is ConnectionStatus.Connected) {
+                sendProcessor.reset()
+                app.syncController.onPeerConnected(status.peerId)
+
+                sendActiveNotifications()
+            } else if (status is ConnectionStatus.Idle || status is ConnectionStatus.Error) {
+                clearMirroredNotifications()
+            }
+            updateStatusNotification(status)
+        }.launchIn(scope)
+
+        app.connectionManager.incomingEvents.onEach { event ->
+            when (event) {
+                is SyncEvent.NotificationAbsolute -> handleIncomingAbsolute(event)
+                is SyncEvent.NotificationDelta -> handleIncomingDelta(event)
+                is SyncEvent.NotificationRemoved -> {
+                    receiveProcessor.remove(event.packageName, event.notificationId)
+                }
+                is SyncEvent.NotificationSwipeRequest -> {
+                    try {
+                        cancelNotification(event.id)
+                    } catch (_: Exception) {}
+                }
+                is SyncEvent.NotificationActionRequest -> handleRemoteAction(event)
+                is SyncEvent.SyncSettings -> {
+                    if (!event.isEnabled) clearMirroredNotifications()
+                }
+                is SyncEvent.RequestAll -> {
+                    sendActiveNotifications()
+                }
+                else -> {}
+            }
+        }.launchIn(scope)
+
+        app.settingsManager.settingsChanged.onEach {
+            updateStatusNotification(app.connectionManager.connectionStatus.value)
+            refreshMirroredNotifications()
+        }.launchIn(scope)
+
+        app.syncController.onNetworkChanged()
+    }
+
+    override fun onDestroy() {
+        try {
+            clearMirroredNotifications()
+        } catch (_: Exception) {}
+        super.onDestroy()
+        if (::networkReceiver.isInitialized) {
+            unregisterReceiver(networkReceiver)
+        }
+        scope.cancel()
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(NotificationChannel(MirrorRenderer.CHANNEL_ID, "Mirrored Notifications", NotificationManager.IMPORTANCE_DEFAULT))
+            notificationManager.createNotificationChannel(NotificationChannel("sync_status", "Sync Status", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private fun registerNetworkReceiver() {
+        val filter = IntentFilter().apply {
+            addAction("android.net.wifi.STATE_CHANGE")
+            addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(networkReceiver, filter, RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(networkReceiver, filter)
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        isListenerConnected = true
+        app.overlayManager.syncService = this
+        app.overlayManager.checkConsistency()
+
+        checkAndStartOverlayService()
+        if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
+            sendActiveNotifications()
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isListenerConnected = false
+    }
+
+    private fun handleIncomingAbsolute(event: SyncEvent.NotificationAbsolute) {
+        val peerId = app.connectionManager.currentPeerId ?: return
+        val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
+
+        if (peerInfo?.isSyncEnabled == true)
+            receiveProcessor.handle(event)
+        else
+            Log.w("SyncService", "Received absolute data for ${event.packageName} although we don't want any from the peer?!")
+    }
+
+    private fun handleIncomingDelta(event: SyncEvent.NotificationDelta) {
+        receiveProcessor.handle(event)
+    }
+
+    private fun refreshMirroredNotifications() {
+        /*val appWhitelist = app.settingsManager.appWhitelist
+        val syncAll = app.settingsManager.syncAllApps
+
+        val toRemove = mutableListOf<String>()
+        val currentReceived = receivedNotifications.snapshot()
+        currentReceived.forEach { (id, absolute) ->
+            if (!syncAll && !appWhitelist.contains(absolute.packageName)) {
+                toRemove.add(id)
+            }
+        }
+        toRemove.forEach { id ->
+            val event = receivedNotifications.get(id)
+            if (event != null) {
+                renderer.cancel(id.hashCode())
+            } else {
+                notificationManager.cancel(id.hashCode())
+            }
+            receivedNotifications.remove(id)
+        }*/
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        try {
+            app.overlayManager.onLocalNotificationPosted(sbn)
+        } catch (e: Exception) {
+            Log.e("SyncService", "Failed to post to overlay manager", e)
+        }
+    }
+
+    private fun syncNotification(sbn: StatusBarNotification) {
+        scope.launch(Dispatchers.Default) {
+            syncNotificationInternal(sbn)
+        }
+    }
+
+    private fun syncNotificationInternal(sbn: StatusBarNotification) {
+        val event = sendProcessor.compute(sbn) ?: return
+
+        app.connectionManager.sendEvent(event)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_REMOTE_INPUT -> {
+                val packageName = intent.getStringExtra("packageName") ?: return START_NOT_STICKY
+                val notificationId = intent.getIntExtra("notificationId", -1)
+                val actionIndex = intent.getIntExtra("actionIndex", -1)
+                val results = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
+                val replyText = results?.getCharSequence("reply_text")?.toString()
+
+                /*receivedNotifications.get(notificationId)?.let { event ->
+                    renderer.renderAndPost(event, notificationManager, isUpdate = true, processingActionIndex = actionIndex)
+                }*/
+
+                app.connectionManager.sendEvent(SyncEvent.NotificationActionRequest(
+                    packageName,
+                    notificationId,
+                    actionIndex,
+                    replyText))
+            }
+            MirrorRenderer.ACTION_CLICK -> {
+                val isStealth = isStealthMode()
+                if (!isStealth) {
+                    Toast.makeText(this, "Please open the notification on the sending device.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun handleRemoteAction(request: SyncEvent.NotificationActionRequest) {
+        /*if (!isListenerConnected) return
+        val sbn = try { activeNotifications } catch (_: Exception) { emptyArray() }?.find { it.key == request.notificationId } ?: return
+        val action = sbn.notification.actions?.getOrNull(request.actionIndex) ?: return
+
+        try {
+            if (request.replyText != null && action.remoteInputs != null) {
+                val remoteInput = action.remoteInputs.find { it.resultKey != null } ?: return
+                val bundle = android.os.Bundle().apply { putCharSequence(remoteInput.resultKey, request.replyText) }
+                val intent = android.content.Intent()
+                android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
+                action.actionIntent.send(this, 0, intent)
+            } else {
+                action.actionIntent.send()
+            }
+        } catch (e: Exception) {
+            Log.e("SyncService", "Action failed", e)
+        }*/
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        super.onNotificationRemoved(sbn, rankingMap, reason)
+        try {
+            app.overlayManager.onLocalNotificationRemoved(sbn.key)
+        } catch (e: Exception) {
+            Log.e("SyncService", "Failed to remove from overlay manager", e)
+        }
+    }
+
+    private fun checkAndStartOverlayService() {
+        if (app.settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
+            val intent = Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
+            startService(intent)
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.i("SyncService", "Task removed, clearing mirrored notifications...")
+        clearMirroredNotifications()
+    }
+
+    private fun updateStatusNotification(status: ConnectionStatus) {
+        if (!app.settingsManager.showPersistentNotification || status is ConnectionStatus.Idle) {
+            if (isForeground) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                isForeground = false
+            }
+            return
+        }
+
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            Log.w("SyncService", "Notifications are disabled, skipping foreground notification")
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (notificationManager.getNotificationChannel("sync_status") == null) {
+                val channel = NotificationChannel("sync_status", "Sync Status", NotificationManager.IMPORTANCE_LOW)
+                notificationManager.createNotificationChannel(channel)
+            }
+        }
+
+        val intent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val builder = NotificationCompat.Builder(this, "sync_status")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Messenger Sync")
+            .setContentText(status.toDisplayString())
+            .setOngoing(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        if (!isForeground) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(STATUS_NOTIFICATION_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                } else {
+                    startForeground(STATUS_NOTIFICATION_ID, builder.build())
+                }
+                isForeground = true
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to start foreground", e)
+            }
+        } else {
+            try {
+                notificationManager.notify(STATUS_NOTIFICATION_ID, builder.build())
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to update notification", e)
+            }
+        }
+    }
+
+    private fun sendActiveNotifications() {
+        if (!isListenerConnected || app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) {
+            Log.d("SyncService", "Sync deferred: listenerReady=$isListenerConnected, connected=${app.connectionManager.connectionStatus.value is ConnectionStatus.Connected}")
+            return
+        }
+
+        scope.launch(Dispatchers.Default) {
+            delay(1000)
+            try {
+                val active = try { activeNotifications } catch (e: Exception) { null }
+                Log.i("SyncService", "Processing bulk sync for ${active?.size ?: 0} notifications")
+
+                active?.forEach { sbn ->
+                    if (sbn.packageName == packageName) {
+                        Log.i("SyncService", "Don't send notification from ourselves (${sbn.packageName})")
+                        return@forEach
+                    }
+                    if (receiveProcessor.contains(sbn)) {
+                        Log.i("SyncService", "Don't send mirrored notification (${sbn.packageName})")
+                        return@forEach
+                    }
+
+                    syncNotificationInternal(sbn)
+                }
+            } catch (e: Exception) {
+                Log.e("SyncService", "Bulk sync failed", e)
+            }
+        }
+    }
+
+    private fun isStealthMode(): Boolean {
+        return app.settingsManager.stealthModeEnabled
+    }
+
+    private fun clearMirroredNotifications() {
+        sendProcessor.reset()
+        receiveProcessor.removeAll()
+        updateStatusNotification(app.connectionManager.connectionStatus.value)
+        MemoryImageProvider.clear()
+
+        /*receivedNotifications.snapshot().forEach { (id, event) ->
+            renderer.cancel(id.hashCode())
+        }
+        receivedNotifications.evictAll().also {
+            notificationManager.cancelAll()
+            updateStatusNotification(app.connectionManager.connectionStatus.value)
+            MemoryImageProvider.clear()
+        }
+        lastSentNotifications.evictAll()*/
+    }
+}

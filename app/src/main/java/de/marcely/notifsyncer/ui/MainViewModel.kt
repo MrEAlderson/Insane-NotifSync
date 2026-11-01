@@ -1,0 +1,409 @@
+package de.marcely.notifsyncer.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.wifi.WifiManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.security.SecurityManager
+import de.marcely.notifsyncer.settings.SettingsManager
+import de.marcely.notifsyncer.overlay.OverlayTypeFilter
+import de.marcely.notifsyncer.overlay.OverlayPanelPosition
+import de.marcely.notifsyncer.overlay.FloatingIconForm
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as MessengerApp
+    private val wifiManager = application.getSystemService(Context.WIFI_SERVICE) as WifiManager
+
+    val connectionStatus = app.connectionManager.connectionStatus
+    val events = app.connectionManager.events
+    val connectedPeers = app.connectionManager.connectedPeers
+    val incomingEvents = app.connectionManager.incomingEvents
+
+    private val _authorizedDevices = MutableStateFlow<List<SecurityManager.DeviceInfo>>(emptyList())
+    val authorizedDevices = _authorizedDevices.asStateFlow()
+
+    private val _autoStartMode = MutableStateFlow(app.settingsManager.autoStartMode)
+    val autoStartMode = _autoStartMode.asStateFlow()
+
+    private val _ssidWhitelist = MutableStateFlow(app.settingsManager.ssidWhitelist)
+    val ssidWhitelist = _ssidWhitelist.asStateFlow()
+
+    private val _appWhitelist = MutableStateFlow(app.settingsManager.appWhitelist)
+    val appWhitelist = _appWhitelist.asStateFlow()
+
+    private val _syncAllApps = MutableStateFlow(app.settingsManager.syncAllApps)
+    val syncAllApps = _syncAllApps.asStateFlow()
+
+    private val _showPersistentNotification = MutableStateFlow(app.settingsManager.showPersistentNotification)
+    val showPersistentNotification = _showPersistentNotification.asStateFlow()
+
+    private val _selectedRole = MutableStateFlow(app.settingsManager.selectedRole)
+    val selectedRole = _selectedRole.asStateFlow()
+
+    private val _appTheme = MutableStateFlow(app.settingsManager.appTheme)
+    val appTheme = _appTheme.asStateFlow()
+
+    private val _swipeSyncEnabled = MutableStateFlow(app.settingsManager.swipeSyncEnabled)
+    val swipeSyncEnabled = _swipeSyncEnabled.asStateFlow()
+
+    private val _overlayEnabled = MutableStateFlow(app.settingsManager.overlayEnabled)
+    val overlayEnabled = _overlayEnabled.asStateFlow()
+
+    private val _overlayIncludeLocalDevice = MutableStateFlow(app.settingsManager.overlayIncludeLocalDevice)
+    val overlayIncludeLocalDevice = _overlayIncludeLocalDevice.asStateFlow()
+
+    private val _overlayTypeFilter = MutableStateFlow(app.settingsManager.overlayTypeFilter)
+    val overlayTypeFilter = _overlayTypeFilter.asStateFlow()
+
+    private val _overlayIconSizeDp = MutableStateFlow(app.settingsManager.overlayIconSizeDp)
+    val overlayIconSizeDp = _overlayIconSizeDp.asStateFlow()
+
+    private val _overlayPanelPosition = MutableStateFlow(app.settingsManager.overlayPanelPosition)
+    val overlayPanelPosition = _overlayPanelPosition.asStateFlow()
+
+    private val _overlayPanelSizePercent = MutableStateFlow(app.settingsManager.overlayPanelSizePercent)
+    val overlayPanelSizePercent = _overlayPanelSizePercent.asStateFlow()
+
+    private val _overlayPanelMarginDp = MutableStateFlow(app.settingsManager.overlayPanelMarginDp)
+    val overlayPanelMarginDp = _overlayPanelMarginDp.asStateFlow()
+
+    private val _overlayIconBgColorHex = MutableStateFlow(app.settingsManager.overlayIconBgColorHex)
+    val overlayIconBgColorHex = _overlayIconBgColorHex.asStateFlow()
+
+    private val _overlayIconOpacity = MutableStateFlow(app.settingsManager.overlayIconOpacity)
+    val overlayIconOpacity = _overlayIconOpacity.asStateFlow()
+
+    private val _overlayIconForm = MutableStateFlow(app.settingsManager.overlayIconForm)
+    val overlayIconForm = _overlayIconForm.asStateFlow()
+
+    private val _overlaySwipeToCloseEnabled = MutableStateFlow(app.settingsManager.overlaySwipeToCloseEnabled)
+    val overlaySwipeToCloseEnabled = _overlaySwipeToCloseEnabled.asStateFlow()
+
+    private val _overlayDismissOnlyInOverlay = MutableStateFlow(app.settingsManager.overlayDismissOnlyInOverlay)
+    val overlayDismissOnlyInOverlay = _overlayDismissOnlyInOverlay.asStateFlow()
+
+    private val _overlaySimpleNotificationCenter = MutableStateFlow(app.settingsManager.overlaySimpleNotificationCenter)
+    val overlaySimpleNotificationCenter = _overlaySimpleNotificationCenter.asStateFlow()
+
+    private val _overlayReplaceTextWithVoice = MutableStateFlow(app.settingsManager.overlayReplaceTextWithVoice)
+    val overlayReplaceTextWithVoice = _overlayReplaceTextWithVoice.asStateFlow()
+
+    private val _overlaySpeechLanguages = MutableStateFlow(app.settingsManager.overlaySpeechLanguages)
+    val overlaySpeechLanguages = _overlaySpeechLanguages.asStateFlow()
+
+    private val _isNotificationAccessGranted = MutableStateFlow(value = false)
+    val isNotificationAccessGranted = _isNotificationAccessGranted.asStateFlow()
+
+    private val _isLocationPermissionGranted = MutableStateFlow(value = false)
+    val isLocationPermissionGranted = _isLocationPermissionGranted.asStateFlow()
+
+    private val _refreshingDeviceId = MutableStateFlow<String?>(null)
+    val refreshingDeviceId = _refreshingDeviceId.asStateFlow()
+
+    private val _isStealthModeActive = MutableStateFlow(app.settingsManager.stealthModeEnabled)
+    val isStealthModeActive = _isStealthModeActive.asStateFlow()
+
+    private val _uiFeedback = MutableSharedFlow<String>()
+    val uiFeedback = _uiFeedback.asSharedFlow()
+
+    private val _pendingRoleChange = MutableStateFlow<SettingsManager.Role?>(null)
+    val pendingRoleChange = _pendingRoleChange.asStateFlow()
+
+    private val refreshJobs = mutableMapOf<String, Job>()
+
+    init {
+        refreshAuthorizedDevices()
+
+        viewModelScope.launch {
+            incomingEvents.collect { event ->
+                if ((event is SyncEvent.SyncSettings) || (event is SyncEvent.Deauthorize)) {
+                    refreshAuthorizedDevices()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            app.syncController.protocolEvents.collect { message ->
+                _uiFeedback.emit(message)
+            }
+        }
+    }
+
+    fun updatePermissionStatus(notificationGranted: Boolean, locationGranted: Boolean) {
+        _isNotificationAccessGranted.value = notificationGranted
+        _isLocationPermissionGranted.value = locationGranted
+    }
+
+    fun setSelectedRole(role: SettingsManager.Role) {
+        if (_selectedRole.value != role) {
+            if (_authorizedDevices.value.isNotEmpty()) {
+                _pendingRoleChange.value = role
+            } else {
+                applyRoleChange(role)
+            }
+        }
+    }
+
+    fun confirmRoleChange() {
+        _pendingRoleChange.value?.let { role ->
+            app.securityManager.clearAllDevices()
+            applyRoleChange(role)
+        }
+        _pendingRoleChange.value = null
+    }
+
+    fun cancelRoleChange() {
+        _pendingRoleChange.value = null
+    }
+
+    private fun applyRoleChange(role: SettingsManager.Role) {
+        app.settingsManager.selectedRole = role
+        _selectedRole.value = role
+        stopAll()
+        refreshAuthorizedDevices()
+    }
+
+    fun refreshAuthorizedDevices() {
+        _authorizedDevices.value = app.securityManager.getAuthorizedDevices()
+    }
+
+    fun setAutoStartMode(mode: SettingsManager.AutoStartMode) {
+        app.settingsManager.autoStartMode = mode
+        _autoStartMode.value = mode
+    }
+
+    fun setAppTheme(theme: SettingsManager.AppTheme) {
+        app.settingsManager.appTheme = theme
+        _appTheme.value = theme
+    }
+
+    fun setSwipeSyncEnabled(enabled: Boolean) {
+        app.settingsManager.swipeSyncEnabled = enabled
+        _swipeSyncEnabled.value = enabled
+        app.connectionManager.sendEvent(SyncEvent.SyncSettings(app.connectionManager.connectionStatus.value is ConnectionStatus.Connected, enabled))
+    }
+
+    fun addSsid(ssid: String) {
+        app.settingsManager.addSsid(ssid)
+        _ssidWhitelist.value = app.settingsManager.ssidWhitelist
+    }
+
+    fun removeSsid(ssid: String) {
+        app.settingsManager.removeSsid(ssid)
+        _ssidWhitelist.value = app.settingsManager.ssidWhitelist
+    }
+
+    fun getCurrentSsid(): String? {
+        @Suppress("DEPRECATION")
+        val info = wifiManager.connectionInfo
+        if ((info == null) || (info.bssid == null)) return null
+        return info.ssid.removeSurrounding("\"")
+    }
+
+    fun startServer() {
+        app.connectionManager.start()
+    }
+
+    fun startDiscovery() {
+        app.syncController.startManualDiscovery()
+    }
+
+    fun disconnect() {
+        app.connectionManager.disconnect()
+    }
+
+    fun stopAll() {
+        app.connectionManager.stop()
+    }
+
+    fun performAction(packageName: String, notificationId: Int, actionIndex: Int, text: String?) {
+        app.connectionManager.sendEvent(SyncEvent.NotificationActionRequest(packageName, notificationId, actionIndex, text))
+    }
+
+    fun acceptPairing(request: SyncEvent.PairingRequest) {
+        viewModelScope.launch {
+            app.connectionManager.acceptPairing(request)
+            refreshAuthorizedDevices()
+        }
+    }
+
+    fun initiatePairing() {
+        app.connectionManager.initiatePairing()
+    }
+
+    fun declinePairing() {
+        app.connectionManager.declinePairing()
+    }
+
+    fun removeDevice(deviceId: String) {
+        viewModelScope.launch {
+            if (app.connectionManager.currentPeerId == deviceId) {
+                app.connectionManager.sendDeauthorize()
+                delay(300.milliseconds)
+                disconnect()
+            }
+            app.securityManager.removeDevice(deviceId)
+
+            refreshJobs[deviceId]?.cancel()
+            refreshJobs.remove(deviceId)
+            if (_refreshingDeviceId.value == deviceId) {
+                _refreshingDeviceId.value = null
+            }
+
+            refreshAuthorizedDevices()
+        }
+    }
+
+    fun toggleDeviceSync(deviceId: String) {
+        val device = _authorizedDevices.value.find { it.id == deviceId } ?: return
+        val newState = !device.isSyncEnabled
+        app.securityManager.setDeviceSyncEnabled(deviceId, newState)
+
+        if (app.connectionManager.currentPeerId == deviceId) {
+            app.connectionManager.sendEvent(SyncEvent.SyncSettings(newState, app.settingsManager.swipeSyncEnabled))
+        }
+
+        refreshAuthorizedDevices()
+    }
+
+    fun clearLog() {
+        app.connectionManager.clearLog()
+    }
+
+    fun toggleAppWhitelist(packageName: String) {
+        val current = app.settingsManager.appWhitelist.toMutableSet()
+        if (current.contains(packageName)) current.remove(packageName) else current.add(packageName)
+        app.settingsManager.appWhitelist = current
+        _appWhitelist.value = current
+    }
+
+    fun setSyncAllApps(syncAll: Boolean) {
+        app.settingsManager.syncAllApps = syncAll
+        _syncAllApps.value = syncAll
+    }
+
+    fun setShowPersistentNotification(show: Boolean) {
+        app.settingsManager.showPersistentNotification = show
+        _showPersistentNotification.value = show
+    }
+
+    fun setOverlayEnabled(enabled: Boolean) {
+        app.settingsManager.overlayEnabled = enabled
+        _overlayEnabled.value = enabled
+    }
+
+    fun setOverlayIncludeLocalDevice(include: Boolean) {
+        app.settingsManager.overlayIncludeLocalDevice = include
+        _overlayIncludeLocalDevice.value = include
+        app.overlayManager.checkConsistency()
+    }
+
+    fun setOverlayTypeFilter(filter: OverlayTypeFilter) {
+        app.settingsManager.overlayTypeFilter = filter
+        _overlayTypeFilter.value = filter
+        app.overlayManager.checkConsistency()
+    }
+
+    fun setOverlayIconSizeDp(sizeDp: Int) {
+        app.settingsManager.overlayIconSizeDp = sizeDp
+        _overlayIconSizeDp.value = sizeDp
+    }
+
+    fun setOverlayPanelPosition(position: OverlayPanelPosition) {
+        app.settingsManager.overlayPanelPosition = position
+        _overlayPanelPosition.value = position
+    }
+
+    fun setOverlayPanelSizePercent(percent: Int) {
+        app.settingsManager.overlayPanelSizePercent = percent
+        _overlayPanelSizePercent.value = percent
+    }
+
+    fun setOverlayPanelMarginDp(marginDp: Int) {
+        app.settingsManager.overlayPanelMarginDp = marginDp
+        _overlayPanelMarginDp.value = marginDp
+    }
+
+    fun setOverlayIconBgColorHex(hex: String) {
+        app.settingsManager.overlayIconBgColorHex = hex
+        _overlayIconBgColorHex.value = hex
+    }
+
+    fun setOverlayIconOpacity(opacity: Float) {
+        app.settingsManager.overlayIconOpacity = opacity
+        _overlayIconOpacity.value = opacity
+    }
+
+    fun setOverlayIconForm(form: FloatingIconForm) {
+        app.settingsManager.overlayIconForm = form
+        _overlayIconForm.value = form
+    }
+
+    fun setOverlaySwipeToCloseEnabled(enabled: Boolean) {
+        app.settingsManager.overlaySwipeToCloseEnabled = enabled
+        _overlaySwipeToCloseEnabled.value = enabled
+    }
+
+    fun setOverlayDismissOnlyInOverlay(enabled: Boolean) {
+        app.settingsManager.overlayDismissOnlyInOverlay = enabled
+        _overlayDismissOnlyInOverlay.value = enabled
+    }
+
+    fun setOverlaySimpleNotificationCenter(enabled: Boolean) {
+        app.settingsManager.overlaySimpleNotificationCenter = enabled
+        _overlaySimpleNotificationCenter.value = enabled
+    }
+
+    fun setOverlayReplaceTextWithVoice(enabled: Boolean) {
+        app.settingsManager.overlayReplaceTextWithVoice = enabled
+        _overlayReplaceTextWithVoice.value = enabled
+    }
+
+    fun setOverlaySpeechLanguages(languages: Set<String>) {
+        app.settingsManager.overlaySpeechLanguages = languages
+        _overlaySpeechLanguages.value = languages
+    }
+
+    fun refreshConnection(deviceId: String) {
+        refreshJobs[deviceId]?.cancel()
+        val job = viewModelScope.launch {
+            _refreshingDeviceId.value = deviceId
+
+            app.connectionManager.start()
+
+            val result = withTimeoutOrNull(3.seconds) {
+                connectionStatus.first { it is ConnectionStatus.Connected && (it.peerId == deviceId) }
+            }
+
+            if (result != null) {
+                _uiFeedback.emit("Successfully reconnected!")
+            } else {
+                stopAll()
+                _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
+            }
+
+            _refreshingDeviceId.value = null
+            refreshJobs.remove(deviceId)
+        }
+        refreshJobs[deviceId] = job
+    }
+
+    fun toggleStealthMode() {
+        val newState = !app.settingsManager.stealthModeEnabled
+        app.settingsManager.stealthModeEnabled = newState
+        _isStealthModeActive.value = newState
+        if (newState) {
+            viewModelScope.launch {
+                _uiFeedback.emit("Stealth Mode enabled. Requires LSposed module to be active.")
+            }
+        }
+    }
+}

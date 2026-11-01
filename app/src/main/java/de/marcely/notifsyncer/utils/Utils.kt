@@ -1,0 +1,101 @@
+package de.marcely.notifsyncer.utils
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import android.graphics.drawable.IconHidden
+import android.os.Build
+import kotlin.math.max
+import androidx.core.graphics.createBitmap
+import dev.rikka.tools.refine.Refine
+import java.io.ByteArrayOutputStream
+
+object Utils {
+
+    @JvmStatic
+    @Throws(IllegalArgumentException::class)
+    fun asBitmapBinary(icon: Icon, context: Context): ByteArray {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            when (icon.type) {
+                // obtain data binary fast
+                Icon.TYPE_DATA -> {
+                    val iconHidden = Refine.unsafeCast<IconHidden>(icon)
+
+                    val bytes = iconHidden.dataBytes
+                    val offset = iconHidden.dataOffset
+                    val length = iconHidden.dataLength
+
+                    return if (offset == 0 && length == bytes.size)
+                        bytes
+                    else
+                        bytes.copyOfRange(offset, offset + length)
+                }
+
+                // read uri
+                Icon.TYPE_URI, Icon.TYPE_URI_ADAPTIVE_BITMAP -> {
+                    if (context != null) {
+                        runCatching {
+                            icon.uri?.let { uri ->
+                                context.contentResolver.openInputStream(uri)?.use { stream ->
+                                    val bytes = stream.readBytes()
+                                    if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
+                                        return bytes
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback: If it's not a streamable URI, rasterize to PNG bytes
+        val drawable = icon.loadDrawable(context)
+            ?: throw IllegalArgumentException("Failed to load icon")
+
+        return asBitmapBinary(drawable)
+    }
+
+    @JvmStatic
+    fun asBitmapBinary(drawable: Drawable): ByteArray {
+        val b = asBitmap(drawable)
+        val canvas = Canvas(b)
+        drawable.setBounds(0, 0, b.width, b.height)
+        drawable.draw(canvas)
+
+        return asBinary(b)
+    }
+
+    @JvmStatic
+    fun asBitmap(drawable: Drawable): Bitmap {
+        val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 128
+        val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 128
+
+        // Cap size to avoid huge packets
+        val scale = if (width > 256 || height > 256) {
+            256f / max(width, height)
+        } else 1f
+
+        val targetWidth = (width * scale).toInt()
+        val targetHeight = (height * scale).toInt()
+
+        return createBitmap(targetWidth, targetHeight)
+    }
+
+    @JvmStatic
+    fun asBinary(bitmap: Bitmap): ByteArray {
+        val outputStream = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+        return outputStream.toByteArray()
+    }
+
+    @JvmStatic
+    @Throws(IllegalArgumentException::class)
+    fun asBitmap(binary: ByteArray): Bitmap {
+        return BitmapFactory.decodeByteArray(binary, 0, binary.size)
+            ?: throw IllegalArgumentException("Could not decode raw bytes into Bitmap")
+    }
+}

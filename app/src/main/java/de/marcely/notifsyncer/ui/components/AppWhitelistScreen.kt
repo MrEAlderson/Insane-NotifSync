@@ -1,0 +1,160 @@
+package de.marcely.notifsyncer.ui.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SyncDisabled
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.ui.AppListViewModel
+import de.marcely.notifsyncer.ui.MainViewModel
+
+@Composable
+fun AppWhitelistScreen(whitelist: Set<String>, viewModel: MainViewModel, appListViewModel: AppListViewModel) {
+    val apps by appListViewModel.apps.collectAsState()
+    val isLoading by appListViewModel.isLoading.collectAsState()
+    val syncAll by viewModel.syncAllApps.collectAsState()
+    val searchQuery by appListViewModel.searchQuery.collectAsState()
+    val devices by viewModel.authorizedDevices.collectAsState()
+    
+    val allSyncDisabled = devices.isNotEmpty() && devices.all { !it.isSyncEnabled }
+
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Sync all apps", style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = syncAll, onCheckedChange = { viewModel.setSyncAllApps(it) })
+        }
+        
+        if (allSyncDisabled) {
+            AllSyncDisabledWarning()
+        }
+
+        if (!syncAll) {
+            AppListWithSearch(searchQuery, appListViewModel, whitelist, viewModel, apps, isLoading)
+        } else {
+            SyncAllActiveInfo()
+        }
+    }
+}
+
+@Composable
+private fun AllSyncDisabledWarning() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth()
+    ) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.SyncDisabled, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                "Syncing is disabled for all paired devices. Go to the 'Devices' tab to enable it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppListWithSearch(
+    searchQuery: String, 
+    appListViewModel: AppListViewModel, 
+    whitelist: Set<String>, 
+    viewModel: MainViewModel,
+    apps: List<de.marcely.notifsyncer.ui.AppInfo>,
+    isLoading: Boolean
+) {
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { appListViewModel.setSearchQuery(it) },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        placeholder = { Text("Search apps...") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (searchQuery.isNotEmpty()) {
+            { IconButton(onClick = { appListViewModel.setSearchQuery("") }) { Icon(Icons.Default.Clear, contentDescription = null) } }
+        } else null,
+        singleLine = true,
+    )
+
+    Text("App Whitelist (${whitelist.size} enabled)", style = MaterialTheme.typography.titleMedium)
+    Spacer(modifier = Modifier.height(8.dp))
+    
+    if (whitelist.isEmpty() && !isLoading) {
+        NoAppsSelectedWarning()
+    }
+
+    if (isLoading) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+    
+    LazyColumn {
+        items(apps) { app ->
+            val isWhitelisted = whitelist.contains(app.packageName)
+            ListItem(
+                modifier = Modifier.clickable { viewModel.toggleAppWhitelist(app.packageName) },
+                headlineContent = { Text(app.appName) },
+                leadingContent = {
+                    app.icon?.let {
+                        Image(bitmap = it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(32.dp))
+                    }
+                },
+                trailingContent = {
+                    Checkbox(checked = isWhitelisted, onCheckedChange = { viewModel.toggleAppWhitelist(app.packageName) })
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoAppsSelectedWarning() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
+    ) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                "No apps selected. No notifications will be synced unless you enable at least one app or turn on 'Sync all apps'.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncAllActiveInfo() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.padding(vertical = 16.dp).fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Syncing all notifications.",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                "All incoming notifications from user apps will be mirrored to your other device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+    }
+}

@@ -1,0 +1,123 @@
+package de.marcely.notifsyncer.overlay.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.overlay.FloatingIconForm
+
+@Composable
+fun FloatingIconView(
+    iconSizeDp: Int,
+    unseenCount: Int,
+    bgColorHex: String = "#1C1E26",
+    opacity: Float = 1.0f,
+    isConnected: Boolean = true,
+    includeLocalDevice: Boolean = false,
+    form: FloatingIconForm = FloatingIconForm.CIRCLE,
+    modifier: Modifier = Modifier
+) {
+    val sizeDp = iconSizeDp.coerceIn(36, 200).dp
+    val badgeSizeDp = (sizeDp.value * 0.42f).coerceIn(18f, 36f).dp
+
+    val shape = if (form == FloatingIconForm.SQUARE) RoundedCornerShape(20.dp) else CircleShape
+
+    val surfaceColor = try {
+        Color(android.graphics.Color.parseColor(bgColorHex))
+    } catch (_: Exception) {
+        Color(0xFF1C1E26)
+    }
+
+    // Calculate luminance to automatically switch between black and white icon/text for contrast
+    val luminance = 0.299f * surfaceColor.red + 0.587f * surfaceColor.green + 0.114f * surfaceColor.blue
+    val contentColor = if (luminance > 0.6f) Color.Black else Color(0xFFE2E2E8)
+
+    val showNoDeviceWarning = !isConnected && !includeLocalDevice
+    val showBell = !showNoDeviceWarning
+
+    var lastNonZeroCount by remember { mutableIntStateOf(unseenCount) }
+    if (unseenCount > 0) {
+        lastNonZeroCount = unseenCount
+    }
+    val displayCount = if (unseenCount > 0) unseenCount else lastNonZeroCount
+
+    Box(
+        modifier = modifier
+            .size(sizeDp + 8.dp)
+            .padding(4.dp)
+            .alpha(opacity.coerceIn(0.1f, 1.0f))
+    ) {
+        // Main Bell / Disconnected Icon Surface
+        Box(
+            modifier = Modifier
+                .size(sizeDp)
+                .align(Alignment.Center)
+                .clip(shape)
+                .background(surfaceColor)
+                .border(width = 1.5.dp, color = if (luminance > 0.6f) Color.LightGray else Color(0xFF383B4A), shape = shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (showBell) Icons.Default.Notifications else Icons.Default.CloudOff,
+                contentDescription = if (showBell) "Notifications" else "Disconnected",
+                tint = contentColor,
+                modifier = Modifier.size((sizeDp.value * 0.52f).dp)
+            )
+        }
+
+        // Small Red Circle Unseen Badge
+        AnimatedVisibility(
+            visible = unseenCount > 0,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier.align(Alignment.TopEnd)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(badgeSizeDp)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE53935))
+                    .border(width = 1.dp, color = Color.White, shape = CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                val badgeText = if (displayCount > 9) "9+" else displayCount.toString()
+                Text(
+                    text = badgeText,
+                    color = Color.White,
+                    fontSize = (badgeSizeDp.value * 0.48f).sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
