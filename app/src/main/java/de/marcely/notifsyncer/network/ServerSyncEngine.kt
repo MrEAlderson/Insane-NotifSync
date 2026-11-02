@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 
 class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
@@ -17,22 +19,30 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
     }
 
     override fun start() {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             try {
                 isIntentionalDisconnect = false
-                if (serverSocket == null || serverSocket!!.isClosed) {
-                    serverSocket = try {
-                        ServerSocket(DEFAULT_PORT).apply { reuseAddress = true }
-                    } catch (_: Exception) {
-                        ServerSocket(0).apply { reuseAddress = true }
-                    }
+                val ss = ServerSocket()
+                ss.reuseAddress = true
+                try {
+                    ss.bind(InetSocketAddress(DEFAULT_PORT))
+                    serverSocket = ss
+                } catch (e: Exception) {
+                    Log.w("ServerSyncEngine", "Port $DEFAULT_PORT in use, retrying binding...", e)
+                    try { ss.close() } catch (_: Exception) {}
+                    delay(500)
+                    serverSocket = ServerSocket(DEFAULT_PORT).apply { reuseAddress = true }
                 }
-                val port = serverSocket!!.localPort
-                app.syncController.onServerPortReady(port)
-                udpDiscovery.startServer(port, android.os.Build.MODEL)
-                updateStatus(ConnectionStatus.ServerListening(port))
 
-                while (isActive) {
+                val port = serverSocket!!.localPort
+                withContext(Dispatchers.Main) {
+                    app.syncController.onServerPortReady(port)
+                    updateStatus(ConnectionStatus.ServerListening(port))
+                }
+                udpDiscovery.startServer(port, android.os.Build.MODEL)
+                Log.d("ServerSyncEngine", "Server listening successfully on port $port")
+
+                while (isActive && !isIntentionalDisconnect) {
                     val socket = try { 
                         serverSocket!!.accept() 
                     } catch (e: Exception) { 
@@ -42,13 +52,15 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
                             continue
                         } else break 
                     }
-                    Log.d("ServerSyncEngine", "Accepted connection from ${socket.inetAddress.hostAddress}")
+                    Log.d("ServerSyncEngine", "Accepted connection from ${socket.inetAddress?.hostAddress}")
                     launch { handleConnection(socket) }
                 }
             } catch (e: Exception) {
                 if (!isIntentionalDisconnect) {
                     Log.e("ServerSyncEngine", "Server error", e)
-                    updateStatus(ConnectionStatus.Error(e.message ?: "Unknown server error"))
+                    withContext(Dispatchers.Main) {
+                        updateStatus(ConnectionStatus.Error(e.message ?: "Unknown server error"))
+                    }
                 }
             }
         }
