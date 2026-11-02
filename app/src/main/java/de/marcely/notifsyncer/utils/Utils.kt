@@ -36,14 +36,12 @@ object Utils {
 
                 // read uri
                 Icon.TYPE_URI, Icon.TYPE_URI_ADAPTIVE_BITMAP -> {
-                    if (context != null) {
-                        runCatching {
-                            icon.uri?.let { uri ->
-                                context.contentResolver.openInputStream(uri)?.use { stream ->
-                                    val bytes = stream.readBytes()
-                                    if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
-                                        return bytes
-                                    }
+                    runCatching {
+                        icon.uri.let { uri ->
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                val bytes = stream.readBytes()
+                                if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
+                                    return bytes
                                 }
                             }
                         }
@@ -66,7 +64,9 @@ object Utils {
         drawable.setBounds(0, 0, b.width, b.height)
         drawable.draw(canvas)
 
-        return asBinary(b)
+        val bytes = asBinary(b)
+        b.recycle()
+        return bytes
     }
 
     @JvmStatic

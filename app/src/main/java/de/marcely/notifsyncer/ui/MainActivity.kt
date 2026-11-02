@@ -47,7 +47,11 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             appListViewModel = appListViewModel,
                             onOpenSettings = {
-                                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                try {
+                                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                } catch (_: Exception) {
+                                    Toast.makeText(this, "Could not open Notification Listener Settings", Toast.LENGTH_SHORT).show()
+                                }
                             },
                         )
                     }

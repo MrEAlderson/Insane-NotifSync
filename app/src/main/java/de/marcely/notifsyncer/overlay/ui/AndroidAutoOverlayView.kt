@@ -579,26 +579,33 @@ private fun AndroidAutoNotificationCard(
             .sortedBy { it.timestamp }
     }
 
-    DisposableEffect(context) {
-        var textToSpeech: TextToSpeech? = null
-        textToSpeech = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
-                textToSpeech?.language = if (primaryLang != null) {
-                    Locale.forLanguageTag(primaryLang)
-                } else {
-                    Locale.getDefault()
+    fun getOrCreateTts(): TextToSpeech {
+        var engine = tts
+        if (engine == null) {
+            engine = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
+                    tts?.language = if (primaryLang != null) {
+                        Locale.forLanguageTag(primaryLang)
+                    } else {
+                        Locale.getDefault()
+                    }
+                    tts?.setSpeechRate(1.2f)
                 }
-                textToSpeech?.setSpeechRate(1.2f)
             }
+            tts = engine
         }
-        tts = textToSpeech
+        return engine
+    }
+
+    DisposableEffect(context) {
         onDispose {
             try {
                 speechRecognizer?.destroy()
             } catch (_: Exception) {}
-            textToSpeech?.stop()
-            textToSpeech?.shutdown()
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
         }
     }
 
@@ -877,11 +884,12 @@ private fun AndroidAutoNotificationCard(
                                 if (unreadReceivedMessages.isNotEmpty()) {
                                     isListeningConvo = true
                                     playSound(SoundType.BLINK)
+                                    val activeTts = getOrCreateTts()
                                     val textToSpeak = unreadReceivedMessages.joinToString(". ") { msg ->
-                                        val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") OverlayVoiceTranslations.getSays(msg.sender, tts, speechLanguages) else ""
+                                        val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") OverlayVoiceTranslations.getSays(msg.sender, activeTts, speechLanguages) else ""
                                         if (sender.isNotBlank()) "$sender: ${msg.text}" else msg.text
                                     }
-                                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                    activeTts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                                         override fun onStart(utteranceId: String?) {}
                                         override fun onDone(utteranceId: String?) {
                                             isListeningConvo = false
@@ -895,7 +903,7 @@ private fun AndroidAutoNotificationCard(
                                     val params = Bundle().apply {
                                         putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}")
                                     }
-                                    tts?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, params, "convo_${item.key}")
+                                    activeTts.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, params, "convo_${item.key}")
                                 }
                             }
                         },
@@ -1396,9 +1404,14 @@ private fun PillTag(item: OverlayNotificationItem) {
     }
 }
 
+private val timeFormatterThreadLocal = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat {
+        return SimpleDateFormat("HH:mm", Locale.getDefault())
+    }
+}
+
 private fun formatTime(timestamp: Long): String {
-    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return sdf.format(Date(timestamp))
+    return (timeFormatterThreadLocal.get() ?: SimpleDateFormat("HH:mm", Locale.getDefault())).format(Date(timestamp))
 }
 
 @Composable

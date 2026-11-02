@@ -21,6 +21,10 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
 abstract class SyncEngine(protected val app: MessengerApp) {
+    companion object {
+        private const val MAX_EVENT_LOG_SIZE = 100
+    }
+
     protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
@@ -80,23 +84,30 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         _connectionStatus.value = status
     }
 
+    @Synchronized
+    protected fun checkAndAcquireSocket(socket: Socket): Boolean {
+        if (clientSocket != null && clientSocket?.isClosed == false && (isPeerVerified || connectionStatus.value is ConnectionStatus.Handshaking)) {
+            Log.w("SyncEngine", "Rejecting incoming connection from ${socket.inetAddress?.hostAddress}: an active connection is already established.")
+            try { socket.close() } catch (_: Exception) {}
+            return false
+        }
+        val oldSocket = clientSocket
+        clientSocket = socket
+        try { oldSocket?.close() } catch (_: Exception) {}
+        return true
+    }
+
     protected suspend fun handleConnection(socket: Socket, peerName: String? = null) {
-        if (clientSocket != null) {
-            val oldSocket = clientSocket
-            Log.w("SyncEngine", "Replacing existing clientSocket with new connection from ${socket.inetAddress?.hostAddress}")
-            withContext(Dispatchers.IO) {
-                try { oldSocket?.close() } catch (_: Exception) {}
-            }
-            clientSocket = null
+        if (!checkAndAcquireSocket(socket)) {
+            return
         }
 
         try {
-            clientSocket = socket
             socket.keepAlive = true
             socket.soTimeout = 30000 
             
-            dataWriter = DataOutputStream(withContext(Dispatchers.IO) { socket.getOutputStream() })
-            dataReader = DataInputStream(withContext(Dispatchers.IO) { socket.getInputStream() })
+            dataWriter = DataOutputStream(java.io.BufferedOutputStream(withContext(Dispatchers.IO) { socket.getOutputStream() }))
+            dataReader = DataInputStream(java.io.BufferedInputStream(withContext(Dispatchers.IO) { socket.getInputStream() }))
 
             resetState()
 
@@ -284,7 +295,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                             handleIncomingEvent(innerEvent)
                         } else {
                             withContext(Dispatchers.Main) {
-                                _events.update { list -> list + innerEvent }
+                                _events.update { list -> (list + innerEvent).takeLast(MAX_EVENT_LOG_SIZE) }
                                 _incomingEvents.emit(innerEvent)
                             }
                         }
@@ -384,7 +395,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         }
 
         if (isFullConnected && event !is SyncEvent.SecureWrapper && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
-            _events.update { list -> list + event }
+            _events.update { list -> (list + event).takeLast(MAX_EVENT_LOG_SIZE) }
         }
     }
 

@@ -54,20 +54,19 @@ interface ValueDelta<T> {
                         return null
                     
                     // look for new and changed entries
-                    val addOrChange: SerializedBundle?
-
-                    if (old.isEmpty)
-                        addOrChange = null
-                    else {
-                        addOrChange = SerializedBundle()
-
+                    val addOrChange = if (new.isEmpty) null else {
+                        val bundle = SerializedBundle()
                         for (key in new.keySet()) {
+                            @Suppress("DEPRECATION")
                             val newValue = new[key]
+                            @Suppress("DEPRECATION")
                             val oldValue = old[key]
 
-                            if (newValue != oldValue)
-                                addOrChange.set(key, newValue!!)
+                            if (newValue != oldValue && newValue != null) {
+                                bundle.set(key, newValue)
+                            }
                         }
+                        if (bundle.isEmpty()) null else bundle
                     }
 
                     // look for removals

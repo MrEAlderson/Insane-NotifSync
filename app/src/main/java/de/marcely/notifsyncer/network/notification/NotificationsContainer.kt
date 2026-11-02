@@ -77,7 +77,7 @@ class NotificationsContainer {
         val pkg: PackageState,
         val id: Int,
         val props: NotificationPropsContainer,
-        var channelId: String = "penis123"
+        var channelId: String = "mirrored_notifications"
     ) {
 
         val branding get() = pkg.branding

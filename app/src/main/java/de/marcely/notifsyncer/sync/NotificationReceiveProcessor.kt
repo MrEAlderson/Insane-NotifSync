@@ -17,20 +17,17 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
         val notifState = notifications.getOrCreate(
             event.packageName,
             event.notificationId,
-            { event.branding })
+            { event.branding }
+        )
+        notifState.channelId = event.channelId
         notifState.props.addAll(event.props)
-
-        // show it
-        //service.identityManager.createIdentityShortcut(event, event.branding.icon)
-        //val shortcutId = service.identityManager.getShortcutId(event)
-        val shortcutId = "penis uwu"
 
         service.renderer.renderAndPost(notifState, service.notificationManager)
         (service.application as? de.marcely.notifsyncer.MessengerApp)?.overlayManager?.onRemoteNotificationUpdated(notifState)
     }
 
     fun handle(event: SyncEvent.NotificationDelta) {
-        if (event.additions.isEmpty() || event.changes.isEmpty() || event.removals.isEmpty()) {
+        if (event.additions.isEmpty() && event.changes.isEmpty() && event.removals.isEmpty()) {
             Log.w("SyncService", ">>> Received delta for ${event.packageName} | ${event.notificationId} | NO CHANGES")
             return
         }
@@ -41,8 +38,6 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
             Log.w("SyncService", ">>> Received delta for ${event.packageName} | ${event.notificationId} | NOT FOUND")
             return
         }
-
-        val shortcutId = "penis uwu"//identityManager.getShortcutId(updated)
 
         // merge delta with our state
         //->add

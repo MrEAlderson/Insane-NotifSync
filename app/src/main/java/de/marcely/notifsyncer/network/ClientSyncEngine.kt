@@ -120,7 +120,7 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
     }
 
     fun connectTo(host: String, port: Int, peerName: String? = null) {
-        if (connectionStatus.value is ConnectionStatus.Connected) return
+        if (connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Connecting || connectionStatus.value is ConnectionStatus.Handshaking) return
         scope.launch {
             try {
                 isIntentionalDisconnect = false

@@ -143,23 +143,21 @@ class NotificationOverlayManager(private val context: Context) {
                             onLocalNotificationPosted(sbn)
                         }
 
-                        if (activeKeys.isNotEmpty()) {
-                            val updatedMap = _rawNotifications.value.toMutableMap()
-                            var changed = false
-                            val iterator = updatedMap.entries.iterator()
-                            while (iterator.hasNext()) {
-                                val entry = iterator.next()
-                                if (!entry.value.isRemote && !activeKeys.contains(entry.key)) {
-                                    iterator.remove()
-                                    changed = true
-                                }
+                        val updatedMap = _rawNotifications.value.toMutableMap()
+                        var changed = false
+                        val iterator = updatedMap.entries.iterator()
+                        while (iterator.hasNext()) {
+                            val entry = iterator.next()
+                            if (!entry.value.isRemote && !activeKeys.contains(entry.key)) {
+                                iterator.remove()
+                                changed = true
                             }
-                            if (changed) {
-                                _rawNotifications.value = updatedMap
-                                val unseen = _unseenKeys.value.toMutableSet()
-                                unseen.retainAll(updatedMap.keys)
-                                _unseenKeys.value = unseen
-                            }
+                        }
+                        if (changed) {
+                            _rawNotifications.value = updatedMap
+                            val unseen = _unseenKeys.value.toMutableSet()
+                            unseen.retainAll(updatedMap.keys)
+                            _unseenKeys.value = unseen
                         }
                     }
                 } catch (e: Exception) {

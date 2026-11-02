@@ -166,19 +166,12 @@ class MirrorRenderer(private val context: Context) {
         }
 
         for ((type, value) in state.props) {
-            Log.i("MirrorRender", "Rendering prop: ${type.name} = $value")
-            if (value is Bundle) {
-                Log.d(
-                    "MirrorRenderer",
-                    "Reasdasdn: ${
-                        value.keySet().joinToString(separator = ", ") { key ->
-                            "$key:${value.get(key)}"
-                        }
-                    }"
-                )
-            }
-
             type.deserializeBuilder(builder, value, context)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        if (!state.props.containsKey(NotificationProperty.SMALL_ICON as NotificationProperty<Any>)) {
+            builder.setSmallIcon(R.drawable.ic_notification)
         }
 
         /*val extras = event.extras ?: android.os.Bundle()

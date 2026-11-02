@@ -171,7 +171,7 @@ class NotificationProperty<T>(
                     SerializedBubbleMetadata.from(bubble)
                 }
             },
-            { builder, value, _ -> value.build() }
+            { builder, value, _ -> builder.setBubbleMetadata(value.build()) }
         )
 
 
