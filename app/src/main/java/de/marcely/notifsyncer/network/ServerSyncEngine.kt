@@ -11,8 +11,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 
 class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
-    private var serverSocket: ServerSocket? = null
-    private val udpDiscovery = UdpDiscoveryHelper(app, app.deviceId)
+    @Volatile private var serverSocket: ServerSocket? = null
 
     companion object {
         const val DEFAULT_PORT = 43213
@@ -22,30 +21,26 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
         scope.launch(Dispatchers.IO) {
             try {
                 isIntentionalDisconnect = false
-                val ss = ServerSocket()
-                ss.reuseAddress = true
-                try {
-                    ss.bind(InetSocketAddress(DEFAULT_PORT))
-                    serverSocket = ss
+                val ss = try {
+                    bindServerSocket()
                 } catch (e: Exception) {
                     Log.w("ServerSyncEngine", "Port $DEFAULT_PORT in use, retrying binding...", e)
-                    try { ss.close() } catch (_: Exception) {}
                     delay(500)
-                    serverSocket = ServerSocket(DEFAULT_PORT).apply { reuseAddress = true }
+                    bindServerSocket()
                 }
+                serverSocket = ss
 
-                val port = serverSocket!!.localPort
+                val port = ss.localPort
                 withContext(Dispatchers.Main) {
                     app.syncController.onServerPortReady(port)
                     updateStatus(ConnectionStatus.ServerListening(port))
                 }
-                udpDiscovery.startServer(port, android.os.Build.MODEL)
                 Log.d("ServerSyncEngine", "Server listening successfully on port $port")
 
                 while (isActive && !isIntentionalDisconnect) {
-                    val socket = try { 
-                        serverSocket!!.accept() 
-                    } catch (e: Exception) { 
+                    val socket = try {
+                        ss.accept()
+                    } catch (e: Exception) {
                         if (isActive && !isIntentionalDisconnect) {
                             Log.e("ServerSyncEngine", "Accept failed, retrying in 1s...", e)
                             delay(1000)
@@ -66,10 +61,21 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
         }
     }
 
+    private fun bindServerSocket(): ServerSocket {
+        val ss = ServerSocket()
+        try {
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(DEFAULT_PORT))
+        } catch (e: Exception) {
+            try { ss.close() } catch (_: Exception) {}
+            throw e
+        }
+        return ss
+    }
+
     override fun stop() {
         isIntentionalDisconnect = true
-        app.nsdHelper.unregisterService()
-        udpDiscovery.stop()
+        app.jmDnsHelper.unregisterService()
         scope.launch(Dispatchers.IO) {
             try {
                 serverSocket?.close()

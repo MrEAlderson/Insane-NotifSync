@@ -102,7 +102,7 @@ private fun AppListWithSearch(
     }
     
     LazyColumn {
-        items(apps) { app ->
+        items(apps, key = { it.packageName }) { app ->
             val isWhitelisted = whitelist.contains(app.packageName)
             ListItem(
                 modifier = Modifier.clickable { viewModel.toggleAppWhitelist(app.packageName) },

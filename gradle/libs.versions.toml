@@ -13,6 +13,7 @@ composeBom = "2025.02.00"
 kotlinxSerialization = "1.11.0"
 securityCrypto = "1.1.0"
 libxposed = "102.0.0"
+jmdns = "3.5.9"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +38,7 @@ kotlinx-serialization-protobuf = { group = "org.jetbrains.kotlinx", name = "kotl
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 androidx-media = { group = "androidx.media", name = "media", version = "1.7.0" }
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposed" }
+jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -1,7 +1,5 @@
 package de.marcely.notifsyncer.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -107,8 +105,4 @@ private fun ActionUI(actionIndex: Int, action: SerializedNotificationAction, onA
             }
         }
     }
-}
-
-private fun bytesToBitmap(bytes: ByteArray): Bitmap {
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 }

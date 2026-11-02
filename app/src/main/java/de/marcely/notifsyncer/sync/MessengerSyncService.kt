@@ -127,7 +127,11 @@ class MessengerSyncService : NotificationListenerService() {
         } catch (_: Exception) {}
         super.onDestroy()
         if (::networkReceiver.isInitialized) {
-            unregisterReceiver(networkReceiver)
+            try {
+                unregisterReceiver(networkReceiver)
+            } catch (e: IllegalArgumentException) {
+                Log.w("SyncService", "Network receiver was not registered", e)
+            }
         }
         scope.cancel()
     }

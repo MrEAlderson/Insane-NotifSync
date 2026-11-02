@@ -199,11 +199,13 @@ private fun EventLogUI(events: List<SyncEvent>, viewModel: MainViewModel) {
         }
     }
 
-    LazyColumn(modifier = Modifier.fillMaxWidth()) {
-        val filteredEvents = events.filter {
+    val filteredEvents = remember(events) {
+        events.filter {
             it is SyncEvent.NotificationAbsolute || it is SyncEvent.NotificationDelta || it is SyncEvent.NotificationRemoved
-        }
+        }.reversed()
+    }
 
+    LazyColumn(modifier = Modifier.fillMaxWidth()) {
         if (filteredEvents.isEmpty()) {
             item {
                 Text(
@@ -214,7 +216,7 @@ private fun EventLogUI(events: List<SyncEvent>, viewModel: MainViewModel) {
                 )
             }
         }
-        items(filteredEvents.reversed()) { event ->
+        items(filteredEvents) { event ->
             EventItem(event, onAction = { actionIndex, text ->
                 if (event is SyncEvent.NotificationAbsolute) {
                     viewModel.performAction(event.packageName, event.notificationId, actionIndex, text)

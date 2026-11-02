@@ -44,7 +44,9 @@ class ConnectionManager(private val app: MessengerApp) {
     }
 
     fun stop() {
-        _engine.value?.stop()
+        val engine = _engine.value ?: return
+        engine.stop()
+        engine.shutdown()
         _engine.value = null
     }
 

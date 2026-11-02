@@ -16,6 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 class SecurityManager(context: Context) {
+    private val secureRandom = SecureRandom()
     private val masterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
@@ -100,14 +101,14 @@ class SecurityManager(context: Context) {
 
     fun generateSharedKey(): ByteArray {
         val keyGen = KeyGenerator.getInstance("AES")
-        keyGen.init(256)
+        keyGen.init(256, secureRandom)
         return keyGen.generateKey().encoded
     }
 
     fun encrypt(data: ByteArray, key: SecretKey): EncryptedData {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val iv = ByteArray(12)
-        SecureRandom().nextBytes(iv)
+        secureRandom.nextBytes(iv)
         val spec = GCMParameterSpec(128, iv)
         cipher.init(Cipher.ENCRYPT_MODE, key, spec)
         val encrypted = cipher.doFinal(data)
@@ -127,7 +128,7 @@ class SecurityManager(context: Context) {
 
     fun generateNonce(): String {
         val nonce = ByteArray(16)
-        SecureRandom().nextBytes(nonce)
+        secureRandom.nextBytes(nonce)
         return Base64.encodeToString(nonce, Base64.NO_WRAP)
     }
 
@@ -145,7 +146,8 @@ class SecurityManager(context: Context) {
                     ((hash[1].toInt() and 0xFF) shl 16) or
                     ((hash[2].toInt() and 0xFF) shl 8) or
                     (hash[3].toInt() and 0xFF)
-        val pin = kotlin.math.abs(value) % 1000000
+        // Long avoids overflow of abs(Int.MIN_VALUE), which would yield a negative PIN
+        val pin = kotlin.math.abs(value.toLong()) % 1000000
         return pin.toString().padStart(6, '0')
     }
 }

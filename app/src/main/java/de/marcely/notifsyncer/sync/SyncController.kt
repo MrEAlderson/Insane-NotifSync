@@ -119,7 +119,7 @@ class SyncController(private val context: Context) {
     }
 
     fun onServerPortReady(port: Int) {
-        app.nsdHelper.registerService(port)
+        app.jmDnsHelper.registerService(port)
     }
 
     private fun startSync() {
@@ -184,7 +184,6 @@ class SyncController(private val context: Context) {
         releaseWifiLock()
         releaseMulticastLock()
         app.connectionManager.stop()
-        app.nsdHelper.unregisterService()
-        app.nsdHelper.stopDiscovery()
+        app.jmDnsHelper.release()
     }
 }

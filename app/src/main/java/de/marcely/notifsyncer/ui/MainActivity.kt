@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import de.marcely.notifsyncer.SyncEvent
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.components.*
@@ -102,8 +101,8 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
             }
         }
 
-        if (status is ConnectionStatus.PairingRequested) {
-            PairingRequestDialog(status as ConnectionStatus.PairingRequested, viewModel)
+        (status as? ConnectionStatus.PairingRequested)?.let {
+            PairingRequestDialog(it, viewModel)
         }
 
         if (pendingRoleChange != null) {

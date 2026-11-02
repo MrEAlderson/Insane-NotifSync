@@ -5,7 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.util.Log
 import de.marcely.notifsyncer.network.ConnectionManager
-import de.marcely.notifsyncer.network.NsdHelper
+import de.marcely.notifsyncer.network.JmDnsHelper
 import de.marcely.notifsyncer.overlay.NotificationOverlayManager
 import de.marcely.notifsyncer.security.SecurityManager
 import de.marcely.notifsyncer.settings.SettingsManager
@@ -18,7 +18,7 @@ class MessengerApp : Application() {
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
-    lateinit var nsdHelper: NsdHelper
+    lateinit var jmDnsHelper: JmDnsHelper
     lateinit var securityManager: SecurityManager
     lateinit var settingsManager: SettingsManager
     lateinit var syncController: SyncController
@@ -37,7 +37,7 @@ class MessengerApp : Application() {
             id
         }
 
-        nsdHelper = NsdHelper(this)
+        jmDnsHelper = JmDnsHelper(this)
         securityManager = SecurityManager(this)
         settingsManager = SettingsManager(this)
         syncController = SyncController(this)

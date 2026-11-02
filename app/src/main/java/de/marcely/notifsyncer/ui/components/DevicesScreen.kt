@@ -33,7 +33,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         }
 
         LazyColumn {
-            items(devices) { device ->
+            items(devices, key = { it.id }) { device ->
                 DeviceListItem(device, connectedPeers, refreshingDeviceId, selectedRole, viewModel) {
                     deviceToRemove = it
                 }
@@ -41,8 +41,8 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         }
     }
 
-    if (deviceToRemove != null) {
-        RemoveDeviceDialog(deviceToRemove!!, viewModel) {
+    deviceToRemove?.let { device ->
+        RemoveDeviceDialog(device, viewModel) {
             deviceToRemove = null
         }
     }

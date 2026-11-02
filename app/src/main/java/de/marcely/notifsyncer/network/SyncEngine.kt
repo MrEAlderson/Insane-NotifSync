@@ -24,6 +24,7 @@ import kotlin.time.Duration.Companion.seconds
 abstract class SyncEngine(protected val app: MessengerApp) {
     companion object {
         private const val MAX_EVENT_LOG_SIZE = 100
+        private const val MAX_FRAME_SIZE = 10 * 1024 * 1024
     }
 
     protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -40,21 +41,22 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     private val _connectedPeers = MutableStateFlow<Set<String>>(emptySet())
     val connectedPeers = _connectedPeers.asStateFlow()
 
-    protected var clientSocket: Socket? = null
-    protected var dataWriter: DataOutputStream? = null
-    protected var dataReader: DataInputStream? = null
+    @Volatile protected var clientSocket: Socket? = null
+    @Volatile protected var dataWriter: DataOutputStream? = null
+    @Volatile protected var dataReader: DataInputStream? = null
 
+    @Volatile
     var currentPeerId: String? = null
         protected set
-    protected var currentPeerKey: SecretKey? = null
-    protected var pendingKey: ByteArray? = null
+    @Volatile protected var currentPeerKey: SecretKey? = null
+    @Volatile protected var pendingKey: ByteArray? = null
 
-    protected var sentNonce: String? = null
-    protected var isPeerVerified = false 
-    protected var isMeVerified = false   
+    @Volatile protected var sentNonce: String? = null
+    @Volatile protected var isPeerVerified = false
+    @Volatile protected var isMeVerified = false
 
     protected val sendChannel = Channel<ByteArray>(Channel.UNLIMITED)
-    protected var isIntentionalDisconnect = false
+    @Volatile protected var isIntentionalDisconnect = false
     private var keepAliveJob: Job? = null
 
     protected val protobuf = ProtoBuf {
@@ -80,6 +82,13 @@ abstract class SyncEngine(protected val app: MessengerApp) {
 
     abstract fun start()
     abstract fun stop()
+
+    /**
+     * Ends the sender loop of an engine that won't be used anymore. Already queued data is still written.
+     */
+    fun shutdown() {
+        sendChannel.close()
+    }
 
     fun updateStatus(status: ConnectionStatus) {
         _connectionStatus.value = status
@@ -119,15 +128,16 @@ abstract class SyncEngine(protected val app: MessengerApp) {
             sendEventInternal(SyncEvent.Handshake(ConnectionManager.PROTOCOL_MAGIC, ConnectionManager.PROTOCOL_VERSION, app.deviceId, android.os.Build.MODEL))
 
             val ctx = currentCoroutineContext()
+            val reader = dataReader ?: return
             var handshakeReceived = false
 
             while (ctx.isActive) {
                 val bytes = withContext(Dispatchers.IO) {
                     try {
-                        val length = dataReader?.readInt() ?: -1
-                        if ((length <= 0) || (length > 10 * 1024 * 1024)) return@withContext null
+                        val length = reader.readInt()
+                        if ((length <= 0) || (length > MAX_FRAME_SIZE)) return@withContext null
                         val buffer = ByteArray(length)
-                        dataReader?.readFully(buffer)
+                        reader.readFully(buffer)
                         buffer
                     } catch (_: Exception) { null }
                 }
@@ -177,7 +187,12 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         } catch (e: Exception) {
             if (!isIntentionalDisconnect) Log.e("SyncEngine", "Receive error", e)
         } finally {
-            disconnect()
+            // A newer connection may have replaced this one; it must not be torn down by the old one
+            if (clientSocket === socket) {
+                disconnect()
+            } else {
+                try { socket.close() } catch (_: Exception) {}
+            }
         }
     }
 
@@ -333,7 +348,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
             }
             
             // Ask for initial state
-            if (this is UnifiedSyncEngine || this is ClientSyncEngine) {
+            if (this is ClientSyncEngine) {
                 sendEvent(SyncEvent.RequestAll)
             }
         }
@@ -389,20 +404,38 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     fun sendEvent(event: SyncEvent) {
         val key = currentPeerKey
         val isFullConnected = isPeerVerified && isMeVerified
-        
-        if (key != null && isFullConnected && event !is SyncEvent.SecureWrapper && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+        val isProtocolEvent = isProtocolEvent(event)
+
+        if (isProtocolEvent) {
+            sendEventInternal(event)
+        } else if (key != null && isFullConnected) {
             val bytes = protobuf.encodeToByteArray(event)
             val encrypted = app.securityManager.encrypt(bytes, key)
             sendEventInternal(SyncEvent.SecureWrapper(encrypted))
-        } else if (!isFullConnected && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+        } else if (!isFullConnected) {
             Log.w("SyncEngine", "Blocked sensitive event before authorization.")
         } else {
             sendEventInternal(event)
         }
 
-        if (isFullConnected && event !is SyncEvent.SecureWrapper && event !is SyncEvent.AuthChallenge && event !is SyncEvent.AuthResponse && event !is SyncEvent.PairingRequest && event !is SyncEvent.PairingResponse && event !is SyncEvent.Ping && event !is SyncEvent.Deauthorize && event !is SyncEvent.NotAuthorized && event !is SyncEvent.Handshake) {
+        if (isFullConnected && !isProtocolEvent) {
             _events.update { list -> (list + event).takeLast(MAX_EVENT_LOG_SIZE) }
         }
+    }
+
+    /**
+     * Events that belong to the connection/authentication protocol itself and are therefore never wrapped or logged.
+     */
+    private fun isProtocolEvent(event: SyncEvent): Boolean {
+        return event is SyncEvent.SecureWrapper ||
+            event is SyncEvent.PairingRequest ||
+            event is SyncEvent.PairingResponse ||
+            event is SyncEvent.AuthChallenge ||
+            event is SyncEvent.AuthResponse ||
+            event is SyncEvent.Ping ||
+            event is SyncEvent.Deauthorize ||
+            event is SyncEvent.NotAuthorized ||
+            event is SyncEvent.Handshake
     }
 
     protected fun sendEventInternal(event: SyncEvent) {

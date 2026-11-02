@@ -40,7 +40,10 @@ object Utils {
                         icon.uri.let { uri ->
                             context.contentResolver.openInputStream(uri)?.use { stream ->
                                 val bytes = stream.readBytes()
-                                if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
+                                // Only read the header to validate the image instead of decoding all pixels
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
                                     return bytes
                                 }
                             }

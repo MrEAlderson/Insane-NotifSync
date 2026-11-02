@@ -40,46 +40,53 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _isLoading.value = true
             val pm = getApplication<Application>().packageManager
-            
-            // Run expensive operations in background
-            val appInfos = withContext(Dispatchers.Default) {
-                val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                val myPackageName = getApplication<Application>().packageName
-                
-                installedApps
-                    .asSequence()
-                    .filter { app ->
-                        val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                        val isNotMe = app.packageName != myPackageName
-                        
-                        val requestsNotifications = try {
-                            val info = pm.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
-                            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                android.Manifest.permission.POST_NOTIFICATIONS
-                            } else {
-                                "android.permission.POST_NOTIFICATIONS"
-                            }
-                            info.requestedPermissions?.contains(permission) == true
-                        } catch (_: Exception) {
-                            false
-                        }
-                        val hasLauncher = pm.getLaunchIntentForPackage(app.packageName) != null
 
-                        !isSystem && isNotMe && (requestsNotifications || hasLauncher)
-                    }
-                    .map { app ->
-                        AppInfo(
-                            packageName = app.packageName,
-                            appName = app.loadLabel(pm).toString(),
-                            icon = drawableToSmallBitmap(app.loadIcon(pm))
-                        )
-                    }
-                    .sortedBy { it.appName.lowercase() }
-                    .toList()
+            // Run expensive operations in background
+            val appInfos = try {
+                withContext(Dispatchers.Default) { queryApps(pm) }
+            } finally {
+                _isLoading.value = false
             }
-            
+
             _allApps.value = appInfos
-            _isLoading.value = false
+        }
+    }
+
+    private fun queryApps(pm: PackageManager): List<AppInfo> {
+        val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        val myPackageName = getApplication<Application>().packageName
+
+        return installedApps
+            .asSequence()
+            .filter { app ->
+                val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                if (isSystem || app.packageName == myPackageName) return@filter false
+
+                // Cheap check first, the permission lookup is comparatively expensive
+                pm.getLaunchIntentForPackage(app.packageName) != null || requestsNotifications(pm, app.packageName)
+            }
+            .map { app ->
+                AppInfo(
+                    packageName = app.packageName,
+                    appName = app.loadLabel(pm).toString(),
+                    icon = drawableToSmallBitmap(app.loadIcon(pm))
+                )
+            }
+            .sortedBy { it.appName.lowercase() }
+            .toList()
+    }
+
+    private fun requestsNotifications(pm: PackageManager, packageName: String): Boolean {
+        return try {
+            val info = pm.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                android.Manifest.permission.POST_NOTIFICATIONS
+            } else {
+                "android.permission.POST_NOTIFICATIONS"
+            }
+            info.requestedPermissions?.contains(permission) == true
+        } catch (_: Exception) {
+            false
         }
     }
 
