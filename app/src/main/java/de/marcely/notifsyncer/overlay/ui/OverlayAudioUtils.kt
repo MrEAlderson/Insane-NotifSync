@@ -1,0 +1,168 @@
+package de.marcely.notifsyncer.overlay.ui
+
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+enum class SoundType { BLINK, INVERTED_BLINK }
+enum class VoiceState { IDLE, LISTENING, CONFIRMING }
+
+fun playSound(type: SoundType) {
+    try {
+        val sampleRate = 16000
+        val numSamples = sampleRate / 5 // 200ms
+        val generatedSnd = ByteArray(2 * numSamples)
+
+        val freq1 = if (type == SoundType.BLINK) 880.0 else 1100.0
+        val freq2 = if (type == SoundType.BLINK) 1760.0 else 550.0
+
+        for (i in 0 until numSamples) {
+            val t = i.toDouble() / sampleRate
+            val freq = if (i < numSamples / 2) freq1 else freq2
+            val envelope = kotlin.math.sin(Math.PI * i / numSamples)
+            val valDouble = kotlin.math.sin(2 * Math.PI * freq * t) * envelope * 0.3
+            val sample = (valDouble * 32767).toInt().toShort()
+            generatedSnd[2 * i] = (sample.toInt() and 0x00ff).toByte()
+            generatedSnd[2 * i + 1] = ((sample.toInt() and 0xff00) ushr 8).toByte()
+        }
+
+        val audioTrack = AudioTrack.Builder()
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(generatedSnd.size)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+
+        audioTrack.write(generatedSnd, 0, generatedSnd.size)
+        audioTrack.play()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            try {
+                audioTrack.stop()
+                audioTrack.release()
+            } catch (_: Exception) {}
+        }, 350)
+    } catch (_: Exception) {}
+}
+
+fun replaceSpokenEmojis(text: String): String {
+    var res = text
+    val map = mapOf(
+        "happy face" to "😊",
+        "happy emoji" to "😊",
+        "smiling face" to "😊",
+        "smile" to "😊",
+        "laughing" to "😂",
+        "laugh" to "😂",
+        "lol" to "😂",
+        "rofl" to "😂",
+        "heart" to "❤️",
+        "love" to "❤️",
+        "red heart" to "❤️",
+        "thumbs up" to "👍",
+        "thumbsup" to "👍",
+        "good" to "👍",
+        "thumbs down" to "👎",
+        "sad face" to "😢",
+        "sad emoji" to "😢",
+        "sad" to "😢",
+        "crying" to "😭",
+        "fire" to "🔥",
+        "lit" to "🔥",
+        "wink" to "😉",
+        "winking face" to "😉",
+        "surprised" to "😮",
+        "wow" to "😮",
+        "thinking" to "🤔",
+        "thinking face" to "🤔",
+        "party" to "🎉",
+        "celebration" to "🎉",
+        "clap" to "👏",
+        "applause" to "👏",
+        "ok" to "👌",
+        "okay" to "👌",
+        "pray" to "🙏",
+        "folded hands" to "🙏",
+        "star" to "⭐",
+        "cool" to "😎",
+        "sunglasses" to "😎"
+    )
+    for ((phrase, emoji) in map) {
+        val regex = Regex("\\b${Regex.escape(phrase)}\\b", RegexOption.IGNORE_CASE)
+        res = res.replace(regex, emoji)
+    }
+    return res
+}
+
+fun isPhoneNumber(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.length < 5) return false
+    return Regex("^\\+?[0-9\\s\\-()]{5,25}$").matches(trimmed)
+}
+
+object OverlayVoiceTranslations {
+    @Suppress("DEPRECATION")
+    private fun getLang(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
+        val ttsLocale = tts?.voice?.locale ?: tts?.language
+        val langTag = primaryLang ?: ttsLocale?.toLanguageTag() ?: Locale.getDefault().toLanguageTag()
+        return Locale.forLanguageTag(langTag).language.lowercase(Locale.ROOT)
+    }
+
+    fun getSays(sender: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "$sender schrieb"
+            "fr" -> "$sender a dit"
+            "es" -> "$sender dice"
+            else -> "$sender says"
+        }
+    }
+
+    fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        val isPhone = isPhoneNumber(displayName)
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> if (isPhone) "An die Person senden: $text?" else "An $displayName senden: $text?"
+            "fr" -> if (isPhone) "Envoyer à la personne : $text ?" else "Envoyer à $displayName : $text ?"
+            "es" -> if (isPhone) "¿Enviar a la persona: $text?" else "¿Enviar a $displayName: $text?"
+            else -> if (isPhone) "Send to the person: $text?" else "Send to $displayName: $text?"
+        }
+    }
+
+    fun getOkSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Gesendet"
+            "fr" -> "Envoyé"
+            "es" -> "Enviado"
+            else -> "Sent"
+        }
+    }
+
+    fun getTryAgainText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Nochmal"
+            "fr" -> "Encore"
+            "es" -> "Otra vez"
+            else -> "Again"
+        }
+    }
+
+    fun getNothingSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Abgebrochen"
+            "fr" -> "Annulé"
+            "es" -> "Cancelado"
+            else -> "Canceled"
+        }
+    }
+}

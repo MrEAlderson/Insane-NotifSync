@@ -92,7 +92,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
                 Button(onClick = {
                     launcher.launch(permissionsToRequest)
                     if (!NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } catch (_: Exception) {}
                     }
                 }) { Text("Grant") }
             },

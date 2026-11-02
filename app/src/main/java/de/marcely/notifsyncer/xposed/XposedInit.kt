@@ -50,9 +50,15 @@ class XposedInit : XposedModule() {
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
         logMsg(
             Log.INFO,
-            "[SystemServerStarting]: Xposed hooks are completely disabled."
+            "[SystemServerStarting]: Initializing Xposed hooks..."
         )
-        return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                registerAllHooks(param.classLoader)
+            } catch (t: Throwable) {
+                logMsg(Log.ERROR, "Failed to register Xposed hooks", t)
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

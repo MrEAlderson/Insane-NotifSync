@@ -1,0 +1,131 @@
+package de.marcely.notifsyncer.ui.components.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.settings.SettingsManager
+import de.marcely.notifsyncer.ui.MainViewModel
+
+sealed class SettingsSubmenu {
+    object ShowNotifications : SettingsSubmenu()
+    object NotificationsOverlay : SettingsSubmenu()
+    object DestinationSharing : SettingsSubmenu()
+}
+
+@Composable
+fun SettingsHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+fun SettingsSwitchItem(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) },
+        supportingContent = { Text(description, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = if (enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f)) },
+        trailingContent = {
+            Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+        },
+        modifier = Modifier.clickable(enabled = enabled) { onCheckedChange(!checked) }
+    )
+}
+
+@Composable
+fun SettingsNavigationItem(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text(description) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Switch(checked = checked, onCheckedChange = onCheckedChange)
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+@Composable
+fun SettingsActionItem(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    action: @Composable () -> Unit = {},
+    statusIcon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text(description) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        trailingContent = {
+            if (statusIcon != null) {
+                Icon(statusIcon, contentDescription = "Active", tint = MaterialTheme.colorScheme.primary)
+            } else {
+                action()
+            }
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+@Composable
+fun ThemeSelector(currentTheme: SettingsManager.AppTheme, viewModel: MainViewModel) {
+    Row(
+        modifier = Modifier
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SettingsManager.AppTheme.entries.forEach { theme ->
+            val label = when (theme) {
+                SettingsManager.AppTheme.SYSTEM -> "System"
+                SettingsManager.AppTheme.LIGHT -> "Light"
+                SettingsManager.AppTheme.DARK -> "Dark"
+            }
+            FilterChip(
+                selected = currentTheme == theme,
+                onClick = { viewModel.setAppTheme(theme) },
+                label = { Text(label) }
+            )
+        }
+    }
+}

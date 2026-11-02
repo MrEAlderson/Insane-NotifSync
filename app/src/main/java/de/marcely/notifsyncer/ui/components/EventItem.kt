@@ -43,27 +43,38 @@ private fun NotificationDeltaUI(event: SyncEvent.NotificationDelta) {
 
 @Composable
 private fun NotificationAbsoluteUI(event: SyncEvent.NotificationAbsolute, onAction: (actionIndex: Int, replyText: String?) -> Unit) {
-    /*Row(verticalAlignment = Alignment.CenterVertically) {
-        event.branding.iconBinary?.let {
-            val bitmap = bytesToBitmap(it)
-            Image(bitmap = bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(24.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val iconBitmap = remember(event.branding.icon) {
+            event.branding.icon?.asImageBitmap()
+        }
+        if (iconBitmap != null) {
+            Image(bitmap = iconBitmap, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(event.appName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(event.branding.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
     }
 
-    val title = event.title ?: "No Title"
-    val text = event.text
+    val extras = event.props.find { it.type == de.marcely.notifsyncer.network.notification.NotificationProperty.EXTRAS }?.value as? android.os.Bundle
+    val title = extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ?: event.branding.name
+    val text = extras?.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
 
+    Spacer(modifier = Modifier.height(4.dp))
     Text(text = title, style = MaterialTheme.typography.bodyLarge)
     text?.let { Text(text = it, style = MaterialTheme.typography.bodyMedium) }
 
-    val actions = event.actions ?: emptyArray()
+    @Suppress("UNCHECKED_CAST")
+    val actions = (event.props.find { it.type == de.marcely.notifsyncer.network.notification.NotificationProperty.ACTIONS }?.value as? Array<SerializedNotificationAction>) ?: emptyArray()
     if (actions.isNotEmpty()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             actions.forEachIndexed { index, action ->
                 if (action.remoteInputs.isNullOrEmpty()) {
-                    Button(onClick = { onAction(index, null) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                    Button(
+                        onClick = { onAction(index, null) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
                         Text(action.title, fontSize = 10.sp)
                     }
                 }
@@ -75,7 +86,7 @@ private fun NotificationAbsoluteUI(event: SyncEvent.NotificationAbsolute, onActi
                 ActionUI(index, action, onAction)
             }
         }
-    }*/
+    }
 }
 
 @Composable
