@@ -10,6 +10,7 @@ import java.net.ServerSocket
 
 class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
     private var serverSocket: ServerSocket? = null
+    private val udpDiscovery = UdpDiscoveryHelper(app, app.deviceId)
 
     companion object {
         const val DEFAULT_PORT = 43213
@@ -28,6 +29,7 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
                 }
                 val port = serverSocket!!.localPort
                 app.syncController.onServerPortReady(port)
+                udpDiscovery.startServer(port, android.os.Build.MODEL)
                 updateStatus(ConnectionStatus.ServerListening(port))
 
                 while (isActive) {
@@ -55,6 +57,7 @@ class ServerSyncEngine(app: MessengerApp) : SyncEngine(app) {
     override fun stop() {
         isIntentionalDisconnect = true
         app.nsdHelper.unregisterService()
+        udpDiscovery.stop()
         scope.launch(Dispatchers.IO) {
             try {
                 serverSocket?.close()

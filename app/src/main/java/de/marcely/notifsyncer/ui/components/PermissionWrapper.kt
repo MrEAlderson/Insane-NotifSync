@@ -35,6 +35,10 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         ).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                add("android.permission.ACCESS_LOCAL_NETWORK")
             }
         }.toTypedArray()
     }

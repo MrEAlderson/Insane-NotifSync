@@ -82,8 +82,12 @@ abstract class SyncEngine(protected val app: MessengerApp) {
 
     protected suspend fun handleConnection(socket: Socket, peerName: String? = null) {
         if (clientSocket != null) {
-            withContext(Dispatchers.IO) { socket.close() }
-            return
+            val oldSocket = clientSocket
+            Log.w("SyncEngine", "Replacing existing clientSocket with new connection from ${socket.inetAddress?.hostAddress}")
+            withContext(Dispatchers.IO) {
+                try { oldSocket?.close() } catch (_: Exception) {}
+            }
+            clientSocket = null
         }
 
         try {

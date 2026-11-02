@@ -172,4 +172,10 @@ sealed class SyncEvent {
 
     @Serializable
     object RequestAll : SyncEvent()
+
+    @Serializable
+    data class SharedDestination(
+        val urlOrText: String,
+        val timestamp: Long = System.currentTimeMillis()
+    ) : SyncEvent()
 }

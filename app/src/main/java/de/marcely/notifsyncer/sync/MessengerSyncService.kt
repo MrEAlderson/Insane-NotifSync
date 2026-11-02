@@ -100,6 +100,9 @@ class MessengerSyncService : NotificationListenerService() {
                 is SyncEvent.RequestAll -> {
                     sendActiveNotifications()
                 }
+                is SyncEvent.SharedDestination -> {
+                    app.destinationSharingManager.handleIncomingSharedDestination(event)
+                }
                 else -> {}
             }
         }.launchIn(scope)

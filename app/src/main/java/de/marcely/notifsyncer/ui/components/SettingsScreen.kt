@@ -48,6 +48,7 @@ import de.marcely.notifsyncer.ui.MainViewModel
 sealed class SettingsSubmenu {
     object ShowNotifications : SettingsSubmenu()
     object NotificationsOverlay : SettingsSubmenu()
+    object DestinationSharing : SettingsSubmenu()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +60,7 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
     val appTheme by viewModel.appTheme.collectAsState()
     val swipeSyncEnabled by viewModel.swipeSyncEnabled.collectAsState()
     val overlayEnabled by viewModel.overlayEnabled.collectAsState()
+    val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsState()
 
     var currentSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
 
@@ -71,6 +73,7 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
                             when (currentSubmenu) {
                                 SettingsSubmenu.ShowNotifications -> "Show Notifications"
                                 SettingsSubmenu.NotificationsOverlay -> "Notifications Overlay"
+                                SettingsSubmenu.DestinationSharing -> "Destination Sharing"
                                 null -> ""
                             }
                         )
@@ -156,6 +159,26 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
                             }
                         }
                     }
+                    SettingsSubmenu.DestinationSharing -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 32.dp, top = 8.dp)
+                        ) {
+                            item {
+                                SettingsSwitchItem(
+                                    title = "Destination Sharing",
+                                    description = "Enable or disable sharing Google Maps destinations to authorized devices.",
+                                    icon = Icons.Default.Navigation,
+                                    checked = destinationSharingEnabled,
+                                    onCheckedChange = { viewModel.setDestinationSharingEnabled(it) }
+                                )
+
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                                DestinationSharingSettingsUI(viewModel = viewModel, enabled = destinationSharingEnabled)
+                            }
+                        }
+                    }
                     null -> {}
                 }
             }
@@ -199,6 +222,15 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
                         }
                     },
                     onClick = { currentSubmenu = SettingsSubmenu.NotificationsOverlay }
+                )
+
+                SettingsNavigationItem(
+                    title = "Destination Sharing",
+                    description = "Share Google Maps destinations to authorized devices",
+                    icon = Icons.Default.Navigation,
+                    checked = destinationSharingEnabled,
+                    onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
+                    onClick = { currentSubmenu = SettingsSubmenu.DestinationSharing }
                 )
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -1080,5 +1112,44 @@ private fun queryBroadcastReceiversFallback(context: Context, installed: Mutable
         }, null, Activity.RESULT_OK, null, null)
     } catch (_: Exception) {
         onResult(installed)
+    }
+}
+
+@Composable
+private fun DestinationSharingSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
+    val destinationSharingTimeoutMinutes by viewModel.destinationSharingTimeoutMinutes.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.38f)
+    ) {
+        SettingsHeader("Timeout Settings")
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Auto-Cancel Timeout", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text("$destinationSharingTimeoutMinutes minutes", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Automatically cancel queued destination sharing operations if target device does not connect within this duration.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Slider(
+                value = destinationSharingTimeoutMinutes.toFloat(),
+                enabled = enabled,
+                onValueChange = { if (enabled) viewModel.setDestinationSharingTimeoutMinutes(it.toInt()) },
+                valueRange = 1f..60f,
+                steps = 58,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }

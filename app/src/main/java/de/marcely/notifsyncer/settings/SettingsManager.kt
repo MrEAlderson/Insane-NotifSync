@@ -266,4 +266,23 @@ class SettingsManager(private val context: Context) {
             overlayIconOpacityFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
+
+    val destinationSharingEnabledFlow = MutableStateFlow(destinationSharingEnabled)
+    val destinationSharingTimeoutMinutesFlow = MutableStateFlow(destinationSharingTimeoutMinutes)
+
+    var destinationSharingEnabled: Boolean
+        get() = prefs.getBoolean("destination_sharing_enabled", true)
+        set(value) {
+            prefs.edit().putBoolean("destination_sharing_enabled", value).apply()
+            destinationSharingEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    var destinationSharingTimeoutMinutes: Int
+        get() = prefs.getInt("destination_sharing_timeout_minutes", 20)
+        set(value) {
+            prefs.edit().putInt("destination_sharing_timeout_minutes", value).apply()
+            destinationSharingTimeoutMinutesFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 }

@@ -2,79 +2,145 @@ package de.marcely.notifsyncer.network
 
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.utils.NetworkUtils
 import kotlinx.coroutines.*
 import java.net.InetSocketAddress
 import java.net.Socket
 
 class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
     private var discoveryJob: Job? = null
-    private val failedConnections = mutableMapOf<String, Long>() // host:port to timestamp
+    private val failedConnections = mutableMapOf<String, Long>()
+    private val udpDiscovery = UdpDiscoveryHelper(app, app.deviceId)
 
     override fun start() {
-        startManualDiscovery()
+        isIntentionalDisconnect = false
+        startDiscoveryLoop()
     }
 
     override fun stop() {
         isIntentionalDisconnect = true
         discoveryJob?.cancel()
+        udpDiscovery.stop()
         app.nsdHelper.stopDiscovery()
         disconnect()
     }
 
-    private fun startManualDiscovery() {
+    private fun startDiscoveryLoop() {
         discoveryJob?.cancel()
         discoveryJob = scope.launch {
-            Log.d("ClientSyncEngine", "Starting manual discovery (Clearing fail cache)")
-            failedConnections.clear()
-            updateStatus(ConnectionStatus.Scanning)
+            Log.d("ClientSyncEngine", "Starting continuous discovery loop")
 
-            app.nsdHelper.discoverServices(
-                onServiceResolved = { host, port, peerId, peerName ->
+            while (isActive && !isIntentionalDisconnect) {
+                if (connectionStatus.value is ConnectionStatus.Connected) {
+                    delay(3000)
+                    continue
+                }
+
+                if (connectionStatus.value !is ConnectionStatus.Connecting) {
+                    updateStatus(ConnectionStatus.Scanning)
+                }
+                failedConnections.clear()
+
+                // 1. Direct gateway & common Hotspot IP probe (fast connection for Hotspot mode)
+                val gateway = NetworkUtils.getGatewayIp(app)
+                val candidates = mutableSetOf<String>()
+                if (!gateway.isNullOrEmpty()) candidates.add(gateway)
+                candidates.add("192.168.43.1")
+                candidates.add("192.168.49.1")
+                candidates.add("192.168.50.1")
+                candidates.add("10.0.2.2")
+
+                for (ip in candidates) {
+                    if (connectionStatus.value is ConnectionStatus.Connected) break
+                    tryConnectDirectly(ip, ServerSyncEngine.DEFAULT_PORT)
+                }
+
+                if (connectionStatus.value is ConnectionStatus.Connected) {
+                    delay(3000)
+                    continue
+                }
+
+                // 2. Start UDP Discovery & NSD Discovery
+                udpDiscovery.startClient { host, port, peerId, peerName ->
                     val key = "$host:$port"
                     val lastFail = failedConnections[key] ?: 0L
-                    if (System.currentTimeMillis() - lastFail < 5000) {
-                        Log.d("ClientSyncEngine", "Ignoring recently failed service: $key")
-                        return@discoverServices
-                    }
-                    
+                    if (System.currentTimeMillis() - lastFail < 3000) return@startClient
+
                     val isAuthorized = app.securityManager.isDeviceAuthorized(peerId)
-                    Log.d("ClientSyncEngine", "Found device $peerName (Authorized: $isAuthorized). Connecting...")
+                    Log.d("ClientSyncEngine", "UDP Discovered device $peerName at $host:$port (Authorized: $isAuthorized). Connecting...")
                     connectTo(host, port, peerName)
-                    app.nsdHelper.stopDiscovery()
-                },
-                onError = { e -> 
-                    Log.e("ClientSyncEngine", "Discovery error: $e")
-                },
-            )
-            
-            delay(30000)
-            if (connectionStatus.value is ConnectionStatus.Scanning) {
+                }
+
+                app.nsdHelper.discoverServices(
+                    onServiceResolved = { host, port, peerId, peerName ->
+                        val key = "$host:$port"
+                        val lastFail = failedConnections[key] ?: 0L
+                        if (System.currentTimeMillis() - lastFail < 3000) return@discoverServices
+
+                        val isAuthorized = app.securityManager.isDeviceAuthorized(peerId)
+                        Log.d("ClientSyncEngine", "NSD Discovered device $peerName at $host:$port (Authorized: $isAuthorized). Connecting...")
+                        connectTo(host, port, peerName)
+                    },
+                    onError = { e ->
+                        Log.e("ClientSyncEngine", "NSD Discovery error: $e")
+                    },
+                )
+
+                // Active scan phase for 10 seconds
+                delay(10000)
+
+                udpDiscovery.stop()
                 app.nsdHelper.stopDiscovery()
-                updateStatus(ConnectionStatus.Idle)
+
+                if (connectionStatus.value !is ConnectionStatus.Connected && !isIntentionalDisconnect) {
+                    if (connectionStatus.value is ConnectionStatus.Scanning) {
+                        updateStatus(ConnectionStatus.Idle)
+                    }
+                    delay(3000)
+                }
+            }
+        }
+    }
+
+    private suspend fun tryConnectDirectly(host: String, port: Int) {
+        if (connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Connecting) return
+        withContext(Dispatchers.IO) {
+            try {
+                val socket = Socket()
+                socket.connect(InetSocketAddress(host, port), 1200)
+                Log.d("ClientSyncEngine", "Direct probe connected successfully to $host:$port")
+                failedConnections.remove("$host:$port")
+                udpDiscovery.stop()
+                app.nsdHelper.stopDiscovery()
+                handleConnection(socket)
+            } catch (_: Exception) {
+                // Direct probe failed, harmlessly ignore
             }
         }
     }
 
     fun connectTo(host: String, port: Int, peerName: String? = null) {
+        if (connectionStatus.value is ConnectionStatus.Connected) return
         scope.launch {
             try {
                 isIntentionalDisconnect = false
                 updateStatus(ConnectionStatus.Connecting(host, port))
-                
+
                 val socket = Socket()
                 withContext(Dispatchers.IO) {
                     socket.connect(InetSocketAddress(host, port), 3000)
                 }
-                
+
                 Log.d("ClientSyncEngine", "Connected to $host:$port")
                 failedConnections.remove("$host:$port")
+                udpDiscovery.stop()
+                app.nsdHelper.stopDiscovery()
                 handleConnection(socket, peerName)
             } catch (e: Exception) {
                 if (!isIntentionalDisconnect) {
                     Log.w("ClientSyncEngine", "Connection attempt failed to $host:$port: ${e.message}")
-                    
-                    // Fallback for Android Emulator environment:
-                    // If connecting to 10.0.2.x fails, attempt 10.0.2.2 (host loopback gateway)
+
+                    // Fallback for Android Emulator environment
                     if (host.startsWith("10.0.2.") && host != "10.0.2.2") {
                         Log.d("ClientSyncEngine", "Attempting emulator fallback to 10.0.2.2:$port")
                         try {
@@ -84,6 +150,8 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
                             }
                             Log.d("ClientSyncEngine", "Connected via emulator fallback to 10.0.2.2:$port")
                             failedConnections.remove("$host:$port")
+                            udpDiscovery.stop()
+                            app.nsdHelper.stopDiscovery()
                             handleConnection(fallbackSocket, peerName)
                             return@launch
                         } catch (fallbackEx: Exception) {
@@ -91,16 +159,9 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
                         }
                     }
 
-                    val failCount = failedConnections.size
-                    if (failCount > 5) failedConnections.clear() // Prevent bloat
-                    
                     failedConnections["$host:$port"] = System.currentTimeMillis()
-                    
-                    // Only show error if we've tried multiple times without any success
-                    if (connectionStatus.value !is ConnectionStatus.Connected) {
-                         Log.d("ClientSyncEngine", "Connection failed, retrying discovery in 3s...")
-                         delay(3000)
-                         startManualDiscovery()
+                    if (connectionStatus.value is ConnectionStatus.Connecting) {
+                        updateStatus(ConnectionStatus.Idle)
                     }
                 }
             }
@@ -109,5 +170,8 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
 
     override fun onDisconnected() {
         updateStatus(ConnectionStatus.Idle)
+        if (!isIntentionalDisconnect) {
+            startDiscoveryLoop()
+        }
     }
 }

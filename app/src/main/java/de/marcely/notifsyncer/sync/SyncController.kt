@@ -28,6 +28,7 @@ class SyncController(private val context: Context) {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     
     private var wifiLock: WifiManager.WifiLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var lastNetworkState: String? = null
 
     private val _protocolEvents = MutableSharedFlow<String>()
@@ -140,11 +141,13 @@ class SyncController(private val context: Context) {
         if (app.connectionManager.connectionStatus.value !is ConnectionStatus.Idle) return
         Log.d("SyncController", "Auto-starting sync")
         acquireWifiLock()
+        acquireMulticastLock()
         app.connectionManager.start()
     }
 
     fun startManualDiscovery() {
         acquireWifiLock()
+        acquireMulticastLock()
         app.connectionManager.start()
     }
 
@@ -169,10 +172,32 @@ class SyncController(private val context: Context) {
         if (wifiLock?.isHeld == true) wifiLock?.release()
     }
 
+    private fun acquireMulticastLock() {
+        try {
+            if (multicastLock == null) {
+                multicastLock = wifiManager.createMulticastLock("NotifSyncer:MulticastLock").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (multicastLock?.isHeld == false) multicastLock?.acquire()
+        } catch (e: Exception) {
+            Log.e("SyncController", "Failed to acquire Multicast lock", e)
+        }
+    }
+
+    private fun releaseMulticastLock() {
+        try {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        } catch (e: Exception) {
+            Log.e("SyncController", "Failed to release Multicast lock", e)
+        }
+    }
+
     private fun stopSync() {
         if (app.connectionManager.connectionStatus.value is ConnectionStatus.Idle) return
         Log.d("SyncController", "Auto-stopping sync")
         releaseWifiLock()
+        releaseMulticastLock()
         app.connectionManager.stop()
         app.nsdHelper.unregisterService()
         app.nsdHelper.stopDiscovery()

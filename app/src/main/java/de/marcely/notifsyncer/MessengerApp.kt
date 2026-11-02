@@ -17,6 +17,7 @@ class MessengerApp : Application() {
     val connectionManagerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
+    val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
     lateinit var nsdHelper: NsdHelper
     lateinit var securityManager: SecurityManager
     lateinit var settingsManager: SettingsManager
@@ -32,6 +33,7 @@ class MessengerApp : Application() {
         securityManager = SecurityManager(this)
         settingsManager = SettingsManager(this)
         syncController = SyncController(this)
+        destinationSharingManager.init()
 
         try {
             val intent = android.content.Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)

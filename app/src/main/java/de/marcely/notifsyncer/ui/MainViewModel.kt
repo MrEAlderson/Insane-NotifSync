@@ -108,6 +108,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _overlaySpeechLanguages = MutableStateFlow(app.settingsManager.overlaySpeechLanguages)
     val overlaySpeechLanguages = _overlaySpeechLanguages.asStateFlow()
 
+    private val _destinationSharingEnabled = MutableStateFlow(app.settingsManager.destinationSharingEnabled)
+    val destinationSharingEnabled = _destinationSharingEnabled.asStateFlow()
+
+    private val _destinationSharingTimeoutMinutes = MutableStateFlow(app.settingsManager.destinationSharingTimeoutMinutes)
+    val destinationSharingTimeoutMinutes = _destinationSharingTimeoutMinutes.asStateFlow()
+
     private val _isNotificationAccessGranted = MutableStateFlow(value = false)
     val isNotificationAccessGranted = _isNotificationAccessGranted.asStateFlow()
 
@@ -182,6 +188,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAuthorizedDevices() {
         _authorizedDevices.value = app.securityManager.getAuthorizedDevices()
+        app.destinationSharingManager.updateShortcuts()
+    }
+
+    fun setDestinationSharingEnabled(enabled: Boolean) {
+        app.settingsManager.destinationSharingEnabled = enabled
+        _destinationSharingEnabled.value = enabled
+        app.destinationSharingManager.updateShortcuts()
+    }
+
+    fun setDestinationSharingTimeoutMinutes(minutes: Int) {
+        app.settingsManager.destinationSharingTimeoutMinutes = minutes
+        _destinationSharingTimeoutMinutes.value = minutes
     }
 
     fun setAutoStartMode(mode: SettingsManager.AutoStartMode) {

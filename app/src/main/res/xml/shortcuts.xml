@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="de.marcely.notifsyncer.share.DestinationShareActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="de.marcely.notifsyncer.category.SHARE_DESTINATION" />
+    </share-target>
+</shortcuts>
