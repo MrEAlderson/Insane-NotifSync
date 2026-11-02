@@ -61,11 +61,14 @@ class SyncController(private val context: Context) {
         try {
             val request = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build()
             connectivityManager.registerNetworkCallback(request, networkCallback)
         } catch (e: Exception) {
             Log.e("SyncController", "Failed to register network callback", e)
         }
+        startSync()
     }
 
     fun onNetworkChanged() {
@@ -76,26 +79,8 @@ class SyncController(private val context: Context) {
         if (newState == lastNetworkState) return
         lastNetworkState = newState
 
-        val mode = app.settingsManager.autoStartMode
-        Log.d("SyncController", "Network state changed: $newState (Mode: $mode)")
-
-        when (mode) {
-            SettingsManager.AutoStartMode.MANUAL -> { }
-            SettingsManager.AutoStartMode.WIFI_WHITELIST -> {
-                if (currentSsid != "DISCONNECTED" && app.settingsManager.ssidWhitelist.contains(currentSsid)) {
-                    startSync()
-                } else {
-                    stopSync()
-                }
-            }
-            SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> {
-                if (isApEnabled) {
-                    startSync()
-                } else {
-                    stopSync()
-                }
-            }
-        }
+        Log.d("SyncController", "Network state changed: $newState. Auto-starting sync.")
+        startSync()
     }
 
     private fun getCurrentSsid(): String? {

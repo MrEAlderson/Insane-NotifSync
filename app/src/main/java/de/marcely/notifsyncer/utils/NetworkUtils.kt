@@ -71,4 +71,47 @@ object NetworkUtils {
         }
         return broadcastList
     }
+
+    fun getLocalIpAddresses(): List<String> {
+        val ipList = mutableListOf<String>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            if (interfaces != null) {
+                while (interfaces.hasMoreElements()) {
+                    val networkInterface = interfaces.nextElement()
+                    if (networkInterface.isLoopback || !networkInterface.isUp) continue
+                    for (interfaceAddress in networkInterface.interfaceAddresses) {
+                        val address = interfaceAddress.address
+                        if (address != null && !address.isLoopbackAddress) {
+                            val hostAddress = address.hostAddress
+                            if (!hostAddress.isNullOrEmpty() && !hostAddress.contains(":")) {
+                                ipList.add(hostAddress)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("NetworkUtils", "Error getting local IP addresses", e)
+        }
+        return ipList
+    }
+
+    fun getSubnetPrefixes(context: Context): List<String> {
+        val prefixes = mutableSetOf<String>()
+        val gateway = getGatewayIp(context)
+        if (!gateway.isNullOrEmpty()) {
+            val lastDot = gateway.lastIndexOf('.')
+            if (lastDot > 0) {
+                prefixes.add(gateway.substring(0, lastDot))
+            }
+        }
+        for (ip in getLocalIpAddresses()) {
+            val lastDot = ip.lastIndexOf('.')
+            if (lastDot > 0) {
+                prefixes.add(ip.substring(0, lastDot))
+            }
+        }
+        return prefixes.toList()
+    }
 }

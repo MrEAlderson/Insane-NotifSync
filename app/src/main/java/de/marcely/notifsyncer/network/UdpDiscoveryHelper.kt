@@ -142,6 +142,11 @@ class UdpDiscoveryHelper(private val context: Context, private val deviceId: Str
                             if (!gateway.isNullOrEmpty()) {
                                 try { addresses.add(InetAddress.getByName(gateway)) } catch (_: Exception) {}
                             }
+                            try { addresses.add(InetAddress.getByName("10.0.2.2")) } catch (_: Exception) {}
+                            try { addresses.add(InetAddress.getByName("127.0.0.1")) } catch (_: Exception) {}
+                            for (prefix in NetworkUtils.getSubnetPrefixes(context)) {
+                                try { addresses.add(InetAddress.getByName("$prefix.255")) } catch (_: Exception) {}
+                            }
                             for (addr in addresses) {
                                 try {
                                     val packet = DatagramPacket(discoverBytes, discoverBytes.size, addr, UDP_PORT)

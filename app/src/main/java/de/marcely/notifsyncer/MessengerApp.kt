@@ -29,27 +29,6 @@ class MessengerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        nsdHelper = NsdHelper(this)
-        securityManager = SecurityManager(this)
-        settingsManager = SettingsManager(this)
-        syncController = SyncController(this)
-        destinationSharingManager.init()
-
-        try {
-            val intent = android.content.Intent(this, de.marcely.notifsyncer.sync.MessengerSyncService::class.java)
-            startService(intent)
-        } catch (e: Exception) {
-            Log.e("MessengerApp", "Failed to start MessengerSyncService", e)
-        }
-
-        if (settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
-            try {
-                val intent = android.content.Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
-                startService(intent)
-            } catch (e: Exception) {
-                Log.e("MessengerApp", "Failed to start NotificationOverlayService", e)
-            }
-        }
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null) ?: run {
@@ -57,6 +36,12 @@ class MessengerApp : Application() {
             prefs.edit().putString("device_id", id).apply()
             id
         }
+
+        nsdHelper = NsdHelper(this)
+        securityManager = SecurityManager(this)
+        settingsManager = SettingsManager(this)
+        syncController = SyncController(this)
+        destinationSharingManager.init()
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var activeActivities = 0

@@ -41,7 +41,7 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
                 }
                 failedConnections.clear()
 
-                // 1. Direct gateway & common Hotspot IP probe (fast connection for Hotspot mode)
+                // 1. Direct gateway, Hotspot IPs, Emulator Host, Localhost & Local IPs probe
                 val gateway = NetworkUtils.getGatewayIp(app)
                 val candidates = mutableSetOf<String>()
                 if (!gateway.isNullOrEmpty()) candidates.add(gateway)
@@ -49,10 +49,14 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
                 candidates.add("192.168.49.1")
                 candidates.add("192.168.50.1")
                 candidates.add("10.0.2.2")
+                candidates.add("127.0.0.1")
+                for (localIp in NetworkUtils.getLocalIpAddresses()) {
+                    candidates.add(localIp)
+                }
 
                 for (ip in candidates) {
                     if (connectionStatus.value is ConnectionStatus.Connected) break
-                    tryConnectDirectly(ip, ServerSyncEngine.DEFAULT_PORT)
+                    tryConnectDirectly(ip, ServerSyncEngine.DEFAULT_PORT, timeoutMs = 800)
                 }
 
                 if (connectionStatus.value is ConnectionStatus.Connected) {
@@ -60,7 +64,36 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
                     continue
                 }
 
-                // 2. Start UDP Discovery & NSD Discovery
+                // 2. Subnet Active Scan (Concurrent probing of subnet IPs e.g. .1 - .254)
+                val subnetPrefixes = NetworkUtils.getSubnetPrefixes(app)
+                if (subnetPrefixes.isNotEmpty()) {
+                    coroutineScope {
+                        val scanJobs = mutableListOf<Job>()
+                        for (prefix in subnetPrefixes) {
+                            for (i in 1..254) {
+                                if (connectionStatus.value is ConnectionStatus.Connected) break
+                                val ip = "$prefix.$i"
+                                if (candidates.contains(ip)) continue
+                                scanJobs.add(launch(Dispatchers.IO) {
+                                    tryConnectDirectly(ip, ServerSyncEngine.DEFAULT_PORT, timeoutMs = 250)
+                                })
+                            }
+                        }
+                        val startTime = System.currentTimeMillis()
+                        while (isActive && System.currentTimeMillis() - startTime < 4000) {
+                            if (connectionStatus.value is ConnectionStatus.Connected) break
+                            delay(100)
+                        }
+                        scanJobs.forEach { it.cancel() }
+                    }
+                }
+
+                if (connectionStatus.value is ConnectionStatus.Connected) {
+                    delay(3000)
+                    continue
+                }
+
+                // 3. Start UDP Discovery & NSD Discovery
                 udpDiscovery.startClient { host, port, peerId, peerName ->
                     val key = "$host:$port"
                     val lastFail = failedConnections[key] ?: 0L
@@ -102,12 +135,12 @@ class ClientSyncEngine(app: MessengerApp) : SyncEngine(app) {
         }
     }
 
-    private suspend fun tryConnectDirectly(host: String, port: Int) {
+    private suspend fun tryConnectDirectly(host: String, port: Int, timeoutMs: Int = 1200) {
         if (connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Connecting) return
         withContext(Dispatchers.IO) {
             try {
                 val socket = Socket()
-                socket.connect(InetSocketAddress(host, port), 1200)
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
                 Log.d("ClientSyncEngine", "Direct probe connected successfully to $host:$port")
                 failedConnections.remove("$host:$port")
                 udpDiscovery.stop()
