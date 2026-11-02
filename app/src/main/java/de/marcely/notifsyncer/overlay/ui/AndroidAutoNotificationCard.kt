@@ -93,6 +93,53 @@ private fun formatTime(timestamp: Long): String {
     return (timeFormatterThreadLocal.get() ?: SimpleDateFormat("HH:mm", Locale.getDefault())).format(Date(timestamp))
 }
 
+private fun getGroupAndSender(item: OverlayNotificationItem, msg: OverlayConversationMessage): Pair<String, String> {
+    val rawTitle = item.title
+
+    fun splitBoth(text: String): Pair<String, String>? {
+        val delimiters = listOf(" - ", ": ", " | ")
+        for (delim in delimiters) {
+            val idx = text.indexOf(delim)
+            if (idx != -1) {
+                val group = text.substring(0, idx).trim()
+                val sender = text.substring(idx + delim.length).trim()
+                if (group.isNotBlank() && sender.isNotBlank()) {
+                    return Pair(group, sender)
+                }
+            }
+        }
+        return null
+    }
+
+    val splitFromTitle = splitBoth(rawTitle)
+    if (splitFromTitle != null) {
+        return splitFromTitle
+    }
+
+    if (msg.sender != null) {
+        val splitFromSender = splitBoth(msg.sender)
+        if (splitFromSender != null) {
+            return splitFromSender
+        }
+    }
+
+    val isGroup = item.isConversation && (
+        rawTitle.contains(" - ") ||
+        rawTitle.contains(": ") ||
+        (!item.subText.isNullOrBlank() && item.subText != item.title)
+    )
+
+    if (isGroup) {
+        val groupName = item.subText?.takeIf { it.isNotBlank() && it != rawTitle } ?: rawTitle
+        val senderName = msg.sender?.takeIf { it.isNotBlank() } ?: item.appName
+        return Pair(groupName, senderName)
+    }
+
+    val grayText = if (item.isConversation && item.title.isNotBlank()) item.title else item.appName
+    val orangeText = if (msg.isFromUser) "You" else (msg.sender ?: item.title.ifBlank { item.appName })
+    return Pair(grayText, orangeText)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AndroidAutoNotificationCard(
@@ -304,8 +351,10 @@ fun AndroidAutoNotificationCard(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Column {
+                        val firstMsg = displayMessages.firstOrNull() ?: OverlayConversationMessage(text = item.text, timestamp = item.postTime)
+                        val (groupName, _) = remember(item, firstMsg) { getGroupAndSender(item, firstMsg) }
                         Text(
-                            text = if (item.isConversation && item.title.isNotBlank()) item.title else item.appName,
+                            text = if (item.isConversation && item.title.isNotBlank()) groupName else item.appName,
                             color = Color(0xFF9095A6),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -315,7 +364,9 @@ fun AndroidAutoNotificationCard(
                         Text(
                             text = formatTime(item.postTime),
                             color = Color(0xFF6B7082),
-                            fontSize = 10.sp
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -349,6 +400,7 @@ fun AndroidAutoNotificationCard(
                 ) {
                     displayMessages.forEachIndexed { index, msg ->
                         val isTop = index == 0
+                        val (_, senderName) = remember(item, msg) { getGroupAndSender(item, msg) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -364,15 +416,21 @@ fun AndroidAutoNotificationCard(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = if (msg.isFromUser) "You" else (msg.sender ?: item.title.ifBlank { item.appName }),
+                                        text = if (msg.isFromUser) "You" else senderName,
                                         color = if (msg.isFromUser) Color(0xFF64B5F6) else Color(0xFFFFB74D),
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = formatTime(msg.timestamp),
                                         color = Color(0xFF6B7082),
-                                        fontSize = 9.sp
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
