@@ -213,14 +213,6 @@ class NotificationOverlayManager(private val context: Context) {
         _unseenKeys.value = emptySet()
     }
 
-    fun markAsSeen(key: String) {
-        if (_unseenKeys.value.contains(key)) {
-            val updated = _unseenKeys.value.toMutableSet()
-            updated.remove(key)
-            _unseenKeys.value = updated
-        }
-    }
-
     @Synchronized
     fun onLocalNotificationPosted(sbn: StatusBarNotification) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return

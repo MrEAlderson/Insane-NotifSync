@@ -216,12 +216,6 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
-    private fun syncNotification(sbn: StatusBarNotification) {
-        scope.launch(Dispatchers.Default) {
-            syncNotificationInternal(sbn)
-        }
-    }
-
     private fun syncNotificationInternal(sbn: StatusBarNotification) {
         val event = sendProcessor.compute(sbn) ?: return
 

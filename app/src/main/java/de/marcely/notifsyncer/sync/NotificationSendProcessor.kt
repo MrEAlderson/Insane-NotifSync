@@ -100,15 +100,4 @@ class NotificationSendProcessor(private val context: Context) {
             )
         } else null
     }
-
-    private fun isBundleEqualExceptPos(b1: android.os.Bundle?, b2: android.os.Bundle?): Boolean {
-        if (b1 == null || b2 == null) return b1 == b2
-        val keys1 = b1.keySet().filter { it != "notifsyncer.media_position" }
-        val keys2 = b2.keySet().filter { it != "notifsyncer.media_position" }
-        if (keys1.size != keys2.size) return false
-        for (key in keys1) {
-            if (b1.get(key) != b2.get(key)) return false
-        }
-        return true
-    }
 }
