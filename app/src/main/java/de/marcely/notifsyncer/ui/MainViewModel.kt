@@ -23,15 +23,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val wifiManager = application.getSystemService(Context.WIFI_SERVICE) as WifiManager
 
     val connectionStatus = app.connectionManager.connectionStatus
-    val events = app.connectionManager.events
     val connectedPeers = app.connectionManager.connectedPeers
     val incomingEvents = app.connectionManager.incomingEvents
+    val discoveredPairingPeers = app.connectionManager.discoveredPairingPeers
+
+    private val _isPairingDialogOpen = MutableStateFlow(false)
+    val isPairingDialogOpen = _isPairingDialogOpen.asStateFlow()
 
     private val _authorizedDevices = MutableStateFlow<List<SecurityManager.DeviceInfo>>(emptyList())
     val authorizedDevices = _authorizedDevices.asStateFlow()
 
     private val _autoStartMode = MutableStateFlow(app.settingsManager.autoStartMode)
     val autoStartMode = _autoStartMode.asStateFlow()
+
+    private val _automationMaxSearchSeconds = MutableStateFlow(app.settingsManager.automationMaxSearchSeconds)
+    val automationMaxSearchSeconds = _automationMaxSearchSeconds.asStateFlow()
 
     private val _ssidWhitelist = MutableStateFlow(app.settingsManager.ssidWhitelist)
     val ssidWhitelist = _ssidWhitelist.asStateFlow()
@@ -47,9 +53,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _showNotifications = MutableStateFlow(app.settingsManager.showNotifications)
     val showNotifications = _showNotifications.asStateFlow()
-
-    private val _selectedRole = MutableStateFlow(app.settingsManager.selectedRole)
-    val selectedRole = _selectedRole.asStateFlow()
 
     private val _appTheme = MutableStateFlow(app.settingsManager.appTheme)
     val appTheme = _appTheme.asStateFlow()
@@ -129,9 +132,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiFeedback = MutableSharedFlow<String>()
     val uiFeedback = _uiFeedback.asSharedFlow()
 
-    private val _pendingRoleChange = MutableStateFlow<SettingsManager.Role?>(null)
-    val pendingRoleChange = _pendingRoleChange.asStateFlow()
-
     private val refreshJobs = mutableMapOf<String, Job>()
 
     init {
@@ -157,35 +157,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isLocationPermissionGranted.value = locationGranted
     }
 
-    fun setSelectedRole(role: SettingsManager.Role) {
-        if (_selectedRole.value != role) {
-            if (_authorizedDevices.value.isNotEmpty()) {
-                _pendingRoleChange.value = role
-            } else {
-                applyRoleChange(role)
-            }
-        }
-    }
-
-    fun confirmRoleChange() {
-        _pendingRoleChange.value?.let { role ->
-            app.securityManager.clearAllDevices()
-            applyRoleChange(role)
-        }
-        _pendingRoleChange.value = null
-    }
-
-    fun cancelRoleChange() {
-        _pendingRoleChange.value = null
-    }
-
-    private fun applyRoleChange(role: SettingsManager.Role) {
-        app.settingsManager.selectedRole = role
-        _selectedRole.value = role
-        stopAll()
-        refreshAuthorizedDevices()
-    }
-
     fun refreshAuthorizedDevices() {
         _authorizedDevices.value = app.securityManager.getAuthorizedDevices()
         app.destinationSharingManager.updateShortcuts()
@@ -205,6 +176,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoStartMode(mode: SettingsManager.AutoStartMode) {
         app.settingsManager.autoStartMode = mode
         _autoStartMode.value = mode
+    }
+
+    fun setAutomationMaxSearchSeconds(seconds: Int) {
+        app.settingsManager.automationMaxSearchSeconds = seconds
+        _automationMaxSearchSeconds.value = seconds
     }
 
     fun setAppTheme(theme: SettingsManager.AppTheme) {
@@ -235,12 +211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return info.ssid.removeSurrounding("\"")
     }
 
-    fun startServer() {
-        app.connectionManager.start()
-    }
-
-    fun startDiscovery() {
-        app.syncController.startManualDiscovery()
+    fun connectAll() {
+        app.connectionManager.connectAll()
     }
 
     fun disconnect() {
@@ -266,6 +238,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.connectionManager.initiatePairing()
     }
 
+    fun openPairingDialog() {
+        _isPairingDialogOpen.value = true
+        app.connectionManager.startPairingDiscovery()
+    }
+
+    fun closePairingDialog() {
+        _isPairingDialogOpen.value = false
+        app.connectionManager.stopPairingDiscovery()
+    }
+
+    fun connectToPairingPeer(host: String, port: Int, peerName: String) {
+        app.connectionManager.connectTo(host, port, peerName)
+    }
+
     fun declinePairing() {
         app.connectionManager.declinePairing()
     }
@@ -285,6 +271,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _refreshingDeviceId.value = null
             }
 
+            if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+                stopAll()
+            }
+
             refreshAuthorizedDevices()
         }
     }
@@ -299,10 +289,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         refreshAuthorizedDevices()
-    }
-
-    fun clearLog() {
-        app.connectionManager.clearLog()
     }
 
     fun toggleAppWhitelist(packageName: String) {
@@ -419,7 +405,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch {
             _refreshingDeviceId.value = deviceId
 
-            app.connectionManager.start()
+            app.connectionManager.connectAll()
 
             val result = withTimeoutOrNull(3.seconds) {
                 connectionStatus.first { it is ConnectionStatus.Connected && (it.peerId == deviceId) }

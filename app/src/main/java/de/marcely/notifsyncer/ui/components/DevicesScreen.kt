@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -13,32 +14,83 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.network.P2pSyncEngine
 import de.marcely.notifsyncer.security.SecurityManager
-import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
 fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set<String>, viewModel: MainViewModel) {
-    val selectedRole by viewModel.selectedRole.collectAsState()
     val refreshingDeviceId by viewModel.refreshingDeviceId.collectAsState()
+    val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
+    val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsState()
+    val connectionStatus by viewModel.connectionStatus.collectAsState()
     var deviceToRemove by remember { mutableStateOf<SecurityManager.DeviceInfo?>(null) }
 
-    Column {
-        Text("Authorized Devices", style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        if (devices.isEmpty()) {
-            PairingHelpCard(selectedRole)
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        // Inlined Authorized Devices header and "Pair Device" button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Authorized Devices", style = MaterialTheme.typography.titleMedium)
+
+            Button(
+                onClick = { viewModel.openPairingDialog() },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.height(36.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pair Device", style = MaterialTheme.typography.labelMedium)
+            }
         }
 
-        LazyColumn {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Connect All button (Auto revealed/hidden: visible only when devices are added)
+        if (devices.isNotEmpty()) {
+            Button(
+                onClick = { viewModel.connectAll() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
+            ) {
+                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Connect All", style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        if (devices.isEmpty()) {
+            PairingHelpCard()
+        }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(devices, key = { it.id }) { device ->
-                DeviceListItem(device, connectedPeers, refreshingDeviceId, selectedRole, viewModel) {
+                DeviceListItem(device, connectedPeers, refreshingDeviceId, viewModel) {
                     deviceToRemove = it
                 }
             }
         }
+    }
+
+    if (isPairingDialogOpen) {
+        PairingDiscoveryDialog(
+            discoveredPeers = discoveredPairingPeers,
+            connectionStatus = connectionStatus,
+            viewModel = viewModel,
+            onDismiss = { viewModel.closePairingDialog() }
+        )
     }
 
     deviceToRemove?.let { device ->
@@ -49,7 +101,172 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
 }
 
 @Composable
-private fun PairingHelpCard(selectedRole: SettingsManager.Role) {
+private fun PairingDiscoveryDialog(
+    discoveredPeers: List<P2pSyncEngine.PairingPeer>,
+    connectionStatus: ConnectionStatus,
+    viewModel: MainViewModel,
+    onDismiss: () -> Unit
+) {
+    var isSuccess by remember { mutableStateOf(false) }
+
+    LaunchedEffect(connectionStatus) {
+        if (connectionStatus is ConnectionStatus.Connected) {
+            isSuccess = true
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Pair New Device")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 450.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (isSuccess) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(80.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text("Pairing Successful!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Connected and authorized securely.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (connectionStatus is ConnectionStatus.Handshaking && connectionStatus.pin != null) {
+                    Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = connectionStatus.pin,
+                            style = MaterialTheme.typography.displayMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = 8.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Device: ${connectionStatus.peer}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Establishing secure connection...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (connectionStatus is ConnectionStatus.PairingRequested) {
+                    Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    ) {
+                        Text(
+                            text = connectionStatus.pin,
+                            style = MaterialTheme.typography.displayMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = 8.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("Device: ${connectionStatus.request.deviceName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Button(
+                        onClick = { viewModel.acceptPairing(connectionStatus.request) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Accept & Pair")
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Searching for nearby devices...", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Make sure the other device has clicked 'Pair Device' as well.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    if (discoveredPeers.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outlineVariant)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("No nearby devices found yet...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            items(discoveredPeers, key = { it.peerId }) { peer ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                ) {
+                                    ListItem(
+                                        headlineContent = { Text(peer.peerName, fontWeight = FontWeight.Bold) },
+                                        supportingContent = { Text("IP: ${peer.host}", style = MaterialTheme.typography.labelSmall) },
+                                        trailingContent = {
+                                            Button(
+                                                onClick = {
+                                                    viewModel.connectToPairingPeer(peer.host, peer.port, peer.peerName)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                            ) {
+                                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Pair")
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (isSuccess) {
+                Button(onClick = onDismiss) {
+                    Text("Done")
+                }
+            } else {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun PairingHelpCard() {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
@@ -62,21 +279,12 @@ private fun PairingHelpCard(selectedRole: SettingsManager.Role) {
             }
             Spacer(modifier = Modifier.height(8.dp))
             
-            val steps = if (selectedRole == SettingsManager.Role.SERVER) {
-                listOf(
-                    "1. Make sure 'Server' is active on the Home tab.",
-                    "2. On your OTHER device, select 'Client' mode.",
-                    "3. Scan for nearby servers on the other device.",
-                    "4. Accept the pairing request when it appears here.",
-                )
-            } else {
-                listOf(
-                    "1. Ensure your OTHER device is in 'Server' mode and active.",
-                    "2. Scan for nearby servers on the Home tab.",
-                    "3. Once found, tap 'Pair Securely'.",
-                    "4. Accept the request on your other device.",
-                )
-            }
+            val steps = listOf(
+                "1. Ensure both devices are on the same Wi-Fi network.",
+                "2. Tap 'Pair Device' above on both devices.",
+                "3. Verify the 6-digit PIN code matches on both screens.",
+                "4. Accept the secure pairing request."
+            )
             
             steps.forEach { step ->
                 Text(
@@ -94,7 +302,6 @@ private fun DeviceListItem(
     device: SecurityManager.DeviceInfo,
     connectedPeers: Set<String>,
     refreshingDeviceId: String?,
-    selectedRole: SettingsManager.Role,
     viewModel: MainViewModel,
     onRemoveRequest: (SecurityManager.DeviceInfo) -> Unit
 ) {
@@ -113,7 +320,6 @@ private fun DeviceListItem(
                     )
                 }
                 
-                // Clearer Sending/Receiving Info
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     SyncDirectionIcon(
                         active = device.isSyncEnabled, 
@@ -130,7 +336,7 @@ private fun DeviceListItem(
             }
         },
         trailingContent = {
-            DeviceActions(device, isConnected, isRefreshing, selectedRole, viewModel, onRemoveRequest)
+            DeviceActions(device, isConnected, isRefreshing, viewModel, onRemoveRequest)
         },
     )
 }
@@ -158,7 +364,6 @@ private fun DeviceActions(
     device: SecurityManager.DeviceInfo,
     isConnected: Boolean,
     isRefreshing: Boolean,
-    selectedRole: SettingsManager.Role,
     viewModel: MainViewModel,
     onRemoveRequest: (SecurityManager.DeviceInfo) -> Unit
 ) {
@@ -176,7 +381,7 @@ private fun DeviceActions(
         if (!isConnected) {
             if (isRefreshing) {
                 RefreshingIcon()
-            } else if (selectedRole == SettingsManager.Role.CLIENT) {
+            } else {
                 IconButton(onClick = { viewModel.refreshConnection(device.id) }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Re-connect")
                 }

@@ -16,24 +16,20 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Socket
 import javax.crypto.SecretKey
-import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
-abstract class SyncEngine(protected val app: MessengerApp) {
+abstract class SyncEngine(protected val app: MessengerApp, private val testDeviceId: String? = null) {
     companion object {
-        private const val MAX_EVENT_LOG_SIZE = 100
         private const val MAX_FRAME_SIZE = 10 * 1024 * 1024
     }
 
     protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    protected open val effectiveDeviceId: String get() = app.testDeviceId ?: app.deviceId
     
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
     val connectionStatus = _connectionStatus.asStateFlow()
-
-    private val _events = MutableStateFlow<List<SyncEvent>>(emptyList())
-    val events = _events.asStateFlow()
 
     private val _incomingEvents = MutableSharedFlow<SyncEvent>()
     val incomingEvents = _incomingEvents.asSharedFlow()
@@ -83,9 +79,6 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     abstract fun start()
     abstract fun stop()
 
-    /**
-     * Ends the sender loop of an engine that won't be used anymore. Already queued data is still written.
-     */
     fun shutdown() {
         sendChannel.close()
     }
@@ -107,7 +100,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         return true
     }
 
-    protected suspend fun handleConnection(socket: Socket, peerName: String? = null) {
+    protected suspend fun handleConnection(socket: Socket, peerName: String? = null, isInitiator: Boolean = false) {
         if (!checkAndAcquireSocket(socket)) {
             return
         }
@@ -121,11 +114,9 @@ abstract class SyncEngine(protected val app: MessengerApp) {
 
             resetState()
 
-            withContext(Dispatchers.Main) {
-                updateStatus(ConnectionStatus.Handshaking(peerName ?: socket.inetAddress.hostAddress ?: "Unknown", isAuthorized = false))
-            }
+            updateStatus(ConnectionStatus.Handshaking(peerName ?: socket.inetAddress.hostAddress ?: "Unknown", isAuthorized = false))
 
-            sendEventInternal(SyncEvent.Handshake(ConnectionManager.PROTOCOL_MAGIC, ConnectionManager.PROTOCOL_VERSION, app.deviceId, android.os.Build.MODEL))
+            sendEventInternal(SyncEvent.Handshake(ConnectionManager.PROTOCOL_MAGIC, ConnectionManager.PROTOCOL_VERSION, app.effectiveDeviceId, android.os.Build.MODEL))
 
             val ctx = currentCoroutineContext()
             val reader = dataReader ?: return
@@ -148,7 +139,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                     val event = protobuf.decodeFromByteArray<SyncEvent>(bytes)
                     if (!handshakeReceived) {
                         if (event is SyncEvent.Handshake) {
-                            if (event.deviceId == app.deviceId) {
+                            if (event.deviceId == app.effectiveDeviceId) {
                                 Log.w("SyncEngine", "Rejecting self-connection (device ID matches ours)")
                                 break
                             }
@@ -162,19 +153,22 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                             handshakeReceived = true
                             currentPeerId = event.deviceId
                             
-                            var key = app.securityManager.getDeviceKey(event.deviceId)
-                            if (key == null) {
-                                val sharedKey = app.securityManager.generateSharedKey()
-                                app.securityManager.saveDeviceKey(event.deviceId, event.deviceName, sharedKey)
-                                key = SecretKeySpec(sharedKey, "AES")
+                            val key = app.securityManager.getDeviceKey(event.deviceId)
+                            if (key != null) {
+                                currentPeerKey = key
+                                updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = true))
+                                sentNonce = app.securityManager.generateNonce()
+                                sendEventInternal(SyncEvent.AuthChallenge(app.effectiveDeviceId, android.os.Build.MODEL, sentNonce!!))
+                            } else {
+                                currentPeerKey = null
+                                isPeerVerified = false
+                                isMeVerified = false
+                                updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = false))
+                                if (isInitiator) {
+                                    initiatePairing()
+                                }
                             }
-                            currentPeerKey = key
-                            isPeerVerified = true
-                            isMeVerified = true
 
-                            sendEventInternal(SyncEvent.Handshake(ConnectionManager.PROTOCOL_MAGIC, ConnectionManager.PROTOCOL_VERSION, app.deviceId, android.os.Build.MODEL))
-
-                            checkFullConnected()
                             startKeepAlive()
                         } else break
                     } else {
@@ -187,7 +181,6 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         } catch (e: Exception) {
             if (!isIntentionalDisconnect) Log.e("SyncEngine", "Receive error", e)
         } finally {
-            // A newer connection may have replaced this one; it must not be torn down by the old one
             if (clientSocket === socket) {
                 disconnect()
             } else {
@@ -199,6 +192,7 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     private fun resetState() {
         currentPeerId = null
         currentPeerKey = null
+        pendingKey = null
         isPeerVerified = false
         isMeVerified = false
         sentNonce = app.securityManager.generateNonce()
@@ -219,38 +213,38 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     protected open suspend fun handleIncomingEvent(event: SyncEvent) {
         when (event) {
             is SyncEvent.AuthChallenge -> {
-                if (event.deviceId == app.deviceId) {
+                if (event.deviceId == app.effectiveDeviceId) {
                     disconnect()
                     return
                 }
                 currentPeerId = event.deviceId
-                val key = app.securityManager.getDeviceKey(event.deviceId)
+                val key = currentPeerKey ?: app.securityManager.getDeviceKey(event.deviceId)
                 if (key != null) {
                     currentPeerKey = key
                     val signature = app.securityManager.signNonce(event.nonce, key)
-                    sendEventInternal(SyncEvent.AuthResponse(app.deviceId, signature))
+                    sendEventInternal(SyncEvent.AuthResponse(app.effectiveDeviceId, signature))
                     isMeVerified = true
                     checkFullConnected()
                 } else {
-                    val sharedKey = app.securityManager.generateSharedKey()
-                    pendingKey = sharedKey
-                    val publicKeyStr = Base64.encodeToString(sharedKey, Base64.NO_WRAP)
-                    sendEventInternal(SyncEvent.PairingRequest(app.deviceId, android.os.Build.MODEL, publicKeyStr))
+                    Log.w("SyncEngine", "Received AuthChallenge from unauthorized device ${event.deviceId}")
+                    sendEventInternal(SyncEvent.NotAuthorized(app.effectiveDeviceId))
                 }
             }
             is SyncEvent.AuthResponse -> {
-                var key = app.securityManager.getDeviceKey(event.deviceId)
-                if (key == null) {
-                    val sharedKey = app.securityManager.generateSharedKey()
-                    app.securityManager.saveDeviceKey(event.deviceId, "Peer Device", sharedKey)
-                    key = SecretKeySpec(sharedKey, "AES")
-                }
+                val key = currentPeerKey ?: app.securityManager.getDeviceKey(event.deviceId)
                 val nonce = sentNonce
-                if (nonce != null) {
-                    currentPeerId = event.deviceId
-                    currentPeerKey = key
-                    isPeerVerified = true
-                    checkFullConnected()
+                if (key != null && nonce != null) {
+                    val expectedSig = app.securityManager.signNonce(nonce, key)
+                    if (event.signature == expectedSig) {
+                        currentPeerId = event.deviceId
+                        currentPeerKey = key
+                        isPeerVerified = true
+                        checkFullConnected()
+                    } else {
+                        Log.w("SyncEngine", "Invalid auth response signature from ${event.deviceId}")
+                        sendEventInternal(SyncEvent.NotAuthorized(app.effectiveDeviceId))
+                        disconnect()
+                    }
                 }
             }
             is SyncEvent.NotAuthorized -> {
@@ -259,34 +253,37 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                 app.securityManager.removeDevice(id)
                 withContext(Dispatchers.Main) {
                     app.syncController.onPeerRemovedUs(name)
-                    _incomingEvents.emit(SyncEvent.Ping) 
+                    _incomingEvents.emit(SyncEvent.Ping)
+                    if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+                        app.connectionManager.stop()
+                    }
                 }
                 disconnect()
             }
             is SyncEvent.PairingRequest -> {
                 val keyBytes = Base64.decode(event.publicKey, Base64.NO_WRAP)
-                app.securityManager.saveDeviceKey(event.deviceId, event.deviceName, keyBytes)
+                pendingKey = keyBytes
                 currentPeerId = event.deviceId
-                currentPeerKey = app.securityManager.getDeviceKey(event.deviceId)
-                sendEventInternal(SyncEvent.PairingResponse(true, app.deviceId, android.os.Build.MODEL))
-                sentNonce = app.securityManager.generateNonce()
-                sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+                val pin = app.securityManager.computePin(keyBytes)
+                updateStatus(ConnectionStatus.PairingRequested(event, pin))
             }
             is SyncEvent.PairingResponse -> {
                 if (event.accepted && (pendingKey != null)) {
                     app.securityManager.saveDeviceKey(event.deviceId, event.deviceName, pendingKey!!)
                     currentPeerId = event.deviceId
                     currentPeerKey = app.securityManager.getDeviceKey(event.deviceId)
-                    withContext(Dispatchers.Main) { 
-                        _incomingEvents.emit(SyncEvent.Ping) 
-                        updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = true))
-                    } 
+                    pendingKey = null
+                    _incomingEvents.tryEmit(SyncEvent.Ping) 
+                    updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = true))
                     sentNonce = app.securityManager.generateNonce()
-                    sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+                    sendEventInternal(SyncEvent.AuthChallenge(app.effectiveDeviceId, android.os.Build.MODEL, sentNonce!!))
+                } else if (!event.accepted) {
+                    pendingKey = null
+                    val peerName = (connectionStatus.value as? ConnectionStatus.Handshaking)?.peer ?: event.deviceName
+                    updateStatus(ConnectionStatus.Handshaking(peerName, isAuthorized = false, pin = null))
+                    app.syncController.onProtocolEvent("Pairing was declined by ${event.deviceName}.")
                 }
-                withContext(Dispatchers.Main) { _incomingEvents.emit(event) }
-                pendingKey = null
-                if (!event.accepted) disconnect()
+                _incomingEvents.tryEmit(event)
             }
             is SyncEvent.Deauthorize -> {
                 val id = currentPeerId
@@ -296,6 +293,9 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                     withContext(Dispatchers.Main) {
                         app.syncController.onPeerRemovedUs(name)
                         _incomingEvents.emit(SyncEvent.Ping)
+                        if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+                            app.connectionManager.stop()
+                        }
                     }
                 }
                 disconnect()
@@ -316,15 +316,14 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                             handleIncomingEvent(innerEvent)
                         } else {
                             withContext(Dispatchers.Main) {
-                                _events.update { list -> (list + innerEvent).takeLast(MAX_EVENT_LOG_SIZE) }
                                 _incomingEvents.emit(innerEvent)
                             }
                         }
                     } catch (_: Exception) {
-                        sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                        sendEventInternal(SyncEvent.NotAuthorized(app.effectiveDeviceId))
                     }
                 } else {
-                    sendEventInternal(SyncEvent.NotAuthorized(app.deviceId))
+                    sendEventInternal(SyncEvent.NotAuthorized(app.effectiveDeviceId))
                 }
             }
             else -> { }
@@ -343,41 +342,44 @@ abstract class SyncEngine(protected val app: MessengerApp) {
                 sendEvent(SyncEvent.SyncSettings(selfInfo.isSyncEnabled))
             }
 
-            withContext(Dispatchers.Main) {
-                updateStatus(ConnectionStatus.Connected(peerId, deviceName))
-            }
+            updateStatus(ConnectionStatus.Connected(peerId, deviceName))
             
-            // Ask for initial state
-            if (this is ClientSyncEngine) {
-                sendEvent(SyncEvent.RequestAll)
-            }
+            sendEvent(SyncEvent.RequestAll)
         }
     }
 
     fun acceptPairing(request: SyncEvent.PairingRequest) {
-        val keyBytes = Base64.decode(request.publicKey, Base64.NO_WRAP)
-        app.securityManager.saveDeviceKey(request.deviceId, request.deviceName, keyBytes)
-        currentPeerId = request.deviceId
-        currentPeerKey = app.securityManager.getDeviceKey(request.deviceId)
-        sendEventInternal(SyncEvent.PairingResponse(true, app.deviceId, android.os.Build.MODEL))
-        sentNonce = app.securityManager.generateNonce()
-        sendEventInternal(SyncEvent.AuthChallenge(app.deviceId, android.os.Build.MODEL, sentNonce!!))
+        scope.launch {
+            val keyBytes = pendingKey ?: Base64.decode(request.publicKey, Base64.NO_WRAP)
+            app.securityManager.saveDeviceKey(request.deviceId, request.deviceName, keyBytes)
+            currentPeerId = request.deviceId
+            currentPeerKey = app.securityManager.getDeviceKey(request.deviceId)
+            pendingKey = null
+            updateStatus(ConnectionStatus.Handshaking(request.deviceName, isAuthorized = true))
+            sendEventInternal(SyncEvent.PairingResponse(true, app.effectiveDeviceId, android.os.Build.MODEL))
+            sentNonce = app.securityManager.generateNonce()
+            sendEventInternal(SyncEvent.AuthChallenge(app.effectiveDeviceId, android.os.Build.MODEL, sentNonce!!))
+        }
     }
 
     fun declinePairing() {
         scope.launch {
-            sendEventInternal(SyncEvent.PairingResponse(accepted = false, deviceId = app.deviceId, deviceName = android.os.Build.MODEL))
-            delay(500.milliseconds)
+            sendEventInternal(SyncEvent.PairingResponse(accepted = false, deviceId = app.effectiveDeviceId, deviceName = android.os.Build.MODEL))
+            pendingKey = null
+            val peerName = (connectionStatus.value as? ConnectionStatus.PairingRequested)?.request?.deviceName
+                ?: (connectionStatus.value as? ConnectionStatus.Handshaking)?.peer
+                ?: "Peer Device"
+            updateStatus(ConnectionStatus.Handshaking(peerName, isAuthorized = false))
+            delay(300.milliseconds)
             disconnect()
         }
     }
 
     fun initiatePairing() {
         scope.launch {
-            if (app.securityManager.getAuthorizedDevices().isNotEmpty()) {
-                withContext(Dispatchers.Main) {
-                    app.syncController.onProtocolEvent("You already have an authorized device. Remove it first to pair with a new one.")
-                }
+            val peerId = currentPeerId
+            if (peerId != null && app.securityManager.isDeviceAuthorized(peerId)) {
+                Log.d("SyncEngine", "Device $peerId is already authorized, skipping pairing initiation.")
                 return@launch
             }
 
@@ -385,15 +387,14 @@ abstract class SyncEngine(protected val app: MessengerApp) {
             pendingKey = sharedKey
             val pin = app.securityManager.computePin(sharedKey)
             
-            withContext(Dispatchers.Main) {
-                val current = connectionStatus.value
-                if (current is ConnectionStatus.Handshaking) {
-                    updateStatus(ConnectionStatus.Handshaking(current.peer, true, pin))
-                }
-            }
+            val current = connectionStatus.value
+            val peer = (current as? ConnectionStatus.Handshaking)?.peer
+                ?: (current as? ConnectionStatus.PairingRequested)?.request?.deviceName
+                ?: "Peer Device"
+            updateStatus(ConnectionStatus.Handshaking(peer, isAuthorized = false, pin = pin))
             
             val publicKeyStr = Base64.encodeToString(sharedKey, Base64.NO_WRAP)
-            sendEventInternal(SyncEvent.PairingRequest(app.deviceId, android.os.Build.MODEL, publicKeyStr))
+            sendEventInternal(SyncEvent.PairingRequest(app.effectiveDeviceId, android.os.Build.MODEL, publicKeyStr))
         }
     }
 
@@ -417,15 +418,8 @@ abstract class SyncEngine(protected val app: MessengerApp) {
         } else {
             sendEventInternal(event)
         }
-
-        if (isFullConnected && !isProtocolEvent) {
-            _events.update { list -> (list + event).takeLast(MAX_EVENT_LOG_SIZE) }
-        }
     }
 
-    /**
-     * Events that belong to the connection/authentication protocol itself and are therefore never wrapped or logged.
-     */
     private fun isProtocolEvent(event: SyncEvent): Boolean {
         return event is SyncEvent.SecureWrapper ||
             event is SyncEvent.PairingRequest ||
@@ -441,10 +435,6 @@ abstract class SyncEngine(protected val app: MessengerApp) {
     protected fun sendEventInternal(event: SyncEvent) {
         val bytes = protobuf.encodeToByteArray(event)
         sendChannel.trySend(bytes)
-    }
-
-    fun clearLog() {
-        _events.value = emptyList()
     }
 
     open fun disconnect() {

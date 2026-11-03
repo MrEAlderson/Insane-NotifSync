@@ -65,14 +65,12 @@ class MainActivity : ComponentActivity() {
 fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
     val status by viewModel.connectionStatus.collectAsState()
-    val events by viewModel.events.collectAsState()
     val devices by viewModel.authorizedDevices.collectAsState()
     val connectedPeers by viewModel.connectedPeers.collectAsState()
     val autoMode by viewModel.autoStartMode.collectAsState()
     val ssidWhitelist by viewModel.ssidWhitelist.collectAsState()
     val appWhitelist by viewModel.appWhitelist.collectAsState()
-    val pendingRoleChange by viewModel.pendingRoleChange.collectAsState()
-    
+
     var selectedTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -82,31 +80,40 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Insane NotifSyncer") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("Insane NotifSyncer") },
+                actions = {
+                    val notificationGranted by viewModel.isNotificationAccessGranted.collectAsState()
+                    if (!notificationGranted) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Notifications, contentDescription = "Grant Notification Access", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (status is ConnectionStatus.Scanning || status is ConnectionStatus.Connecting || status is ConnectionStatus.Handshaking) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(end = 8.dp), strokeWidth = 2.dp)
+                    }
+                }
+            )
+        },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, contentDescription = null) }, label = { Text("Home") })
-                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text("Devices") })
-                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text("Apps") })
-                NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text("Devices") })
+                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text("Apps") })
+                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text("Settings") })
             }
         },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
             when (selectedTab) {
-                0 -> HomeScreen(status, events, viewModel, onOpenSettings)
-                1 -> DevicesScreen(devices, connectedPeers, viewModel)
-                2 -> AppWhitelistScreen(appWhitelist, viewModel, appListViewModel)
-                3 -> SettingsScreen(autoMode, ssidWhitelist, viewModel)
+                0 -> DevicesScreen(devices, connectedPeers, viewModel)
+                1 -> AppWhitelistScreen(appWhitelist, viewModel, appListViewModel)
+                2 -> SettingsScreen(autoMode, ssidWhitelist, viewModel)
             }
         }
 
         (status as? ConnectionStatus.PairingRequested)?.let {
             PairingRequestDialog(it, viewModel)
-        }
-
-        if (pendingRoleChange != null) {
-            RoleChangeWarningDialog(viewModel)
         }
     }
 }
@@ -144,23 +151,5 @@ private fun PairingRequestDialog(s: ConnectionStatus.PairingRequested, viewModel
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Decline") }
         },
-    )
-}
-
-@Composable
-private fun RoleChangeWarningDialog(viewModel: MainViewModel) {
-    AlertDialog(
-        onDismissRequest = { viewModel.cancelRoleChange() },
-        title = { Text("Clear All Devices?") },
-        text = { Text("Switching between Server and Client mode will remove all currently paired devices. Are you sure you want to proceed?") },
-        confirmButton = {
-            Button(
-                onClick = { viewModel.confirmRoleChange() },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            ) { Text("Switch & Clear") }
-        },
-        dismissButton = {
-            TextButton(onClick = { viewModel.cancelRoleChange() }) { Text("Cancel") }
-        }
     )
 }

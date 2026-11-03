@@ -5,7 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import android.util.Log
 import de.marcely.notifsyncer.network.ConnectionManager
-import de.marcely.notifsyncer.network.JmDnsHelper
+import de.marcely.notifsyncer.network.NsdManagerHelper
 import de.marcely.notifsyncer.overlay.NotificationOverlayManager
 import de.marcely.notifsyncer.security.SecurityManager
 import de.marcely.notifsyncer.settings.SettingsManager
@@ -18,11 +18,13 @@ class MessengerApp : Application() {
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
-    lateinit var jmDnsHelper: JmDnsHelper
+    lateinit var nsdManagerHelper: NsdManagerHelper
     lateinit var securityManager: SecurityManager
     lateinit var settingsManager: SettingsManager
     lateinit var syncController: SyncController
     lateinit var deviceId: String
+    var testDeviceId: String? = null
+    val effectiveDeviceId: String get() = testDeviceId ?: deviceId
 
     var isAppInForeground: Boolean = false
         private set
@@ -31,13 +33,19 @@ class MessengerApp : Application() {
         super.onCreate()
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        deviceId = prefs.getString("device_id", null) ?: run {
+        val androidId = @Suppress("HardwareIds") android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
+        val rawId = prefs.getString("device_id", null) ?: run {
             val id = UUID.randomUUID().toString()
             prefs.edit().putString("device_id", id).apply()
             id
         }
+        deviceId = if (androidId.isNotEmpty() && androidId != "9774d56d682e549c") {
+            "dev_${androidId}_${rawId.take(8)}"
+        } else {
+            rawId
+        }
 
-        jmDnsHelper = JmDnsHelper(this)
+        nsdManagerHelper = NsdManagerHelper(this)
         securityManager = SecurityManager(this)
         settingsManager = SettingsManager(this)
         syncController = SyncController(this)

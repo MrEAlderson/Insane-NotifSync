@@ -20,13 +20,12 @@ class SettingsManager(private val context: Context) {
         _settingsChanged.tryEmit(Unit)
     }
 
-    enum class Role { SERVER, CLIENT }
     enum class AutoStartMode { MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
     enum class AppTheme { SYSTEM, LIGHT, DARK }
 
-    var selectedRole: Role
-        get() = Role.valueOf(prefs.getString("role", Role.SERVER.name)!!)
-        set(value) = prefs.edit().putString("role", value.name).apply()
+    var automationMaxSearchSeconds: Int
+        get() = prefs.getInt("automation_max_search_seconds", 15)
+        set(value) = prefs.edit().putInt("automation_max_search_seconds", value).apply()
 
     var autoStartMode: AutoStartMode
         get() = AutoStartMode.valueOf(prefs.getString("auto_start", AutoStartMode.MANUAL.name)!!)

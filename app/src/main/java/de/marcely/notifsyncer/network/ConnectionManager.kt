@@ -2,20 +2,15 @@ package de.marcely.notifsyncer.network
 
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.SyncEvent
-import de.marcely.notifsyncer.settings.SettingsManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 
 class ConnectionManager(private val app: MessengerApp) {
-    private val _engine = MutableStateFlow<SyncEngine?>(null)
+    private val _engine = MutableStateFlow<P2pSyncEngine?>(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val connectionStatus: StateFlow<ConnectionStatus> = _engine.flatMapLatest { it?.connectionStatus ?: flowOf(ConnectionStatus.Idle) }
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, ConnectionStatus.Idle)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val events = _engine.flatMapLatest { it?.events ?: flowOf(emptyList()) }
-        .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val incomingEvents = _engine.flatMapLatest { it?.incomingEvents ?: MutableSharedFlow() }
@@ -25,6 +20,10 @@ class ConnectionManager(private val app: MessengerApp) {
     val connectedPeers = _engine.flatMapLatest { it?.connectedPeers ?: flowOf(emptySet()) }
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, emptySet())
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val discoveredPairingPeers = _engine.flatMapLatest { it?.discoveredPairingPeers ?: flowOf(emptyList()) }
+        .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, emptyList())
+
     val currentPeerId: String? get() = _engine.value?.currentPeerId
 
     companion object {
@@ -33,12 +32,8 @@ class ConnectionManager(private val app: MessengerApp) {
     }
 
     fun start() {
-        stop() // Ensure clean state
-        val newEngine = if (app.settingsManager.selectedRole == SettingsManager.Role.SERVER) {
-            ServerSyncEngine(app)
-        } else {
-            ClientSyncEngine(app)
-        }
+        stop()
+        val newEngine = P2pSyncEngine(app)
         _engine.value = newEngine
         newEngine.start()
     }
@@ -54,6 +49,34 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.disconnect()
     }
 
+    fun connectAll() {
+        if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+            return
+        }
+        if (_engine.value == null) {
+            start()
+        }
+        _engine.value?.startDiscoveryOnce()
+    }
+
+    fun startPairingDiscovery() {
+        if (_engine.value == null) {
+            start()
+        }
+        _engine.value?.startPairingDiscovery()
+    }
+
+    fun stopPairingDiscovery() {
+        _engine.value?.stopPairingDiscovery()
+    }
+
+    fun connectTo(host: String, port: Int, peerName: String) {
+        if (_engine.value == null) {
+            start()
+        }
+        _engine.value?.connectTo(host, port, peerName)
+    }
+
     fun sendEvent(event: SyncEvent) {
         _engine.value?.sendEvent(event)
     }
@@ -62,15 +85,11 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.sendDeauthorize()
     }
 
-    fun clearLog() {
-        _engine.value?.clearLog()
-    }
-
     fun updateStatus(status: ConnectionStatus) {
         _engine.value?.updateStatus(status)
     }
 
-    suspend fun acceptPairing(request: SyncEvent.PairingRequest) {
+    fun acceptPairing(request: SyncEvent.PairingRequest) {
         _engine.value?.acceptPairing(request)
     }
 

@@ -21,16 +21,16 @@ class SecurityManagerTest {
 
     @Test
     fun testEncryptionDecryption() {
-        val originalText = "Hello, Insane NotifSyncer!"
+        val originalBytes = "Hello, Insane NotifSyncer!".toByteArray()
         val rawKey = securityManager.generateSharedKey()
         val secretKey = SecretKeySpec(rawKey, "AES")
 
-        val encryptedData = securityManager.encrypt(originalText, secretKey)
+        val encryptedData = securityManager.encrypt(originalBytes, secretKey)
         assertNotNull(encryptedData.iv)
         assertNotNull(encryptedData.ciphertext)
 
-        val decryptedText = securityManager.decrypt(encryptedData, secretKey)
-        assertEquals(originalText, decryptedText)
+        val decryptedBytes = securityManager.decrypt(encryptedData, secretKey)
+        assertArrayEquals(originalBytes, decryptedBytes)
     }
 
     @Test
@@ -38,7 +38,7 @@ class SecurityManagerTest {
         val deviceId = "test_device_123"
         val rawKey = securityManager.generateSharedKey()
         
-        securityManager.saveDeviceKey(deviceId, rawKey)
+        securityManager.saveDeviceKey(deviceId, "Test Device", rawKey)
         assertTrue(securityManager.isDeviceAuthorized(deviceId))
         
         val storedKey = securityManager.getDeviceKey(deviceId)

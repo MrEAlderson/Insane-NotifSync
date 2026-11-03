@@ -1,25 +1,18 @@
 package de.marcely.notifsyncer.sync
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
-import androidx.core.content.ContextCompat
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.ConnectionStatus
-import de.marcely.notifsyncer.settings.SettingsManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlin.time.Duration.Companion.milliseconds
 
 class SyncController(private val context: Context) {
     private val app = context.applicationContext as MessengerApp
@@ -43,9 +36,7 @@ class SyncController(private val context: Context) {
             debounceNetworkChange()
         }
 
-        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            // Ignore minor signal strength changes to avoid log spam
-        }
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {}
     }
 
     private var networkChangeJob: Job? = null
@@ -79,7 +70,7 @@ class SyncController(private val context: Context) {
         if (newState == lastNetworkState) return
         lastNetworkState = newState
 
-        Log.d("SyncController", "Network state changed: $newState. Auto-starting sync.")
+        Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
         startSync()
     }
 
@@ -119,21 +110,20 @@ class SyncController(private val context: Context) {
     }
 
     fun onServerPortReady(port: Int) {
-        app.jmDnsHelper.registerService(port)
+        app.nsdManagerHelper.registerService(port)
     }
 
     private fun startSync() {
-        if (app.connectionManager.connectionStatus.value !is ConnectionStatus.Idle) return
-        Log.d("SyncController", "Auto-starting sync")
+        Log.d("SyncController", "Auto-starting sync and connect all")
         acquireWifiLock()
         acquireMulticastLock()
-        app.connectionManager.start()
+        app.connectionManager.connectAll()
     }
 
     fun startManualDiscovery() {
         acquireWifiLock()
         acquireMulticastLock()
-        app.connectionManager.start()
+        app.connectionManager.connectAll()
     }
 
     private fun acquireWifiLock() {
@@ -179,11 +169,10 @@ class SyncController(private val context: Context) {
     }
 
     private fun stopSync() {
-        if (app.connectionManager.connectionStatus.value is ConnectionStatus.Idle) return
         Log.d("SyncController", "Auto-stopping sync")
         releaseWifiLock()
         releaseMulticastLock()
         app.connectionManager.stop()
-        app.jmDnsHelper.release()
+        app.nsdManagerHelper.release()
     }
 }
