@@ -105,6 +105,35 @@ class SecurityManager(context: Context) {
         return keyGen.generateKey().encoded
     }
 
+    fun generateEcKeyPair(): java.security.KeyPair {
+        val keyPairGen = java.security.KeyPairGenerator.getInstance("EC")
+        keyPairGen.initialize(256, secureRandom)
+        return keyPairGen.generateKeyPair()
+    }
+
+    fun deriveEcdhSharedKey(
+        localPrivateKey: java.security.PrivateKey,
+        remotePublicKeyBytes: ByteArray,
+        deviceIdA: String,
+        deviceIdB: String
+    ): ByteArray {
+        val keyFactory = java.security.KeyFactory.getInstance("EC")
+        val pubKeySpec = java.security.spec.X509EncodedKeySpec(remotePublicKeyBytes)
+        val remotePublicKey = keyFactory.generatePublic(pubKeySpec)
+
+        val ka = javax.crypto.KeyAgreement.getInstance("ECDH")
+        ka.init(localPrivateKey)
+        ka.doPhase(remotePublicKey, true)
+        val rawSecret = ka.generateSecret()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(rawSecret)
+        val sortedIds = listOf(deviceIdA, deviceIdB).sorted()
+        digest.update(sortedIds[0].toByteArray(Charsets.UTF_8))
+        digest.update(sortedIds[1].toByteArray(Charsets.UTF_8))
+        return digest.digest()
+    }
+
     fun encrypt(data: ByteArray, key: SecretKey): EncryptedData {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val iv = ByteArray(12)

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class PairingFlowTest {
@@ -35,19 +36,15 @@ class PairingFlowTest {
             assertTrue("Server port should be positive", port > 0)
 
             clientEngine.connectTo("127.0.0.1", port)
-
-            val clientHandshakeWithPin = withTimeout(5.seconds) {
-                clientEngine.connectionStatus.first { it is ConnectionStatus.Handshaking && it.pin != null }
-            } as ConnectionStatus.Handshaking
-
-            assertNotNull("Client must have computed a non-null PIN", clientHandshakeWithPin.pin)
-            assertEquals("PIN must be 6 digits", 6, clientHandshakeWithPin.pin?.length)
+            delay(200.milliseconds)
+            clientEngine.initiatePairing()
 
             val serverPairingRequested = withTimeout(5.seconds) {
                 serverEngine.connectionStatus.first { it is ConnectionStatus.PairingRequested }
             } as ConnectionStatus.PairingRequested
 
-            assertEquals("Server PIN must match Client PIN", clientHandshakeWithPin.pin, serverPairingRequested.pin)
+            assertNotNull("Server must have computed a non-null PIN", serverPairingRequested.pin)
+            assertEquals("PIN must be 6 digits", 6, serverPairingRequested.pin.length)
 
             serverEngine.acceptPairing(serverPairingRequested.request)
 

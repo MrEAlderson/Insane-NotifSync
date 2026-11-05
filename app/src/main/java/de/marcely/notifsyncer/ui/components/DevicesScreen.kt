@@ -24,7 +24,7 @@ import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
 fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set<String>, viewModel: MainViewModel) {
-    val refreshingDeviceId by viewModel.refreshingDeviceId.collectAsState()
+    val refreshingDeviceIds by viewModel.refreshingDeviceIds.collectAsState()
     val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
     val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsState()
     val connectionStatus by viewModel.connectionStatus.collectAsState()
@@ -53,10 +53,14 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Connect All button (Auto revealed/hidden: visible only when devices are added)
-        if (devices.isNotEmpty()) {
+        // Connect All button (Auto revealed/hidden: visible only when devices are added and not all connected)
+        val allConnected = devices.isNotEmpty() && devices.all { connectedPeers.contains(it.id) }
+        val allConnectingOrConnected = devices.isNotEmpty() && devices.all { connectedPeers.contains(it.id) || refreshingDeviceIds.contains(it.id) }
+
+        if (devices.isNotEmpty() && !allConnected) {
             Button(
                 onClick = { viewModel.connectAll() },
+                enabled = !allConnectingOrConnected,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -77,7 +81,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(devices, key = { it.id }) { device ->
-                DeviceListItem(device, connectedPeers, refreshingDeviceId, viewModel) {
+                DeviceListItem(device, connectedPeers, refreshingDeviceIds, viewModel) {
                     deviceToRemove = it
                 }
             }
@@ -149,28 +153,37 @@ private fun PairingDiscoveryDialog(
                     Text("Pairing Successful!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Connected and authorized securely.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (connectionStatus is ConnectionStatus.Handshaking && connectionStatus.pin != null) {
-                    Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    ) {
-                        Text(
-                            text = connectionStatus.pin,
-                            style = MaterialTheme.typography.displayMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            letterSpacing = 8.sp,
-                            modifier = Modifier.padding(16.dp)
-                        )
+                } else if (connectionStatus is ConnectionStatus.Handshaking && !connectionStatus.isAuthorized) {
+                    if (connectionStatus.pin != null) {
+                        Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Text(
+                                text = connectionStatus.pin,
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                letterSpacing = 8.sp,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Device: ${connectionStatus.peer}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Establishing secure connection...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Spacer(modifier = Modifier.height(24.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Connecting to ${connectionStatus.peer}...", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Waiting for peer to respond to pairing request...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Device: ${connectionStatus.peer}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Establishing secure connection...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (connectionStatus is ConnectionStatus.PairingRequested) {
                     Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(16.dp))
@@ -221,6 +234,7 @@ private fun PairingDiscoveryDialog(
                             }
                         }
                     } else {
+                        val isConnecting = connectionStatus is ConnectionStatus.Connecting || connectionStatus is ConnectionStatus.Handshaking
                         LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             items(discoveredPeers, key = { it.peerId }) { peer ->
                                 Card(
@@ -235,6 +249,7 @@ private fun PairingDiscoveryDialog(
                                                 onClick = {
                                                     viewModel.connectToPairingPeer(peer.host, peer.port, peer.peerName)
                                                 },
+                                                enabled = !isConnecting,
                                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                             ) {
@@ -257,9 +272,12 @@ private fun PairingDiscoveryDialog(
                     Text("Done")
                 }
             } else {
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
+                // Empty or handled in dismissButton
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isSuccess) "Close" else "Cancel")
             }
         }
     )
@@ -301,12 +319,12 @@ private fun PairingHelpCard() {
 private fun DeviceListItem(
     device: SecurityManager.DeviceInfo,
     connectedPeers: Set<String>,
-    refreshingDeviceId: String?,
+    refreshingDeviceIds: Set<String>,
     viewModel: MainViewModel,
     onRemoveRequest: (SecurityManager.DeviceInfo) -> Unit
 ) {
     val isConnected = connectedPeers.contains(device.id)
-    val isRefreshing = refreshingDeviceId == device.id
+    val isRefreshing = refreshingDeviceIds.contains(device.id)
     
     ListItem(
         headlineContent = { Text(device.name) },

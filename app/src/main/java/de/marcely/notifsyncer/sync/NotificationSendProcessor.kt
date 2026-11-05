@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationPropDelta
 import de.marcely.notifsyncer.network.notification.NotificationPropValue

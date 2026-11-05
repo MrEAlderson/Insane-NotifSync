@@ -2,7 +2,7 @@ package de.marcely.notifsyncer.sync
 
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 
 class NotificationReceiveProcessor(private val service: MessengerSyncService) {

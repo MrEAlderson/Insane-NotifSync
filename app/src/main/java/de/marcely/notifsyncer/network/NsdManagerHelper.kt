@@ -66,8 +66,71 @@ class NsdManagerHelper(context: Context) {
         }
     }
 
+
+
+    private val resolveQueue = java.util.ArrayDeque<NsdServiceInfo>()
+    private var isResolving = false
+
+    @Synchronized
+    private fun queueResolve(service: NsdServiceInfo, onServiceResolved: (String, Int, String, String) -> Unit) {
+        resolveQueue.add(service)
+        processResolveQueue(onServiceResolved)
+    }
+
+    @Synchronized
+    private fun processResolveQueue(onServiceResolved: (String, Int, String, String) -> Unit) {
+        if (isResolving || resolveQueue.isEmpty()) return
+        val service = resolveQueue.poll() ?: return
+        isResolving = true
+        try {
+            nsdManager.resolveService(service, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    Log.w("NsdManagerHelper", "Resolve failed for ${serviceInfo.serviceName}: errorCode=$errorCode")
+                    synchronized(this@NsdManagerHelper) {
+                        isResolving = false
+                        processResolveQueue(onServiceResolved)
+                    }
+                }
+
+                override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
+                    try {
+                        val host = resolvedInfo.host?.hostAddress?.let {
+                            val percentIdx = it.indexOf('%')
+                            if (percentIdx != -1) it.substring(0, percentIdx) else it
+                        }
+                        if (host != null) {
+                            val port = resolvedInfo.port
+                            val peerId = resolvedInfo.attributes["id"]?.let { String(it, Charsets.UTF_8) } ?: ""
+                            val peerName = resolvedInfo.attributes["nm"]?.let { String(it, Charsets.UTF_8) } ?: resolvedInfo.serviceName
+
+                            if (peerId.isNotEmpty() && peerId != "unknown" && peerId != app.effectiveDeviceId && peerName != serviceName) {
+                                Log.d("NsdManagerHelper", "Service resolved: $peerName at $host:$port (id=$peerId)")
+                                onServiceResolved(host, port, peerId, peerName)
+                            }
+                        }
+                    } finally {
+                        synchronized(this@NsdManagerHelper) {
+                            isResolving = false
+                            processResolveQueue(onServiceResolved)
+                        }
+                    }
+                }
+            })
+        } catch (e: Exception) {
+            Log.e("NsdManagerHelper", "Exception resolving service", e)
+            synchronized(this@NsdManagerHelper) {
+                isResolving = false
+                processResolveQueue(onServiceResolved)
+            }
+        }
+    }
+
     fun discoverServices(onServiceResolved: (String, Int, String, String) -> Unit, onError: (Int) -> Unit) {
         if (isDiscovering) stopDiscovery()
+        synchronized(this) {
+            resolveQueue.clear()
+            isResolving = false
+        }
 
         discoveryListener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {
@@ -77,28 +140,10 @@ class NsdManagerHelper(context: Context) {
             override fun onServiceFound(service: NsdServiceInfo) {
                 Log.d("NsdManagerHelper", "Service found: ${service.serviceName}")
                 if (service.serviceType == serviceType) {
-                    if (service.serviceName.contains(app.effectiveDeviceId.take(8))) {
+                    if (service.serviceName == serviceName || service.serviceName.contains(app.effectiveDeviceId.take(8))) {
                         return
                     }
-                    try {
-                        nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                                Log.w("NsdManagerHelper", "Resolve failed: errorCode=$errorCode")
-                            }
-                            override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
-                                val host = resolvedInfo.host?.hostAddress ?: return
-                                val port = resolvedInfo.port
-                                val peerId = resolvedInfo.attributes["id"]?.toString() ?: "unknown"
-                                val peerName = resolvedInfo.attributes["nm"]?.toString() ?: resolvedInfo.serviceName
-
-                                if (peerId == app.effectiveDeviceId) return
-                                Log.d("NsdManagerHelper", "Service resolved: $peerName at $host:$port (id=$peerId)")
-                                onServiceResolved(host, port, peerId, peerName)
-                            }
-                        })
-                    } catch (e: Exception) {
-                        Log.e("NsdManagerHelper", "Exception resolving service", e)
-                    }
+                    queueResolve(service, onServiceResolved)
                 }
             }
             override fun onServiceLost(service: NsdServiceInfo) {

@@ -1,7 +1,5 @@
 package de.marcely.notifsyncer.network
 
-import de.marcely.notifsyncer.SyncEvent
-
 sealed class ConnectionStatus {
     object Idle : ConnectionStatus()
     object Scanning : ConnectionStatus()

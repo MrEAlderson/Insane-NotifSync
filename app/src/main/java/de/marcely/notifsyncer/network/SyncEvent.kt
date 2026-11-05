@@ -1,10 +1,9 @@
-package de.marcely.notifsyncer
+package de.marcely.notifsyncer.network
 
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationPropDelta
 import de.marcely.notifsyncer.network.notification.NotificationPropValue
 import de.marcely.notifsyncer.network.notification.NotificationProperty
-import de.marcely.notifsyncer.network.notification.get
 import de.marcely.notifsyncer.security.EncryptedData
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
@@ -127,7 +126,8 @@ sealed class SyncEvent {
     data class PairingResponse(
         val accepted: Boolean,
         val deviceId: String,
-        val deviceName: String
+        val deviceName: String,
+        val publicKey: String? = null
     ) : SyncEvent()
 
     @Serializable

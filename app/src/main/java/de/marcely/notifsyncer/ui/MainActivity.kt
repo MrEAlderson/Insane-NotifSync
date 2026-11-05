@@ -90,9 +90,6 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
                             Icon(Icons.Default.Notifications, contentDescription = "Grant Notification Access", tint = MaterialTheme.colorScheme.error)
                         }
                     }
-                    if (status is ConnectionStatus.Scanning || status is ConnectionStatus.Connecting || status is ConnectionStatus.Handshaking) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(end = 8.dp), strokeWidth = 2.dp)
-                    }
                 }
             )
         },
@@ -112,8 +109,11 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
             }
         }
 
-        (status as? ConnectionStatus.PairingRequested)?.let {
-            PairingRequestDialog(it, viewModel)
+        val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
+        if (!isPairingDialogOpen) {
+            (status as? ConnectionStatus.PairingRequested)?.let {
+                PairingRequestDialog(it, viewModel)
+            }
         }
     }
 }

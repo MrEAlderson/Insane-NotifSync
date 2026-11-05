@@ -1,5 +1,6 @@
 package de.marcely.notifsyncer
 
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import kotlinx.serialization.json.Json

@@ -15,7 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
-import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
@@ -217,12 +217,26 @@ class MessengerSyncService : NotificationListenerService() {
             } catch (e: Exception) {
                 Log.e("SyncService", "Failed to post to overlay manager", e)
             }
+            try {
+                if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
+                    if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
+                        syncNotificationInternal(sbn)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to sync posted notification", e)
+            }
         }
     }
 
     private fun syncNotificationInternal(sbn: StatusBarNotification) {
-        val event = sendProcessor.compute(sbn) ?: return
+        val appWhitelist = app.settingsManager.appWhitelist
+        val syncAll = app.settingsManager.syncAllApps
+        if (!syncAll && !appWhitelist.contains(sbn.packageName)) {
+            return
+        }
 
+        val event = sendProcessor.compute(sbn) ?: return
         app.connectionManager.sendEvent(event)
     }
 
@@ -236,10 +250,6 @@ class MessengerSyncService : NotificationListenerService() {
                 val actionIndex = intent.getIntExtra("actionIndex", -1)
                 val results = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
                 val replyText = results?.getCharSequence("reply_text")?.toString()
-
-                /*receivedNotifications.get(notificationId)?.let { event ->
-                    renderer.renderAndPost(event, notificationManager, isUpdate = true, processingActionIndex = actionIndex)
-                }*/
 
                 app.connectionManager.sendEvent(SyncEvent.NotificationActionRequest(
                     packageName,
@@ -258,23 +268,28 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleRemoteAction(request: SyncEvent.NotificationActionRequest) {
-        /*if (!isListenerConnected) return
-        val sbn = try { activeNotifications } catch (_: Exception) { emptyArray() }?.find { it.key == request.notificationId } ?: return
-        val action = sbn.notification.actions?.getOrNull(request.actionIndex) ?: return
+        if (!isListenerConnected) return
+        val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return
+        val sbn = activeNotifs.find { it.packageName == request.packageName && it.id == request.notificationId } ?: return
+        val actions = sbn.notification.actions ?: return
+        val action = actions.getOrNull(request.actionIndex) ?: return
 
         try {
-            if (request.replyText != null && action.remoteInputs != null) {
-                val remoteInput = action.remoteInputs.find { it.resultKey != null } ?: return
-                val bundle = android.os.Bundle().apply { putCharSequence(remoteInput.resultKey, request.replyText) }
-                val intent = android.content.Intent()
-                android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
+            if (request.replyText != null && action.remoteInputs != null && action.remoteInputs.isNotEmpty()) {
+                val remoteInput = action.remoteInputs.find { it.resultKey != null } ?: action.remoteInputs[0]
+                val bundle = android.os.Bundle().apply {
+                    putCharSequence(remoteInput.resultKey ?: "reply_text", request.replyText)
+                }
+                val intent = Intent()
+                android.app.RemoteInput.addResultsToIntent(action.remoteInputs, intent, bundle)
                 action.actionIntent.send(this, 0, intent)
             } else {
                 action.actionIntent.send()
             }
+            Log.i("SyncService", "Successfully executed remote action ${request.actionIndex} for ${request.packageName}")
         } catch (e: Exception) {
-            Log.e("SyncService", "Action failed", e)
-        }*/
+            Log.e("SyncService", "Failed to execute remote action", e)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
@@ -284,6 +299,15 @@ class MessengerSyncService : NotificationListenerService() {
                 app.overlayManager.onLocalNotificationRemoved(sbn.key)
             } catch (e: Exception) {
                 Log.e("SyncService", "Failed to remove from overlay manager", e)
+            }
+            try {
+                if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
+                    if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
+                        app.connectionManager.sendEvent(SyncEvent.NotificationRemoved(sbn.packageName, sbn.id))
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SyncService", "Failed to sync notification removal", e)
             }
         }
     }

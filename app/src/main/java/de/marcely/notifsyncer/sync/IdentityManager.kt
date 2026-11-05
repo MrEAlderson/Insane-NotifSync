@@ -1,13 +1,6 @@
 package de.marcely.notifsyncer.sync
 
-import android.app.Notification
 import android.content.Context
-import android.content.pm.ShortcutInfo
-import android.content.pm.ShortcutManager
-import android.graphics.Bitmap
-import android.graphics.drawable.Icon
-import android.os.Build
-import de.marcely.notifsyncer.SyncEvent
 
 class IdentityManager(private val context: Context) {
 

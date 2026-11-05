@@ -6,7 +6,7 @@ import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.security.SecurityManager
 import de.marcely.notifsyncer.settings.SettingsManager
@@ -123,8 +123,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLocationPermissionGranted = MutableStateFlow(value = false)
     val isLocationPermissionGranted = _isLocationPermissionGranted.asStateFlow()
 
-    private val _refreshingDeviceId = MutableStateFlow<String?>(null)
-    val refreshingDeviceId = _refreshingDeviceId.asStateFlow()
+    private val _refreshingDeviceIds = MutableStateFlow<Set<String>>(emptySet())
+    val refreshingDeviceIds = _refreshingDeviceIds.asStateFlow()
 
     private val _isStealthModeActive = MutableStateFlow(app.settingsManager.stealthModeEnabled)
     val isStealthModeActive = _isStealthModeActive.asStateFlow()
@@ -212,7 +212,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectAll() {
-        app.connectionManager.connectAll()
+        val devices = _authorizedDevices.value
+        for (device in devices) {
+            if (!connectedPeers.value.contains(device.id) && !refreshingDeviceIds.value.contains(device.id)) {
+                refreshConnection(device.id)
+            }
+        }
     }
 
     fun disconnect() {
@@ -249,7 +254,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectToPairingPeer(host: String, port: Int, peerName: String) {
-        app.connectionManager.connectTo(host, port, peerName)
+        viewModelScope.launch {
+            app.connectionManager.connectTo(host, port, peerName)
+            delay(200.milliseconds)
+            app.connectionManager.initiatePairing()
+        }
     }
 
     fun declinePairing() {
@@ -267,9 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             refreshJobs[deviceId]?.cancel()
             refreshJobs.remove(deviceId)
-            if (_refreshingDeviceId.value == deviceId) {
-                _refreshingDeviceId.value = null
-            }
+            _refreshingDeviceIds.update { it - deviceId }
 
             if (app.securityManager.getAuthorizedDevices().isEmpty()) {
                 stopAll()
@@ -403,7 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshConnection(deviceId: String) {
         refreshJobs[deviceId]?.cancel()
         val job = viewModelScope.launch {
-            _refreshingDeviceId.value = deviceId
+            _refreshingDeviceIds.update { it + deviceId }
 
             app.connectionManager.connectAll()
 
@@ -418,7 +425,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
             }
 
-            _refreshingDeviceId.value = null
+            _refreshingDeviceIds.update { it - deviceId }
             refreshJobs.remove(deviceId)
         }
         refreshJobs[deviceId] = job

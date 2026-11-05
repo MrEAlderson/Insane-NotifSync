@@ -3,29 +3,20 @@ package de.marcely.notifsyncer.sync
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import androidx.core.app.NotificationCompat
-import androidx.core.app.Person
-import androidx.core.content.LocusIdCompat
 import de.marcely.notifsyncer.ISystemService
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
-import de.marcely.notifsyncer.SyncEvent
-import de.marcely.notifsyncer.network.notification.NotificationPropValue
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
-import de.marcely.notifsyncer.network.notification.get
 import java.util.concurrent.atomic.AtomicReference
 
 class MirrorRenderer(private val context: Context) {

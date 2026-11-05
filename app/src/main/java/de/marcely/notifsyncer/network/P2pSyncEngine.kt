@@ -1,11 +1,16 @@
 package de.marcely.notifsyncer.network
 
+import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.encodeToByteArray
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -13,9 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalSerializationApi::class)
 class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngine(app, testDeviceId) {
     @Volatile private var serverSocket: ServerSocket? = null
     private var discoveryJob: Job? = null
+    private var pairingProbeJob: Job? = null
     private val failedConnections = ConcurrentHashMap<String, Long>()
 
     data class PairingPeer(val host: String, val port: Int, val peerId: String, val peerName: String)
@@ -32,13 +39,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         scope.launch(Dispatchers.IO) {
             try {
                 isIntentionalDisconnect = false
-                val ss = try {
-                    bindServerSocket()
-                } catch (e: Exception) {
-                    Log.w("P2pSyncEngine", "Port $DEFAULT_PORT in use, retrying binding...", e)
-                    delay(500)
-                    bindServerSocket()
-                }
+                val ss = bindServerSocket()
                 serverSocket = ss
 
                 val port = ss.localPort
@@ -60,7 +61,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                             } else break
                         }
                         Log.d("P2pSyncEngine", "Accepted connection from ${socket.inetAddress?.hostAddress}")
-                        launch { handleConnection(socket, isInitiator = false) }
+                        launch { handleConnection(socket, isIncoming = true) }
                     }
                 }
 
@@ -77,14 +78,21 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
     private fun bindServerSocket(): ServerSocket {
         val ss = ServerSocket()
-        try {
-            ss.reuseAddress = true
-            ss.bind(InetSocketAddress(DEFAULT_PORT))
-        } catch (e: Exception) {
-            try { ss.close() } catch (_: Exception) {}
-            throw e
+        ss.reuseAddress = true
+        for (portOffset in 0..10) {
+            val targetPort = DEFAULT_PORT + portOffset
+            try {
+                ss.bind(InetSocketAddress(targetPort))
+                Log.d("P2pSyncEngine", "Successfully bound ServerSocket to port $targetPort")
+                return ss
+            } catch (_: Exception) {
+                // Try next port if occupied
+            }
         }
-        return ss
+        val fallback = ServerSocket()
+        fallback.reuseAddress = true
+        fallback.bind(InetSocketAddress(0))
+        return fallback
     }
 
     override fun stop() {
@@ -100,6 +108,17 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 Log.e("P2pSyncEngine", "Stop error", e)
             }
         }
+    }
+
+    private fun isEmulator(): Boolean {
+        return android.os.Build.FINGERPRINT.startsWith("generic") ||
+               android.os.Build.FINGERPRINT.startsWith("unknown") ||
+               android.os.Build.MODEL.contains("google_sdk") ||
+               android.os.Build.MODEL.contains("Emulator") ||
+               android.os.Build.MODEL.contains("Android SDK built for x86") ||
+               android.os.Build.MANUFACTURER.contains("Genymotion") ||
+               (android.os.Build.BRAND.startsWith("generic") && android.os.Build.DEVICE.startsWith("generic")) ||
+               "google_sdk" == android.os.Build.PRODUCT
     }
 
     fun startPairingDiscovery() {
@@ -119,11 +138,146 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 Log.e("P2pSyncEngine", "Pairing NSD Discovery error: $e")
             }
         )
+
+        pairingProbeJob?.cancel()
+        pairingProbeJob = scope.launch(Dispatchers.IO) {
+            probeForPairingPeers()
+        }
     }
 
     fun stopPairingDiscovery() {
+        pairingProbeJob?.cancel()
+        pairingProbeJob = null
         app.nsdManagerHelper.stopDiscovery()
         _discoveredPairingPeers.value = emptyList()
+    }
+
+    private suspend fun probeForPairingPeers() {
+        val ports = (0..9).map { DEFAULT_PORT + it }
+        val semaphore = kotlinx.coroutines.sync.Semaphore(30)
+
+        while (currentCoroutineContext().isActive) {
+            val candidateIps = getCandidateIps()
+            val targets = mutableListOf<Pair<String, Int>>()
+
+            for (ip in candidateIps) {
+                for (p in ports) {
+                    targets.add(Pair(ip, p))
+                }
+            }
+
+            coroutineScope {
+                for ((host, p) in targets) {
+                    if (!isActive) break
+                    launch {
+                        semaphore.withPermit {
+                            if (!isActive) return@withPermit
+                            probeTargetPeer(host, p)
+                        }
+                    }
+                }
+            }
+
+            delay(2000.milliseconds)
+        }
+    }
+
+    private fun getCandidateIps(): List<String> {
+        val ips = mutableSetOf<String>()
+        ips.add("127.0.0.1")
+
+        if (isEmulator()) {
+            ips.add("10.0.2.2")
+            for (i in 2..20) {
+                ips.add("10.0.2.$i")
+                ips.add("192.168.232.$i")
+            }
+        }
+
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val intf = interfaces.nextElement()
+                val addrs = intf.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    val host = addr.hostAddress ?: continue
+                    val percentIdx = host.indexOf('%')
+                    val ip = if (percentIdx != -1) host.substring(0, percentIdx) else host
+                    if (ip.startsWith("127.") || ip.contains(":")) continue
+
+                    ips.add(ip)
+
+                    val parts = ip.split(".")
+                    if (parts.size == 4) {
+                        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
+                        if (prefix == "10.0.2") {
+                            for (i in 2..20) ips.add("$prefix.$i")
+                        } else {
+                            for (i in 1..254) ips.add("$prefix.$i")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("P2pSyncEngine", "Error getting candidate IPs", e)
+        }
+
+        return ips.toList()
+    }
+
+    private suspend fun probeTargetPeer(host: String, port: Int) {
+        var socket: Socket? = null
+        try {
+            val newSocket = Socket()
+            socket = newSocket
+            withContext(Dispatchers.IO) {
+                newSocket.connect(InetSocketAddress(host, port), 1500)
+                newSocket.soTimeout = 2000
+            }
+
+            val out = java.io.DataOutputStream(java.io.BufferedOutputStream(withContext(Dispatchers.IO) { newSocket.getOutputStream() }))
+            val inp = java.io.DataInputStream(java.io.BufferedInputStream(withContext(Dispatchers.IO) { newSocket.getInputStream() }))
+
+            val handshakeEvent: SyncEvent = SyncEvent.Handshake(
+                ConnectionManager.PROTOCOL_MAGIC,
+                ConnectionManager.PROTOCOL_VERSION,
+                effectiveDeviceId,
+                Build.MODEL
+            )
+            val bytes = protobuf.encodeToByteArray<SyncEvent>(handshakeEvent)
+            withContext(Dispatchers.IO) {
+                out.writeInt(bytes.size)
+                out.write(bytes)
+                out.flush()
+            }
+
+            val respBytes = withContext(Dispatchers.IO) {
+                try {
+                    val len = inp.readInt()
+                    if (len <= 0 || len > 10 * 1024 * 1024) return@withContext null
+                    val buf = ByteArray(len)
+                    inp.readFully(buf)
+                    buf
+                } catch (_: Exception) { null }
+            } ?: return
+
+            val respEvent = protobuf.decodeFromByteArray<SyncEvent>(respBytes)
+            if (respEvent is SyncEvent.Handshake) {
+                if (respEvent.deviceId != effectiveDeviceId && respEvent.magic == ConnectionManager.PROTOCOL_MAGIC) {
+                    val peer = PairingPeer(host, port, respEvent.deviceId, respEvent.deviceName)
+                    _discoveredPairingPeers.update { list ->
+                        if (list.any { it.peerId == peer.peerId || (it.host == peer.host && it.port == peer.port) }) list else list + peer
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Expected for unused ports or unassigned IPs
+        } finally {
+            try {
+                withContext(Dispatchers.IO) { socket?.close() }
+            } catch (_: Exception) {}
+        }
     }
 
     fun startDiscoveryOnce(maxSeconds: Int = app.settingsManager.automationMaxSearchSeconds) {
@@ -148,8 +302,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     private suspend fun searchForPeers(maxSeconds: Int) {
-        if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) {
-            Log.d("P2pSyncEngine", "Skipping search: no devices authorized or all connected.")
+        if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.PairingRequested) {
+            Log.d("P2pSyncEngine", "Skipping search: no devices authorized, all connected, or pairing/handshake in progress.")
             return
         }
 
@@ -164,7 +318,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
         app.nsdManagerHelper.discoverServices(
             onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
-                if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) return@discoverServices
+                if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected()) return@discoverServices
                 val key = "$host:$port"
                 val lastFail = failedConnections[key] ?: 0L
                 if (System.currentTimeMillis() - lastFail < RETRY_COOLDOWN_MS) return@discoverServices
@@ -213,7 +367,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
             Log.d("P2pSyncEngine", "Direct probe connected to $host:$port")
             failedConnections.remove("$host:$port")
-            handleConnection(socket, isInitiator = true)
+            handleConnection(socket, isIncoming = false)
         }
     }
 
@@ -228,7 +382,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 }
                 Log.d("P2pSyncEngine", "Connected to $host:$port")
                 failedConnections.remove("$host:$port")
-                handleConnection(newSocket, peerName, isInitiator = true)
+                handleConnection(newSocket, peerName = peerName, isIncoming = false)
             } catch (e: Exception) {
                 try { socket?.close() } catch (_: Exception) {}
                 failedConnections["$host:$port"] = System.currentTimeMillis()

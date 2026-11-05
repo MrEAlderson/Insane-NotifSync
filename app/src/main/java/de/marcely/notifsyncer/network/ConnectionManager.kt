@@ -1,7 +1,6 @@
 package de.marcely.notifsyncer.network
 
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.SyncEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 

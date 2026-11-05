@@ -15,8 +15,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
-import de.marcely.notifsyncer.SyncEvent
-import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.network.SyncEvent
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
 

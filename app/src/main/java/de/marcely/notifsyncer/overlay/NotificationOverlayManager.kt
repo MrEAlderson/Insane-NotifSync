@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.SyncEvent
+import de.marcely.notifsyncer.network.SyncEvent
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationPropsContainer
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
@@ -55,24 +55,45 @@ class NotificationOverlayManager(private val context: Context) {
             }
         }
 
+    init {
+        scope.launch {
+            app.settingsManager.showNotificationsFlow.collect { enabled ->
+                if (!enabled) {
+                    val updatedMap = _rawNotifications.value.toMutableMap()
+                    var changed = false
+                    val iterator = updatedMap.entries.iterator()
+                    while (iterator.hasNext()) {
+                        val entry = iterator.next()
+                        if (entry.value.isRemote) {
+                            iterator.remove()
+                            changed = true
+                        }
+                    }
+                    if (changed) {
+                        _rawNotifications.value = updatedMap
+                        val unseen = _unseenKeys.value.toMutableSet()
+                        unseen.retainAll(updatedMap.keys)
+                        _unseenKeys.value = unseen
+                    }
+                }
+            }
+        }
+    }
+
     val filteredNotifications: StateFlow<List<OverlayNotificationItem>> = combine(
         _rawNotifications,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
         app.settingsManager.overlayTypeFilterFlow,
         app.settingsManager.overlayHideNonConversationsFlow,
-        app.settingsManager.settingsChanged
-    ) { notifications, includeLocal, typeFilter, hideNonConvos, _ ->
-        filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos)
+        app.settingsManager.showNotificationsFlow
+    ) { notifications, includeLocal, typeFilter, hideNonConvos, showNotifications ->
+        filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos, showNotifications)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
-        _rawNotifications,
-        _unseenKeys,
-        app.settingsManager.overlayIncludeLocalDeviceFlow,
-        app.settingsManager.overlayTypeFilterFlow,
-        app.settingsManager.overlayHideNonConversationsFlow
-    ) { notifications, unseen, includeLocal, typeFilter, hideNonConvos ->
-        val filtered = filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos)
+        filteredNotifications,
+        _unseenKeys
+    ) { filtered, unseen ->
         val filteredKeys = filtered.map { it.key }.toSet()
         unseen.count { filteredKeys.contains(it) }
     }.stateIn(scope, SharingStarted.Eagerly, 0)
@@ -81,9 +102,13 @@ class NotificationOverlayManager(private val context: Context) {
         items: Collection<OverlayNotificationItem>,
         includeLocal: Boolean,
         typeFilter: OverlayTypeFilter,
-        hideNonConvos: Boolean
+        hideNonConvos: Boolean,
+        showNotifications: Boolean
     ): List<OverlayNotificationItem> {
         val list = items.filter { item ->
+            if (item.isRemote && !showNotifications) {
+                return@filter false
+            }
             if (!item.isRemote && !includeLocal) {
                 return@filter false
             }

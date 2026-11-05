@@ -33,16 +33,10 @@ class MessengerApp : Application() {
         super.onCreate()
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        val androidId = @Suppress("HardwareIds") android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
-        val rawId = prefs.getString("device_id", null) ?: run {
+        deviceId = prefs.getString("device_id", null) ?: run {
             val id = UUID.randomUUID().toString()
             prefs.edit().putString("device_id", id).apply()
             id
-        }
-        deviceId = if (androidId.isNotEmpty() && androidId != "9774d56d682e549c") {
-            "dev_${androidId}_${rawId.take(8)}"
-        } else {
-            rawId
         }
 
         nsdManagerHelper = NsdManagerHelper(this)
