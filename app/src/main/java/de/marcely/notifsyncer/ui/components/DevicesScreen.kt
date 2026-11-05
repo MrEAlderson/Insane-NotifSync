@@ -28,6 +28,8 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
     val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
     val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsState()
     val connectionStatus by viewModel.connectionStatus.collectAsState()
+    val isNetworkConnected by viewModel.isNetworkConnected.collectAsState()
+    val localIpAddress by viewModel.localIpAddress.collectAsState()
     var deviceToRemove by remember { mutableStateOf<SecurityManager.DeviceInfo?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -52,6 +54,11 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        if (!isNetworkConnected) {
+            NetworkNotConnectedBanner()
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         // Connect All button (Auto revealed/hidden: visible only when devices are added and not all connected)
         val allConnected = devices.isNotEmpty() && devices.all { connectedPeers.contains(it.id) }
@@ -79,6 +86,14 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
             PairingHelpCard()
         }
 
+        val currentStatus = connectionStatus
+        if (currentStatus is ConnectionStatus.Error) {
+            NetworkErrorBanner(
+                errorMessage = currentStatus.message,
+                onRetry = { viewModel.retryConnection() }
+            )
+        }
+
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(devices, key = { it.id }) { device ->
                 DeviceListItem(device, connectedPeers, refreshingDeviceIds, viewModel) {
@@ -92,6 +107,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         PairingDiscoveryDialog(
             discoveredPeers = discoveredPairingPeers,
             connectionStatus = connectionStatus,
+            localIpAddress = localIpAddress,
             viewModel = viewModel,
             onDismiss = { viewModel.closePairingDialog() }
         )
@@ -105,9 +121,118 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
 }
 
 @Composable
+private fun LocalIpCard(ipAddress: String) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Wifi,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Your IP: ",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = ipAddress,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Networking Error / Warning",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onRetry,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Retry / Restart Network")
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkNotConnectedBanner() {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.WifiOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = "No Local Network Connection",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Connect to Wi-Fi or Ethernet for device discovery and syncing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PairingDiscoveryDialog(
     discoveredPeers: List<P2pSyncEngine.PairingPeer>,
     connectionStatus: ConnectionStatus,
+    localIpAddress: String,
     viewModel: MainViewModel,
     onDismiss: () -> Unit
 ) {
@@ -133,7 +258,15 @@ private fun PairingDiscoveryDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 450.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isSuccess) {
+                LocalIpCard(ipAddress = localIpAddress)
+
+                val currentStatus = connectionStatus
+                if (currentStatus is ConnectionStatus.Error) {
+                    NetworkErrorBanner(
+                        errorMessage = currentStatus.message,
+                        onRetry = { viewModel.retryConnection() }
+                    )
+                } else if (isSuccess) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Surface(
                         shape = CircleShape,

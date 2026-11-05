@@ -11,13 +11,15 @@ import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.ConnectionStatus
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.*
 
 class SyncController(private val context: Context) {
     private val app = context.applicationContext as MessengerApp
     private val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    private val _networkVersion = MutableStateFlow(0)
+    val networkVersion: StateFlow<Int> = _networkVersion.asStateFlow()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     
     private var wifiLock: WifiManager.WifiLock? = null
@@ -71,6 +73,7 @@ class SyncController(private val context: Context) {
         lastNetworkState = newState
 
         Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
+        _networkVersion.update { it + 1 }
         startSync()
     }
 
@@ -107,10 +110,6 @@ class SyncController(private val context: Context) {
         scope.launch {
             _protocolEvents.emit(message)
         }
-    }
-
-    fun onServerPortReady(port: Int) {
-        app.nsdManagerHelper.registerService(port)
     }
 
     private fun startSync() {

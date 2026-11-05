@@ -165,6 +165,15 @@ class MirrorRenderer(private val context: Context) {
             builder.setSmallIcon(R.drawable.ic_notification)
         }
 
+        val mirroredExtras = android.os.Bundle().apply {
+            putBoolean(EXTRA_IS_MIRRORED, true)
+            if (isStealthMode()) {
+                putString(EXTRA_SUBSTITUTE_APP_NAME, state.branding.name)
+                putString(EXTRA_SUBSTITUTE_APP_PACKAGE, state.branding.pkgName)
+            }
+        }
+        builder.addExtras(mirroredExtras)
+
         /*val extras = event.extras ?: android.os.Bundle()
 
         builder.setShortcutId(shortcutId)

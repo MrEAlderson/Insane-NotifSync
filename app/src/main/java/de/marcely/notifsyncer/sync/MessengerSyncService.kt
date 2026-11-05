@@ -27,7 +27,7 @@ class MessengerSyncService : NotificationListenerService() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var app: MessengerApp
     private lateinit var sendProcessor: NotificationSendProcessor
-    private lateinit var receiveProcessor: NotificationReceiveProcessor
+    lateinit var receiveProcessor: NotificationReceiveProcessor
     lateinit var renderer: MirrorRenderer
     lateinit var identityManager: IdentityManager
     private lateinit var networkReceiver: NetworkReceiver
@@ -72,16 +72,6 @@ class MessengerSyncService : NotificationListenerService() {
         }.launchIn(scope)
 
         app.connectionManager.incomingEvents.onEach { event ->
-            if (!app.settingsManager.showNotifications) {
-                when (event) {
-                    is NetPacket.NotificationAbsolute,
-                    is NetPacket.NotificationDelta,
-                    is NetPacket.NotificationRemoved,
-                    is NetPacket.NotificationSwipeRequest,
-                    is NetPacket.NotificationActionRequest -> return@onEach
-                    else -> {}
-                }
-            }
             when (event) {
                 is NetPacket.NotificationAbsolute -> handleIncomingAbsolute(event)
                 is NetPacket.NotificationDelta -> handleIncomingDelta(event)
@@ -114,7 +104,9 @@ class MessengerSyncService : NotificationListenerService() {
 
         app.settingsManager.showNotificationsFlow.onEach { enabled ->
             if (!enabled) {
-                clearMirroredNotifications()
+                receiveProcessor.cancelSystemNotifications()
+            } else {
+                receiveProcessor.postSystemNotifications()
             }
         }.launchIn(scope)
 
@@ -173,7 +165,6 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleIncomingAbsolute(event: NetPacket.NotificationAbsolute) {
-        if (!app.settingsManager.showNotifications) return
         val peerId = app.connectionManager.currentPeerId ?: return
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
 
@@ -184,7 +175,6 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleIncomingDelta(event: NetPacket.NotificationDelta) {
-        if (!app.settingsManager.showNotifications) return
         receiveProcessor.handle(event)
     }
 
@@ -210,6 +200,15 @@ class MessengerSyncService : NotificationListenerService() {
         }*/
     }
 
+    fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName == packageName) return true
+        if (sbn.id == STATUS_NOTIFICATION_ID) return true
+        val extras = sbn.notification.extras ?: return false
+        if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return true
+        if (extras.getBoolean(MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
+        return false
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         scope.launch(Dispatchers.Default) {
             try {
@@ -218,7 +217,7 @@ class MessengerSyncService : NotificationListenerService() {
                 Log.e("SyncService", "Failed to post to overlay manager", e)
             }
             try {
-                if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
+                if (!isFromShowNotificationsFeature(sbn) && !receiveProcessor.contains(sbn)) {
                     if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
                         syncNotificationInternal(sbn)
                     }

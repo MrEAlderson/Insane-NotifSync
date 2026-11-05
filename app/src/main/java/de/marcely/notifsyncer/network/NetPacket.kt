@@ -11,13 +11,17 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed class NetPacket {
 
+    open fun isProtocolEvent(): Boolean = false
+
     @Serializable
     data class Handshake(
         val magic: Int,
         val version: Int,
         val deviceId: String,
         val deviceName: String
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class NotificationAbsolute(
@@ -120,7 +124,9 @@ sealed class NetPacket {
         val deviceId: String,
         val deviceName: String,
         val publicKey: String
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class PairingResponse(
@@ -128,20 +134,26 @@ sealed class NetPacket {
         val deviceId: String,
         val deviceName: String,
         val publicKey: String? = null
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class AuthChallenge(
         val deviceId: String,
         val deviceName: String,
         val nonce: String
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class AuthResponse(
         val deviceId: String,
         val signature: String
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class AuthVerified(
@@ -157,18 +169,26 @@ sealed class NetPacket {
     @Serializable
     data class SecureWrapper(
         val data: EncryptedData
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
-    object Deauthorize : NetPacket()
+    object Deauthorize : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     data class NotAuthorized(
         val deviceId: String
-    ) : NetPacket()
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
-    object Ping : NetPacket()
+    object Ping : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
 
     @Serializable
     object RequestAll : NetPacket()

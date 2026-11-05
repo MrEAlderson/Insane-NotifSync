@@ -106,8 +106,10 @@ data class SerializedBundle(
         @JvmStatic
         fun from(bundle: Bundle): SerializedBundle = SerializedBundle().apply {
             for (key in bundle.keySet()) {
-                @Suppress("DEPRECATION")
-                bundle.get(key)?.let { set(key, it) }
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    bundle.get(key)
+                }.getOrNull()?.let { set(key, it) }
             }
         }
     }

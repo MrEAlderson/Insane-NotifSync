@@ -125,9 +125,8 @@ interface ValueDelta<T> {
                 override fun computeDelta(old: Bitmap, new: Bitmap): Any? {
                     if (old == new)
                         return null
-                    
-                    // no need to check all colors, that's precise enough
-                    return if (old.width == new.width && old.height == new.height && old.config == new.config && old.rowBytes == new.rowBytes)
+
+                    return if (old.sameAs(new))
                         null
                     else
                         new

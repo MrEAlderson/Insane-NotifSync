@@ -17,6 +17,7 @@ import io.ktor.utils.io.readInt
 import io.ktor.utils.io.writeFully
 import io.ktor.utils.io.writeInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -57,7 +58,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
     val connectionStatus = _connectionStatus.asStateFlow()
 
-    private val _incomingEvents = MutableSharedFlow<NetPacket>()
+    private val _incomingEvents = MutableSharedFlow<NetPacket>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     val incomingEvents = _incomingEvents.asSharedFlow()
 
     private val _connectedPeers = MutableStateFlow<Set<String>>(emptySet())
@@ -79,7 +83,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     @Volatile protected var isPeerVerified = false
     @Volatile protected var isMeVerified = false
 
-    protected val sendChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    protected val sendChannel = Channel<ByteArray>(
+        capacity = 128,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
     @Volatile protected var isIntentionalDisconnect = false
     private var keepAliveJob: Job? = null
 
@@ -105,6 +112,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
     fun shutdown() {
         sendChannel.close()
+        keepAliveJob?.cancel()
+        scope.cancel()
     }
 
     fun updateStatus(status: ConnectionStatus) {
@@ -124,8 +133,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             val activePeer = currentPeerId
             if (activePeer == peerDeviceId) {
                 // Duplicate connection for the SAME peer - apply deterministic tie-breaking:
-                // The device with the lexicographically higher device ID prefers INCOMING.
-                // The device with the lower device ID prefers OUTGOING.
+                // Device with lexicographically higher device ID prefers INCOMING.
+                // Device with lower device ID prefers OUTGOING.
                 val preferIncoming = app.effectiveDeviceId > peerDeviceId
                 if (isIncoming == preferIncoming) {
                     Log.d("SyncEngine", "Replacing active socket with preferred socket (isIncoming=$isIncoming) for peer $peerDeviceId")
@@ -159,7 +168,13 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         return true
     }
 
-    protected suspend fun handleConnection(socket: Socket, peerName: String? = null, isIncoming: Boolean = false) {
+    protected suspend fun handleConnection(
+        socket: Socket,
+        peerName: String? = null,
+        isIncoming: Boolean = false,
+        targetDeviceId: String? = null,
+        onConnected: (() -> Unit)? = null
+    ) {
         var localOut: ByteWriteChannel? = null
         var localIn: ByteReadChannel? = null
         var isAcquired = false
@@ -217,6 +232,11 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             }
 
             val remotePeerId = firstEvent.deviceId
+            if (targetDeviceId != null && remotePeerId != targetDeviceId) {
+                Log.d("SyncEngine", "Connected to peer $remotePeerId, but targeted device was $targetDeviceId. Closing socket.")
+                return
+            }
+
             val resolvedPeerName = peerName ?: firstEvent.deviceName
 
             if (!acquireSocketForPeer(socket, out, inp, remotePeerId, isIncoming)) {
@@ -236,6 +256,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             } else {
                 currentPeerKey = null
                 updateStatus(ConnectionStatus.Handshaking(resolvedPeerName, isAuthorized = false, pin = null))
+                onConnected?.invoke()
             }
 
             startKeepAlive()
@@ -301,6 +322,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             is NetPacket.AuthResponse -> {
                 val key = currentPeerKey ?: app.securityManager.getDeviceKey(event.deviceId)
                 val nonce = sentNonce
+                sentNonce = null // Consume nonce immediately to prevent replay
                 if (key != null && nonce != null) {
                     val expectedSig = app.securityManager.signNonce(nonce, key)
                     if (event.signature == expectedSig) {
@@ -318,14 +340,11 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             is NetPacket.NotAuthorized -> {
                 val id = event.deviceId
                 val name = app.securityManager.getDeviceName(id)
-                app.securityManager.removeDevice(id)
+                Log.w("SyncEngine", "Received NotAuthorized from $name ($id)")
                 withContext(Dispatchers.Main) {
-                    app.syncController.onPeerRemovedUs(name)
-                    _incomingEvents.emit(NetPacket.Ping)
-                    if (app.securityManager.getAuthorizedDevices().isEmpty()) {
-                        app.connectionManager.stop()
-                    }
+                    app.syncController.onProtocolEvent("Authentication failed with $name.")
                 }
+                _incomingEvents.tryEmit(NetPacket.Ping)
                 disconnect()
             }
             is NetPacket.PairingRequest -> {
@@ -393,8 +412,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                     app.securityManager.removeDevice(id)
                     withContext(Dispatchers.Main) {
                         app.syncController.onPeerRemovedUs(name)
-                        _incomingEvents.emit(NetPacket.Ping)
-                        if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+                    }
+                    _incomingEvents.tryEmit(NetPacket.Ping)
+                    if (app.securityManager.getAuthorizedDevices().isEmpty()) {
+                        withContext(Dispatchers.Main) {
                             app.connectionManager.stop()
                         }
                     }
@@ -402,9 +423,13 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 disconnect()
             }
             is NetPacket.SyncSettings -> {
-                currentPeerId?.let { id ->
-                    app.securityManager.setPeerSyncEnabled(id, event.isEnabled)
-                    withContext(Dispatchers.Main) { _incomingEvents.emit(event) }
+                if (isPeerVerified && isMeVerified) {
+                    currentPeerId?.let { id ->
+                        app.securityManager.setPeerSyncEnabled(id, event.isEnabled)
+                        _incomingEvents.tryEmit(event)
+                    }
+                } else {
+                    Log.w("SyncEngine", "Rejected unencrypted SyncSettings before authorization.")
                 }
             }
             is NetPacket.SecureWrapper -> {
@@ -414,13 +439,15 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                         val decryptedBytes = app.securityManager.decrypt(event.data, key)
                         val innerEvent = protobuf.decodeFromByteArray<NetPacket>(decryptedBytes)
                         if (innerEvent is NetPacket.SyncSettings) {
-                            handleIncomingEvent(innerEvent)
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                _incomingEvents.emit(innerEvent)
+                            currentPeerId?.let { id ->
+                                app.securityManager.setPeerSyncEnabled(id, innerEvent.isEnabled)
+                                _incomingEvents.tryEmit(innerEvent)
                             }
+                        } else {
+                            _incomingEvents.tryEmit(innerEvent)
                         }
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w("SyncEngine", "Decryption failed or payload corrupt", e)
                         sendEventInternal(NetPacket.NotAuthorized(app.effectiveDeviceId))
                     }
                 } else {
@@ -527,7 +554,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     fun sendEvent(event: NetPacket) {
         val key = currentPeerKey
         val isFullConnected = isPeerVerified && isMeVerified
-        val isProtocolEvent = isProtocolEvent(event)
+        val isProtocolEvent = event.isProtocolEvent()
 
         if (isProtocolEvent) {
             sendEventInternal(event)
@@ -540,18 +567,6 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         } else {
             sendEventInternal(event)
         }
-    }
-
-    private fun isProtocolEvent(event: NetPacket): Boolean {
-        return event is NetPacket.SecureWrapper ||
-            event is NetPacket.PairingRequest ||
-            event is NetPacket.PairingResponse ||
-            event is NetPacket.AuthChallenge ||
-            event is NetPacket.AuthResponse ||
-            event is NetPacket.Ping ||
-            event is NetPacket.Deauthorize ||
-            event is NetPacket.NotAuthorized ||
-            event is NetPacket.Handshake
     }
 
     protected fun sendEventInternal(event: NetPacket) {

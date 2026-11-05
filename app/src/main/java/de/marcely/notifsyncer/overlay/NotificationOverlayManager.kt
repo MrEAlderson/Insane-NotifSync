@@ -56,38 +56,16 @@ class NotificationOverlayManager(private val context: Context) {
         }
 
     init {
-        scope.launch {
-            app.settingsManager.showNotificationsFlow.collect { enabled ->
-                if (!enabled) {
-                    val updatedMap = _rawNotifications.value.toMutableMap()
-                    var changed = false
-                    val iterator = updatedMap.entries.iterator()
-                    while (iterator.hasNext()) {
-                        val entry = iterator.next()
-                        if (entry.value.isRemote) {
-                            iterator.remove()
-                            changed = true
-                        }
-                    }
-                    if (changed) {
-                        _rawNotifications.value = updatedMap
-                        val unseen = _unseenKeys.value.toMutableSet()
-                        unseen.retainAll(updatedMap.keys)
-                        _unseenKeys.value = unseen
-                    }
-                }
-            }
-        }
+        // Overlay notifications are maintained independently of system shade notifications toggle
     }
 
     val filteredNotifications: StateFlow<List<OverlayNotificationItem>> = combine(
         _rawNotifications,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
         app.settingsManager.overlayTypeFilterFlow,
-        app.settingsManager.overlayHideNonConversationsFlow,
-        app.settingsManager.showNotificationsFlow
-    ) { notifications, includeLocal, typeFilter, hideNonConvos, showNotifications ->
-        filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos, showNotifications)
+        app.settingsManager.overlayHideNonConversationsFlow
+    ) { notifications, includeLocal, typeFilter, hideNonConvos ->
+        filterNotifications(notifications.values, includeLocal, typeFilter, hideNonConvos)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
@@ -102,13 +80,9 @@ class NotificationOverlayManager(private val context: Context) {
         items: Collection<OverlayNotificationItem>,
         includeLocal: Boolean,
         typeFilter: OverlayTypeFilter,
-        hideNonConvos: Boolean,
-        showNotifications: Boolean
+        hideNonConvos: Boolean
     ): List<OverlayNotificationItem> {
         val list = items.filter { item ->
-            if (item.isRemote && !showNotifications) {
-                return@filter false
-            }
             if (!item.isRemote && !includeLocal) {
                 return@filter false
             }
@@ -128,15 +102,38 @@ class NotificationOverlayManager(private val context: Context) {
             if (existing == null) {
                 deduplicated[dedupeKey] = item
             } else {
-                val currentHasReply = item.actions.any { it.isReply }
-                val existingHasReply = existing.actions.any { it.isReply }
-                if (currentHasReply && !existingHasReply) {
+                if (item.isRemote && !existing.isRemote) {
                     deduplicated[dedupeKey] = item
+                } else {
+                    val currentHasReply = item.actions.any { it.isReply }
+                    val existingHasReply = existing.actions.any { it.isReply }
+                    if (currentHasReply && !existingHasReply) {
+                        deduplicated[dedupeKey] = item
+                    }
                 }
             }
         }
 
         return deduplicated.values.sortedByDescending { it.postTime }
+    }
+
+    fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName == context.packageName) return true
+        if (sbn.id == MessengerSyncService.STATUS_NOTIFICATION_ID) return true
+        val extras = sbn.notification.extras ?: Bundle()
+        if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return true
+        if (extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
+
+        val service = syncService
+        if (service != null && service.receiveProcessor.contains(sbn.packageName, sbn.id)) {
+            return true
+        }
+
+        if (_rawNotifications.value.values.any { it.isRemote && it.packageName == sbn.packageName && it.notificationId == sbn.id }) {
+            return true
+        }
+
+        return false
     }
 
     fun checkConsistency() {
@@ -157,10 +154,7 @@ class NotificationOverlayManager(private val context: Context) {
                     if (activeLocal != null) {
                         val activeKeys = mutableSetOf<String>()
                         for (sbn in activeLocal) {
-                            if (sbn.packageName == context.packageName) continue
-                            if (sbn.id == MessengerSyncService.STATUS_NOTIFICATION_ID) continue
-                            val extras = sbn.notification.extras ?: Bundle()
-                            if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) continue
+                            if (isFromShowNotificationsFeature(sbn)) continue
 
                             val key = "local_${sbn.key}"
                             activeKeys.add(key)
@@ -241,11 +235,9 @@ class NotificationOverlayManager(private val context: Context) {
     @Synchronized
     fun onLocalNotificationPosted(sbn: StatusBarNotification) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
-        if (sbn.packageName == context.packageName) return
-        if (sbn.id == MessengerSyncService.STATUS_NOTIFICATION_ID) return
+        if (isFromShowNotificationsFeature(sbn)) return
 
         val extras = sbn.notification.extras ?: Bundle()
-        if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
@@ -268,7 +260,7 @@ class NotificationOverlayManager(private val context: Context) {
         val appIcon = getAppIcon(sbn.packageName)
         val avatarBitmap: android.graphics.Bitmap? = try {
             val icon = extras.getParcelable<android.graphics.drawable.Icon>(Notification.EXTRA_LARGE_ICON)
-            icon?.loadDrawable(context)?.let {
+            icon?.let { de.marcely.notifsyncer.utils.Utils.loadDrawableSafely(it, context) }?.let {
                 if (it is android.graphics.drawable.BitmapDrawable) it.bitmap else null
             } ?: extras.getParcelable<android.graphics.Bitmap>(Notification.EXTRA_PICTURE)
         } catch (_: Exception) {
@@ -463,6 +455,12 @@ class NotificationOverlayManager(private val context: Context) {
                 Log.e("NotificationOverlayManager", "Failed to cancel local notification", e)
             }
         } else if (item.isRemote) {
+            if (syncService != null && item.remoteState != null) {
+                try {
+                    syncService?.renderer?.cancel(item.remoteState.id)
+                    syncService?.notificationManager?.cancel(item.remoteState.id)
+                } catch (_: Exception) {}
+            }
             app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest(item.key))
         }
     }

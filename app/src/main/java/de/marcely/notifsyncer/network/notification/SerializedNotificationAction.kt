@@ -1,12 +1,15 @@
 package de.marcely.notifsyncer.network.notification
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
+import de.marcely.notifsyncer.sync.MirrorRenderer
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 
@@ -14,18 +17,38 @@ import kotlinx.serialization.Serializable
 data class SerializedNotificationAction(
     val title: String,
     @Contextual val icon: Icon?,
-    val remoteInputs: Array<@Contextual RemoteInput>?,
+    val remoteInputs: Array<@Contextual RemoteInput>,
     val allowGeneratedReplies: Boolean,
     val semanticAction: Int,
     val authRequired: Boolean
 ) {
 
-    fun build(): Notification.Action {
-        return Notification.Action.Builder(icon, title, null).apply {
-            if (remoteInputs != null) {
-                for (input in remoteInputs)
-                    addRemoteInput(input)
+    private fun getSafeIntent(context: Context): PendingIntent {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (remoteInputs.isNotEmpty()) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             }
+        } else {
+            if (remoteInputs.isNotEmpty()) {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            }
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(MirrorRenderer.ACTION_CLICK).setPackage(context.packageName),
+            flags
+        )
+    }
+
+    fun build(context: Context): Notification.Action {
+        return Notification.Action.Builder(icon, title, getSafeIntent(context)).apply {
+            for (input in remoteInputs)
+                addRemoteInput(input)
 
             setAllowGeneratedReplies(allowGeneratedReplies)
 
@@ -39,17 +62,15 @@ data class SerializedNotificationAction(
     fun buildCompat(context: Context): NotificationCompat.Action {
         val iconCompat: IconCompat? = icon?.let { IconCompat.createFromIcon(context, it) }
 
-        return NotificationCompat.Action.Builder(iconCompat, title, null).apply {
-            if (remoteInputs != null) {
-                for (input in remoteInputs) {
-                    val compatInput = androidx.core.app.RemoteInput.Builder(input.resultKey)
-                        .setLabel(input.label)
-                        .setChoices(input.choices)
-                        .setAllowFreeFormInput(input.allowFreeFormInput)
-                        .addExtras(input.extras)
-                        .build()
-                    addRemoteInput(compatInput)
-                }
+        return NotificationCompat.Action.Builder(iconCompat, title, getSafeIntent(context)).apply {
+            for (input in remoteInputs) {
+                val compatInput = androidx.core.app.RemoteInput.Builder(input.resultKey)
+                    .setLabel(input.label)
+                    .setChoices(input.choices)
+                    .setAllowFreeFormInput(input.allowFreeFormInput)
+                    .addExtras(input.extras)
+                    .build()
+                addRemoteInput(compatInput)
             }
         }.build()
     }
@@ -65,10 +86,12 @@ data class SerializedNotificationAction(
                 action.isAuthenticationRequired
             else false
 
+            val filteredRemoteInputs = action.remoteInputs?.filterNotNull()?.toTypedArray() ?: emptyArray()
+
             return SerializedNotificationAction(
-                title = action.title.toString(),
+                title = action.title?.toString() ?: "",
                 icon = action.getIcon(),
-                remoteInputs = action.remoteInputs,
+                remoteInputs = filteredRemoteInputs,
                 allowGeneratedReplies = action.allowGeneratedReplies,
                 semanticAction = semanticAction,
                 authRequired = isAuthRequired
@@ -98,7 +121,7 @@ data class SerializedNotificationAction(
         result = 31 * result + authRequired.hashCode()
         result = 31 * result + title.hashCode()
         result = 31 * result + (icon?.hashCode() ?: 0)
-        result = 31 * result + (remoteInputs?.contentHashCode() ?: 0)
+        result = 31 * result + remoteInputs.contentHashCode()
         return result
     }
 }

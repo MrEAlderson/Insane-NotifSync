@@ -25,6 +25,14 @@ class NotificationProperty<T>(
     fun of(value: T): NotificationPropValue<T> = NotificationPropValue(this, value)
     operator fun invoke(value: T): NotificationPropValue<T> = NotificationPropValue(this, value)
 
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is NotificationProperty<*>) return false
+        return id == other.id
+    }
+
+    override fun hashCode(): Int = id
+
     companion object {
 
         val POST_TIME = from(
@@ -119,7 +127,7 @@ class NotificationProperty<T>(
                     ?.map(SerializedNotificationAction::from)
                     ?.toTypedArray()
             },
-            { builder, value, _ -> value?.forEach({ builder.addAction(it.build()) }) }
+            { builder, value, context -> value?.forEach { action -> builder.addAction(action.build(context)) } }
         )
 
         @RequiresApi(Build.VERSION_CODES.O)

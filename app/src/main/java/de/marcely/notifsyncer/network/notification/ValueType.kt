@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.network.notification
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
+import de.marcely.notifsyncer.network.serializers.BitmapSerializer
 import de.marcely.notifsyncer.network.serializers.BundleSerializer
 import de.marcely.notifsyncer.network.serializers.IconSerializer
 import de.marcely.notifsyncer.network.serializers.ParcelableSerializer
@@ -75,7 +76,7 @@ class ValueType<T>(
             { ValueDelta.icon(it) })
 
         val BITMAP = ValueType<Bitmap>(
-            { ParcelableSerializer(Bitmap.CREATOR) },
+            BitmapSerializer,
             { ValueDelta.bitmap(it) }
         )
 

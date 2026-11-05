@@ -54,13 +54,39 @@ object Utils {
         }
 
         // Fallback: If it's not a streamable URI, rasterize to PNG bytes
-        val drawable = icon.loadDrawable(context)
+        val drawable = loadDrawableSafely(icon, context)
             ?: throw IllegalArgumentException("Failed to load icon")
 
         return asBitmapBinary(drawable)
     }
 
-    @JvmStatic
+    fun loadDrawableSafely(icon: Icon, context: Context): Drawable? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (icon.type == Icon.TYPE_RESOURCE) {
+                val pkg = icon.resPackage
+                val resId = icon.resId
+                if (pkg != null && resId != 0) {
+                    try {
+                        val res = if (pkg == "android") {
+                            android.content.res.Resources.getSystem()
+                        } else {
+                            context.packageManager.getResourcesForApplication(pkg)
+                        }
+                        res.getResourceName(resId)
+                        return res.getDrawable(resId, null)
+                    } catch (_: Exception) {
+                        return null
+                    }
+                }
+            }
+        }
+        return try {
+            icon.loadDrawable(context)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun asBitmapBinary(drawable: Drawable): ByteArray {
         val b = asBitmap(drawable)
         val canvas = Canvas(b)

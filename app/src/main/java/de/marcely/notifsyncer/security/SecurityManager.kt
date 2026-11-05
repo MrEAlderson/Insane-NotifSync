@@ -1,7 +1,9 @@
 package de.marcely.notifsyncer.security
 
 import android.content.Context
+import android.os.UserManager
 import android.util.Base64
+import android.util.Log
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
@@ -16,18 +18,44 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 class SecurityManager(context: Context) {
+    private val appContext = context.applicationContext
     private val secureRandom = SecureRandom()
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
 
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "secure_messenger_prefs",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    private val isUnlocked: Boolean
+        get() = userManager?.isUserUnlocked ?: true
+
+    private var _masterKey: MasterKey? = null
+    private val masterKey: MasterKey
+        get() {
+            _masterKey?.let { return it }
+            val key = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            _masterKey = key
+            return key
+        }
+
+    private var _prefs: android.content.SharedPreferences? = null
+    private val prefs: android.content.SharedPreferences?
+        get() {
+            if (!isUnlocked) return null
+            _prefs?.let { return it }
+            return try {
+                val sharedPrefs = EncryptedSharedPreferences.create(
+                    appContext,
+                    "secure_messenger_prefs",
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+                _prefs = sharedPrefs
+                sharedPrefs
+            } catch (e: Exception) {
+                Log.e("SecurityManager", "Failed to create EncryptedSharedPreferences", e)
+                null
+            }
+        }
 
     data class DeviceInfo(
         val id: String, 
@@ -37,25 +65,26 @@ class SecurityManager(context: Context) {
     )
 
     fun isDeviceAuthorized(deviceId: String): Boolean {
-        return prefs.contains("key_$deviceId")
+        return prefs?.contains("key_$deviceId") == true
     }
 
     fun getAuthorizedDevices(): List<DeviceInfo> {
-        return prefs.all.keys
+        val p = prefs ?: return emptyList()
+        return p.all.keys
             .asSequence()
             .filter { it.startsWith("key_") }
             .map { key ->
                 val id = key.removePrefix("key_")
-                val name = prefs.getString("name_$id", "Unknown Device") ?: "Unknown Device"
-                val isSyncEnabled = prefs.getBoolean("sync_enabled_$id", true)
-                val isPeerSyncEnabled = prefs.getBoolean("peer_sync_enabled_$id", true)
+                val name = p.getString("name_$id", "Unknown Device") ?: "Unknown Device"
+                val isSyncEnabled = p.getBoolean("sync_enabled_$id", true)
+                val isPeerSyncEnabled = p.getBoolean("peer_sync_enabled_$id", true)
                 DeviceInfo(id, name, isSyncEnabled, isPeerSyncEnabled)
             }
             .toList()
     }
 
     fun removeDevice(deviceId: String) {
-        prefs.edit {
+        prefs?.edit {
             remove("key_$deviceId")
             remove("name_$deviceId")
             remove("sync_enabled_$deviceId")
@@ -64,39 +93,39 @@ class SecurityManager(context: Context) {
     }
 
     fun clearAllDevices() {
-        prefs.edit {
+        prefs?.edit {
             clear()
         }
     }
 
     fun saveDeviceKey(deviceId: String, deviceName: String, key: ByteArray) {
         val keyStr = Base64.encodeToString(key, Base64.NO_WRAP)
-        prefs.edit {
+        prefs?.edit {
             putString("key_$deviceId", keyStr)
             putString("name_$deviceId", deviceName)
         }
     }
 
     fun setDeviceSyncEnabled(deviceId: String, enabled: Boolean) {
-        prefs.edit {
+        prefs?.edit {
             putBoolean("sync_enabled_$deviceId", enabled)
         }
     }
 
     fun setPeerSyncEnabled(deviceId: String, enabled: Boolean) {
-        prefs.edit {
+        prefs?.edit {
             putBoolean("peer_sync_enabled_$deviceId", enabled)
         }
     }
 
     fun getDeviceKey(deviceId: String): SecretKey? {
-        val keyStr = prefs.getString("key_$deviceId", null) ?: return null
+        val keyStr = prefs?.getString("key_$deviceId", null) ?: return null
         val keyBytes = Base64.decode(keyStr, Base64.NO_WRAP)
         return SecretKeySpec(keyBytes, "AES")
     }
 
     fun getDeviceName(deviceId: String): String {
-        return prefs.getString("name_$deviceId", "Unknown Device") ?: "Unknown Device"
+        return prefs?.getString("name_$deviceId", "Unknown Device") ?: "Unknown Device"
     }
 
     fun generateSharedKey(): ByteArray {
@@ -130,6 +159,7 @@ class SecurityManager(context: Context) {
         digest.update(rawSecret)
         val sortedIds = listOf(deviceIdA, deviceIdB).sorted()
         digest.update(sortedIds[0].toByteArray(Charsets.UTF_8))
+        digest.update(0x00.toByte()) // delimiter to prevent ID concatenation collisions
         digest.update(sortedIds[1].toByteArray(Charsets.UTF_8))
         return digest.digest()
     }
@@ -164,19 +194,18 @@ class SecurityManager(context: Context) {
     fun signNonce(nonce: String, key: SecretKey): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(key)
-        val signature = mac.doFinal(nonce.toByteArray())
+        val signature = mac.doFinal(nonce.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(signature, Base64.NO_WRAP)
     }
 
     fun computePin(keyBytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(keyBytes)
-        val value = ((hash[0].toInt() and 0xFF) shl 24) or
-                    ((hash[1].toInt() and 0xFF) shl 16) or
-                    ((hash[2].toInt() and 0xFF) shl 8) or
-                    (hash[3].toInt() and 0xFF)
-        // Long avoids overflow of abs(Int.MIN_VALUE), which would yield a negative PIN
-        val pin = kotlin.math.abs(value.toLong()) % 1000000
+        val value = ((hash[0].toLong() and 0xFFL) shl 24) or
+                    ((hash[1].toLong() and 0xFFL) shl 16) or
+                    ((hash[2].toLong() and 0xFFL) shl 8) or
+                    (hash[3].toLong() and 0xFFL)
+        val pin = value % 1000000L
         return pin.toString().padStart(6, '0')
     }
 }

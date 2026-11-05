@@ -58,6 +58,14 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.startDiscoveryOnce()
     }
 
+    fun connectToDevice(deviceId: String) {
+        if (!app.securityManager.isDeviceAuthorized(deviceId)) return
+        if (_engine.value == null) {
+            start()
+        }
+        _engine.value?.connectToDevice(deviceId)
+    }
+
     fun startPairingDiscovery() {
         if (_engine.value == null) {
             start()
@@ -69,11 +77,11 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.stopPairingDiscovery()
     }
 
-    fun connectTo(host: String, port: Int, peerName: String) {
+    fun connectTo(host: String, port: Int, peerName: String? = null, onConnected: (() -> Unit)? = null) {
         if (_engine.value == null) {
             start()
         }
-        _engine.value?.connectTo(host, port, peerName)
+        _engine.value?.connectTo(host, port, peerName, onConnected)
     }
 
     fun sendEvent(event: NetPacket) {

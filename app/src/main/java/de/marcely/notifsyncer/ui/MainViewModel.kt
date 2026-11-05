@@ -27,6 +27,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val incomingEvents = app.connectionManager.incomingEvents
     val discoveredPairingPeers = app.connectionManager.discoveredPairingPeers
 
+    val localIpAddress: StateFlow<String> = app.syncController.networkVersion
+        .map { app.nsdManagerHelper.getLocalIpAddress() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, app.nsdManagerHelper.getLocalIpAddress())
+
+    val isNetworkConnected: StateFlow<Boolean> = localIpAddress
+        .map { it != "127.0.0.1" }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, app.nsdManagerHelper.getLocalIpAddress() != "127.0.0.1")
+
     private val _isPairingDialogOpen = MutableStateFlow(false)
     val isPairingDialogOpen = _isPairingDialogOpen.asStateFlow()
 
@@ -251,14 +259,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closePairingDialog() {
         _isPairingDialogOpen.value = false
         app.connectionManager.stopPairingDiscovery()
+        app.connectionManager.disconnect()
+        app.connectionManager.updateStatus(ConnectionStatus.Idle)
     }
 
     fun connectToPairingPeer(host: String, port: Int, peerName: String) {
-        viewModelScope.launch {
-            app.connectionManager.connectTo(host, port, peerName)
-            delay(200.milliseconds)
-            app.connectionManager.initiatePairing()
-        }
+        app.connectionManager.connectTo(host, port, peerName, onConnected = {
+            initiatePairing()
+        })
     }
 
     fun declinePairing() {
@@ -412,16 +420,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch {
             _refreshingDeviceIds.update { it + deviceId }
 
-            app.connectionManager.connectAll()
+            app.connectionManager.connectToDevice(deviceId)
 
-            val result = withTimeoutOrNull(3.seconds) {
-                connectionStatus.first { it is ConnectionStatus.Connected && (it.peerId == deviceId) }
+            val result = withTimeoutOrNull(12.seconds) {
+                connectedPeers.first { it.contains(deviceId) }
             }
 
             if (result != null) {
                 _uiFeedback.emit("Successfully reconnected!")
             } else {
-                stopAll()
                 _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
             }
 
@@ -440,5 +447,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiFeedback.emit("Stealth Mode enabled. Requires LSposed module to be active.")
             }
         }
+    }
+
+    fun retryConnection() {
+        app.connectionManager.stop()
+        app.connectionManager.start()
     }
 }
