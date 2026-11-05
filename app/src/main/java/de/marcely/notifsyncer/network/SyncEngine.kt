@@ -5,6 +5,17 @@ import android.util.Base64
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.serializers.ImplSerializersModule
+import io.ktor.network.sockets.Socket
+import io.ktor.network.sockets.isClosed
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.close
+import io.ktor.utils.io.readFully
+import io.ktor.utils.io.readInt
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writeInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -12,12 +23,27 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.net.Socket
 import javax.crypto.SecretKey
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+private suspend fun ByteWriteChannel.writeFrame(bytes: ByteArray) {
+    writeInt(bytes.size)
+    writeFully(bytes, 0, bytes.size)
+    flush()
+}
+
+private suspend fun ByteReadChannel.readFrame(maxSize: Int): ByteArray? {
+    return try {
+        val length = readInt()
+        if (length <= 0 || length > maxSize) return null
+        val buffer = ByteArray(length)
+        readFully(buffer, 0, length)
+        buffer
+    } catch (_: Exception) {
+        null
+    }
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 abstract class SyncEngine(protected val app: MessengerApp, private val testDeviceId: String? = null) {
@@ -38,8 +64,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     val connectedPeers = _connectedPeers.asStateFlow()
 
     @Volatile protected var clientSocket: Socket? = null
-    @Volatile protected var dataWriter: DataOutputStream? = null
-    @Volatile protected var dataReader: DataInputStream? = null
+    @Volatile protected var writeChannel: ByteWriteChannel? = null
+    @Volatile protected var readChannel: ByteReadChannel? = null
 
     @Volatile
     var currentPeerId: String? = null
@@ -66,11 +92,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         scope.launch {
             for (bytes in sendChannel) {
                 try {
-                    dataWriter?.apply {
-                        writeInt(bytes.size)
-                        write(bytes)
-                        flush()
-                    }
+                    writeChannel?.writeFrame(bytes)
                 } catch (e: Exception) {
                     Log.e("SyncEngine", "Send failed", e)
                 }
@@ -92,13 +114,13 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     @Synchronized
     protected fun acquireSocketForPeer(
         socket: Socket,
-        out: DataOutputStream,
-        inp: DataInputStream,
+        out: ByteWriteChannel,
+        inp: ByteReadChannel,
         peerDeviceId: String,
         isIncoming: Boolean
     ): Boolean {
         val active = clientSocket
-        if (active != null && active.isConnected && !active.isClosed) {
+        if (active != null && !active.isClosed) {
             val activePeer = currentPeerId
             if (activePeer == peerDeviceId) {
                 // Duplicate connection for the SAME peer - apply deterministic tie-breaking:
@@ -107,20 +129,20 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 val preferIncoming = app.effectiveDeviceId > peerDeviceId
                 if (isIncoming == preferIncoming) {
                     Log.d("SyncEngine", "Replacing active socket with preferred socket (isIncoming=$isIncoming) for peer $peerDeviceId")
-                    try { dataWriter?.close() } catch (_: Exception) {}
-                    try { dataReader?.close() } catch (_: Exception) {}
+                    try { writeChannel?.close() } catch (_: Exception) {}
+                    try { readChannel?.cancel(null) } catch (_: Exception) {}
                     try { active.close() } catch (_: Exception) {}
                 } else {
                     Log.d("SyncEngine", "Rejecting duplicate socket (isIncoming=$isIncoming) for peer $peerDeviceId")
                     try { out.close() } catch (_: Exception) {}
-                    try { inp.close() } catch (_: Exception) {}
+                    try { inp.cancel(null) } catch (_: Exception) {}
                     try { socket.close() } catch (_: Exception) {}
                     return false
                 }
             } else if (activePeer != null && (isPeerVerified || connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.PairingRequested)) {
                 Log.w("SyncEngine", "Rejecting connection from $peerDeviceId: active connection already established with $activePeer")
                 try { out.close() } catch (_: Exception) {}
-                try { inp.close() } catch (_: Exception) {}
+                try { inp.cancel(null) } catch (_: Exception) {}
                 try { socket.close() } catch (_: Exception) {}
                 return false
             }
@@ -131,23 +153,20 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         }
 
         clientSocket = socket
-        dataWriter = out
-        dataReader = inp
+        writeChannel = out
+        readChannel = inp
         currentPeerId = peerDeviceId
         return true
     }
 
     protected suspend fun handleConnection(socket: Socket, peerName: String? = null, isIncoming: Boolean = false) {
-        var localOut: DataOutputStream? = null
-        var localIn: DataInputStream? = null
+        var localOut: ByteWriteChannel? = null
+        var localIn: ByteReadChannel? = null
         var isAcquired = false
 
         try {
-            socket.keepAlive = true
-            socket.soTimeout = 30000
-
-            val out = DataOutputStream(java.io.BufferedOutputStream(withContext(Dispatchers.IO) { socket.getOutputStream() }))
-            val inp = DataInputStream(java.io.BufferedInputStream(withContext(Dispatchers.IO) { socket.getInputStream() }))
+            val out = socket.openWriteChannel(autoFlush = true)
+            val inp = socket.openReadChannel()
             localOut = out
             localIn = inp
 
@@ -159,19 +178,11 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
-                out.writeInt(ourHandshake.size)
-                out.write(ourHandshake)
-                out.flush()
+                out.writeFrame(ourHandshake)
             }
 
             val handshakeBytes = withContext(Dispatchers.IO) {
-                try {
-                    val length = inp.readInt()
-                    if (length <= 0 || length > MAX_FRAME_SIZE) return@withContext null
-                    val buffer = ByteArray(length)
-                    inp.readFully(buffer)
-                    buffer
-                } catch (_: Exception) { null }
+                inp.readFrame(MAX_FRAME_SIZE)
             }
 
             if (handshakeBytes == null) return
@@ -232,16 +243,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             val ctx = currentCoroutineContext()
             while (ctx.isActive) {
                 val bytes = withContext(Dispatchers.IO) {
-                    try {
-                        val length = inp.readInt()
-                        if (length <= 0 || length > MAX_FRAME_SIZE) return@withContext null
-                        val buffer = ByteArray(length)
-                        inp.readFully(buffer)
-                        buffer
-                    } catch (_: Exception) { null }
-                }
-
-                if (bytes == null) break
+                    inp.readFrame(MAX_FRAME_SIZE)
+                } ?: break
 
                 try {
                     val event = protobuf.decodeFromByteArray<NetPacket>(bytes)
@@ -257,7 +260,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 disconnect()
             } else {
                 try { localOut?.close() } catch (_: Exception) {}
-                try { localIn?.close() } catch (_: Exception) {}
+                try { localIn?.cancel(null) } catch (_: Exception) {}
                 try { socket.close() } catch (_: Exception) {}
             }
         }
@@ -268,7 +271,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         keepAliveJob = scope.launch {
             while (isActive) {
                 delay(10.seconds)
-                if (clientSocket?.isConnected == true) {
+                if (clientSocket?.isClosed == false) {
                     sendEventInternal(NetPacket.Ping)
                 }
             }
@@ -572,14 +575,14 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    dataWriter?.close()
-                    dataReader?.close()
+                    try { writeChannel?.close() } catch (_: Exception) {}
+                    try { readChannel?.cancel(null) } catch (_: Exception) {}
                     clientSocket?.close()
                 }
             } catch (_: Exception) {
             } finally {
-                dataWriter = null
-                dataReader = null
+                writeChannel = null
+                readChannel = null
                 clientSocket = null
                 val oldPeer = currentPeerId
                 if (oldPeer != null) {

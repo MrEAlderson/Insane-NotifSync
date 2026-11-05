@@ -3,23 +3,32 @@ package de.marcely.notifsyncer.network
 import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.InetSocketAddress
+import io.ktor.network.sockets.ServerSocket
+import io.ktor.network.sockets.Socket
+import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.isClosed
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
+import io.ktor.utils.io.readFully
+import io.ktor.utils.io.readInt
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writeInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalSerializationApi::class)
 class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngine(app, testDeviceId) {
+    private val selectorManager = SelectorManager(Dispatchers.IO)
     @Volatile private var serverSocket: ServerSocket? = null
     private var discoveryJob: Job? = null
     private var pairingProbeJob: Job? = null
@@ -42,7 +51,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 val ss = bindServerSocket()
                 serverSocket = ss
 
-                val port = ss.localPort
+                val port = (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
                 updateStatus(ConnectionStatus.ServerListening(port))
                 withContext(Dispatchers.Main) {
                     app.nsdManagerHelper.registerService(port)
@@ -52,7 +61,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
                 launch(Dispatchers.IO) {
                     while (scope.isActive && !isIntentionalDisconnect) {
-                        val socket = try {
+                        val clientSocket = try {
                             ss.accept()
                         } catch (e: Exception) {
                             if (scope.isActive && !isIntentionalDisconnect) {
@@ -60,8 +69,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                                 continue
                             } else break
                         }
-                        Log.d("P2pSyncEngine", "Accepted connection from ${socket.inetAddress?.hostAddress}")
-                        launch { handleConnection(socket, isIncoming = true) }
+                        val remoteHost = (clientSocket.remoteAddress as? InetSocketAddress)?.hostname
+                        Log.d("P2pSyncEngine", "Accepted connection from $remoteHost")
+                        launch { handleConnection(clientSocket, isIncoming = true) }
                     }
                 }
 
@@ -76,23 +86,18 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         }
     }
 
-    private fun bindServerSocket(): ServerSocket {
-        val ss = ServerSocket()
-        ss.reuseAddress = true
+    private suspend fun bindServerSocket(): ServerSocket {
         for (portOffset in 0..10) {
             val targetPort = DEFAULT_PORT + portOffset
             try {
-                ss.bind(InetSocketAddress(targetPort))
-                Log.d("P2pSyncEngine", "Successfully bound ServerSocket to port $targetPort")
+                val ss = aSocket(selectorManager).tcp().bind(InetSocketAddress("0.0.0.0", targetPort))
+                Log.d("P2pSyncEngine", "Successfully bound Ktor ServerSocket to port $targetPort")
                 return ss
             } catch (_: Exception) {
                 // Try next port if occupied
             }
         }
-        val fallback = ServerSocket()
-        fallback.reuseAddress = true
-        fallback.bind(InetSocketAddress(0))
-        return fallback
+        return aSocket(selectorManager).tcp().bind(InetSocketAddress("0.0.0.0", 0))
     }
 
     override fun stop() {
@@ -122,7 +127,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     fun startPairingDiscovery() {
-        val port = serverSocket?.localPort ?: DEFAULT_PORT
+        val port = (serverSocket?.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
         app.nsdManagerHelper.registerService(port)
 
         _discoveredPairingPeers.value = emptyList()
@@ -135,13 +140,17 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 }
             },
             onError = { e: Int ->
-                Log.e("P2pSyncEngine", "Pairing NSD Discovery error: $e")
+                Log.e("P2pSyncEngine", "Pairing JmDNS Discovery error: $e")
             }
         )
 
-        pairingProbeJob?.cancel()
-        pairingProbeJob = scope.launch(Dispatchers.IO) {
-            probeForPairingPeers()
+        if (isEmulator()) {
+            pairingProbeJob?.cancel()
+            pairingProbeJob = scope.launch(Dispatchers.IO) {
+                for (p in listOf(DEFAULT_PORT, DEFAULT_PORT + 1, DEFAULT_PORT + 2)) {
+                    probeTargetPeer("10.0.2.2", p)
+                }
+            }
         }
     }
 
@@ -152,92 +161,16 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         _discoveredPairingPeers.value = emptyList()
     }
 
-    private suspend fun probeForPairingPeers() {
-        val ports = (0..9).map { DEFAULT_PORT + it }
-        val semaphore = kotlinx.coroutines.sync.Semaphore(30)
-
-        while (currentCoroutineContext().isActive) {
-            val candidateIps = getCandidateIps()
-            val targets = mutableListOf<Pair<String, Int>>()
-
-            for (ip in candidateIps) {
-                for (p in ports) {
-                    targets.add(Pair(ip, p))
-                }
-            }
-
-            coroutineScope {
-                for ((host, p) in targets) {
-                    if (!isActive) break
-                    launch {
-                        semaphore.withPermit {
-                            if (!isActive) return@withPermit
-                            probeTargetPeer(host, p)
-                        }
-                    }
-                }
-            }
-
-            delay(2000.milliseconds)
-        }
-    }
-
-    private fun getCandidateIps(): List<String> {
-        val ips = mutableSetOf<String>()
-        ips.add("127.0.0.1")
-
-        if (isEmulator()) {
-            ips.add("10.0.2.2")
-            for (i in 2..20) {
-                ips.add("10.0.2.$i")
-                ips.add("192.168.232.$i")
-            }
-        }
-
-        try {
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val intf = interfaces.nextElement()
-                val addrs = intf.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    val host = addr.hostAddress ?: continue
-                    val percentIdx = host.indexOf('%')
-                    val ip = if (percentIdx != -1) host.substring(0, percentIdx) else host
-                    if (ip.startsWith("127.") || ip.contains(":")) continue
-
-                    ips.add(ip)
-
-                    val parts = ip.split(".")
-                    if (parts.size == 4) {
-                        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                        if (prefix == "10.0.2") {
-                            for (i in 2..20) ips.add("$prefix.$i")
-                        } else {
-                            for (i in 1..254) ips.add("$prefix.$i")
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("P2pSyncEngine", "Error getting candidate IPs", e)
-        }
-
-        return ips.toList()
-    }
-
     private suspend fun probeTargetPeer(host: String, port: Int) {
         var socket: Socket? = null
         try {
-            val newSocket = Socket()
-            socket = newSocket
-            withContext(Dispatchers.IO) {
-                newSocket.connect(InetSocketAddress(host, port), 1500)
-                newSocket.soTimeout = 2000
+            val newSocket = withTimeout(1500) {
+                aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
             }
+            socket = newSocket
 
-            val out = java.io.DataOutputStream(java.io.BufferedOutputStream(withContext(Dispatchers.IO) { newSocket.getOutputStream() }))
-            val inp = java.io.DataInputStream(java.io.BufferedInputStream(withContext(Dispatchers.IO) { newSocket.getInputStream() }))
+            val out = newSocket.openWriteChannel(autoFlush = true)
+            val inp = newSocket.openReadChannel()
 
             val handshakeEvent: NetPacket = NetPacket.Handshake(
                 ConnectionManager.PROTOCOL_MAGIC,
@@ -246,18 +179,16 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 Build.MODEL
             )
             val bytes = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
-            withContext(Dispatchers.IO) {
-                out.writeInt(bytes.size)
-                out.write(bytes)
-                out.flush()
-            }
+            out.writeInt(bytes.size)
+            out.writeFully(bytes, 0, bytes.size)
+            out.flush()
 
-            val respBytes = withContext(Dispatchers.IO) {
+            val respBytes = withTimeout(2000) {
                 try {
                     val len = inp.readInt()
-                    if (len <= 0 || len > 10 * 1024 * 1024) return@withContext null
+                    if (len <= 0 || len > 10 * 1024 * 1024) return@withTimeout null
                     val buf = ByteArray(len)
-                    inp.readFully(buf)
+                    inp.readFully(buf, 0, len)
                     buf
                 } catch (_: Exception) { null }
             } ?: return
@@ -327,7 +258,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 connectTo(host, port, peerName)
             },
             onError = { e: Int ->
-                Log.e("P2pSyncEngine", "NSD Discovery error: $e")
+                Log.e("P2pSyncEngine", "JmDNS Discovery error: $e")
             }
         )
 
@@ -358,11 +289,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private suspend fun tryConnectDirectly(host: String, port: Int, timeoutMs: Int = 1200) {
         if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) return
         withContext(Dispatchers.IO) {
-            val socket = Socket()
-            try {
-                socket.connect(InetSocketAddress(host, port), timeoutMs)
+            val socket = try {
+                withTimeout(timeoutMs.toLong()) {
+                    aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
+                }
             } catch (_: Exception) {
-                try { socket.close() } catch (_: Exception) {}
                 return@withContext
             }
             Log.d("P2pSyncEngine", "Direct probe connected to $host:$port")
@@ -375,11 +306,10 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         scope.launch {
             var socket: Socket? = null
             try {
-                val newSocket = Socket()
-                socket = newSocket
-                withContext(Dispatchers.IO) {
-                    newSocket.connect(InetSocketAddress(host, port), 3000)
+                val newSocket = withContext(Dispatchers.IO) {
+                    aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
                 }
+                socket = newSocket
                 Log.d("P2pSyncEngine", "Connected to $host:$port")
                 failedConnections.remove("$host:$port")
                 handleConnection(newSocket, peerName = peerName, isIncoming = false)
@@ -393,7 +323,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     override fun onDisconnected() {
         val ss = serverSocket
         if (ss != null && !ss.isClosed) {
-            updateStatus(ConnectionStatus.ServerListening(ss.localPort))
+            val port = (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
+            updateStatus(ConnectionStatus.ServerListening(port))
         } else {
             updateStatus(ConnectionStatus.Idle)
         }

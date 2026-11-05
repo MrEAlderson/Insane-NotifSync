@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.media)
     implementation(libs.jmdns)
+    implementation(libs.ktor.network)
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.3.21")
 
     testImplementation(libs.junit)
