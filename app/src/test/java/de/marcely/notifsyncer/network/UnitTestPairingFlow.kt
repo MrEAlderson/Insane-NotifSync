@@ -15,18 +15,18 @@ class UnitTestPairingFlow {
 
     @Test
     fun testHandshakeSerialization() {
-        val handshakeEvent: SyncEvent = SyncEvent.Handshake(
+        val handshakeEvent: NetPacket = NetPacket.Handshake(
             magic = ConnectionManager.PROTOCOL_MAGIC,
             version = ConnectionManager.PROTOCOL_VERSION,
             deviceId = "dev_test_123",
             deviceName = "Test Device"
         )
 
-        val bytes = protobuf.encodeToByteArray<SyncEvent>(handshakeEvent)
-        val decoded = protobuf.decodeFromByteArray<SyncEvent>(bytes)
+        val bytes = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
+        val decoded = protobuf.decodeFromByteArray<NetPacket>(bytes)
 
-        assertTrue(decoded is SyncEvent.Handshake)
-        val handshake = decoded as SyncEvent.Handshake
+        assertTrue(decoded is NetPacket.Handshake)
+        val handshake = decoded as NetPacket.Handshake
         assertEquals(ConnectionManager.PROTOCOL_MAGIC, handshake.magic)
         assertEquals(ConnectionManager.PROTOCOL_VERSION, handshake.version)
         assertEquals("dev_test_123", handshake.deviceId)
@@ -35,17 +35,17 @@ class UnitTestPairingFlow {
 
     @Test
     fun testPairingRequestSerialization() {
-        val requestEvent: SyncEvent = SyncEvent.PairingRequest(
+        val requestEvent: NetPacket = NetPacket.PairingRequest(
             deviceId = "dev_client_456",
             deviceName = "Client Phone",
             publicKey = "ABC123XYZ"
         )
 
-        val bytes = protobuf.encodeToByteArray<SyncEvent>(requestEvent)
-        val decoded = protobuf.decodeFromByteArray<SyncEvent>(bytes)
+        val bytes = protobuf.encodeToByteArray<NetPacket>(requestEvent)
+        val decoded = protobuf.decodeFromByteArray<NetPacket>(bytes)
 
-        assertTrue(decoded is SyncEvent.PairingRequest)
-        val req = decoded as SyncEvent.PairingRequest
+        assertTrue(decoded is NetPacket.PairingRequest)
+        val req = decoded as NetPacket.PairingRequest
         assertEquals("dev_client_456", req.deviceId)
         assertEquals("Client Phone", req.deviceName)
         assertEquals("ABC123XYZ", req.publicKey)
@@ -53,18 +53,18 @@ class UnitTestPairingFlow {
 
     @Test
     fun testPairingResponseSerialization() {
-        val responseEvent: SyncEvent = SyncEvent.PairingResponse(
+        val responseEvent: NetPacket = NetPacket.PairingResponse(
             accepted = true,
             deviceId = "dev_server_789",
             deviceName = "Server Phone",
             publicKey = "DEF456UVW"
         )
 
-        val bytes = protobuf.encodeToByteArray<SyncEvent>(responseEvent)
-        val decoded = protobuf.decodeFromByteArray<SyncEvent>(bytes)
+        val bytes = protobuf.encodeToByteArray<NetPacket>(responseEvent)
+        val decoded = protobuf.decodeFromByteArray<NetPacket>(bytes)
 
-        assertTrue(decoded is SyncEvent.PairingResponse)
-        val resp = decoded as SyncEvent.PairingResponse
+        assertTrue(decoded is NetPacket.PairingResponse)
+        val resp = decoded as NetPacket.PairingResponse
         assertTrue(resp.accepted)
         assertEquals("dev_server_789", resp.deviceId)
         assertEquals("Server Phone", resp.deviceName)

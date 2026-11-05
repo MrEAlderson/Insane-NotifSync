@@ -6,7 +6,7 @@ sealed class ConnectionStatus {
     data class ServerListening(val port: Int) : ConnectionStatus()
     data class Connecting(val host: String, val port: Int) : ConnectionStatus()
     data class Handshaking(val peer: String, val isAuthorized: Boolean = true, val pin: String? = null) : ConnectionStatus()
-    data class PairingRequested(val request: SyncEvent.PairingRequest, val pin: String) : ConnectionStatus()
+    data class PairingRequested(val request: NetPacket.PairingRequest, val pin: String) : ConnectionStatus()
     data class Connected(val peerId: String, val peerName: String) : ConnectionStatus()
     data class Error(val message: String) : ConnectionStatus()
 }

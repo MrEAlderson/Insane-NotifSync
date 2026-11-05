@@ -2,14 +2,14 @@ package de.marcely.notifsyncer.sync
 
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 
 class NotificationReceiveProcessor(private val service: MessengerSyncService) {
 
     private val notifications = NotificationsContainer()
 
-    fun handle(event: SyncEvent.NotificationAbsolute) {
+    fun handle(event: NetPacket.NotificationAbsolute) {
         // remove old one if it still exists
         remove(event.packageName, event.notificationId)
 
@@ -26,7 +26,7 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
         (service.application as? de.marcely.notifsyncer.MessengerApp)?.overlayManager?.onRemoteNotificationUpdated(notifState)
     }
 
-    fun handle(event: SyncEvent.NotificationDelta) {
+    fun handle(event: NetPacket.NotificationDelta) {
         if (event.additions.isEmpty() && event.changes.isEmpty() && event.removals.isEmpty()) {
             Log.w("SyncService", ">>> Received delta for ${event.packageName} | ${event.notificationId} | NO CHANGES")
             return

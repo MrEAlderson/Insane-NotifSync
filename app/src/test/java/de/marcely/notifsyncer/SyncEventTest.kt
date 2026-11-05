@@ -1,6 +1,6 @@
 package de.marcely.notifsyncer
 
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import kotlinx.serialization.json.Json
@@ -24,7 +24,7 @@ class SyncEventTest {
             NotificationProperty.VISIBILITY(0)
         ) as Collection<de.marcely.notifsyncer.network.notification.NotificationPropValue<Any>>
 
-        val event = SyncEvent.NotificationAbsolute(
+        val event = NetPacket.NotificationAbsolute(
             packageName = "com.test",
             notificationId = 123,
             branding = AppBranding("com.test", "TestApp", null),
@@ -32,24 +32,24 @@ class SyncEventTest {
             props = propsList
         )
 
-        val json = jsonFormat.encodeToString<SyncEvent>(event)
-        val decoded = jsonFormat.decodeFromString<SyncEvent>(json)
+        val json = jsonFormat.encodeToString<NetPacket>(event)
+        val decoded = jsonFormat.decodeFromString<NetPacket>(json)
 
-        assertEquals(event.packageName, (decoded as SyncEvent.NotificationAbsolute).packageName)
+        assertEquals(event.packageName, (decoded as NetPacket.NotificationAbsolute).packageName)
         assertEquals(event.notificationId, decoded.notificationId)
     }
 
     @Test
     fun testNotificationActionRequestSerialization() {
-        val event = SyncEvent.NotificationActionRequest(
+        val event = NetPacket.NotificationActionRequest(
             packageName = "com.test",
             notificationId = 123,
             actionIndex = 1,
             replyText = "Fine, thanks!"
         )
 
-        val json = jsonFormat.encodeToString<SyncEvent>(event)
-        val decoded = jsonFormat.decodeFromString<SyncEvent>(json)
+        val json = jsonFormat.encodeToString<NetPacket>(event)
+        val decoded = jsonFormat.decodeFromString<NetPacket>(json)
 
         assertEquals(event, decoded)
     }

@@ -239,13 +239,13 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             val out = java.io.DataOutputStream(java.io.BufferedOutputStream(withContext(Dispatchers.IO) { newSocket.getOutputStream() }))
             val inp = java.io.DataInputStream(java.io.BufferedInputStream(withContext(Dispatchers.IO) { newSocket.getInputStream() }))
 
-            val handshakeEvent: SyncEvent = SyncEvent.Handshake(
+            val handshakeEvent: NetPacket = NetPacket.Handshake(
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
                 Build.MODEL
             )
-            val bytes = protobuf.encodeToByteArray<SyncEvent>(handshakeEvent)
+            val bytes = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
                 out.writeInt(bytes.size)
                 out.write(bytes)
@@ -262,8 +262,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 } catch (_: Exception) { null }
             } ?: return
 
-            val respEvent = protobuf.decodeFromByteArray<SyncEvent>(respBytes)
-            if (respEvent is SyncEvent.Handshake) {
+            val respEvent = protobuf.decodeFromByteArray<NetPacket>(respBytes)
+            if (respEvent is NetPacket.Handshake) {
                 if (respEvent.deviceId != effectiveDeviceId && respEvent.magic == ConnectionManager.PROTOCOL_MAGIC) {
                     val peer = PairingPeer(host, port, respEvent.deviceId, respEvent.deviceName)
                     _discoveredPairingPeers.update { list ->

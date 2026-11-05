@@ -76,7 +76,7 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.connectTo(host, port, peerName)
     }
 
-    fun sendEvent(event: SyncEvent) {
+    fun sendEvent(event: NetPacket) {
         _engine.value?.sendEvent(event)
     }
 
@@ -88,7 +88,7 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.updateStatus(status)
     }
 
-    fun acceptPairing(request: SyncEvent.PairingRequest) {
+    fun acceptPairing(request: NetPacket.PairingRequest) {
         _engine.value?.acceptPairing(request)
     }
 

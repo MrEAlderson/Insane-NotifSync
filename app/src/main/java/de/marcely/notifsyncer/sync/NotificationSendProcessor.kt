@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationPropDelta
 import de.marcely.notifsyncer.network.notification.NotificationPropValue
@@ -22,7 +22,7 @@ class NotificationSendProcessor(private val context: Context) {
     }
 
     @Synchronized
-    fun compute(sbn: StatusBarNotification): SyncEvent? {
+    fun compute(sbn: StatusBarNotification): NetPacket? {
         val notifState = notifications.getOrCreate(
             sbn.packageName,
             sbn.id,
@@ -47,13 +47,13 @@ class NotificationSendProcessor(private val context: Context) {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun constructAbsolute(sbn: StatusBarNotification, state: NotificationsContainer.NotificationState): SyncEvent.NotificationAbsolute {
+    private fun constructAbsolute(sbn: StatusBarNotification, state: NotificationsContainer.NotificationState): NetPacket.NotificationAbsolute {
         val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             sbn.notification.channelId ?: "default"
         } else "default"
 
         Log.i("SyncService", ">>> SENDING NEW: ${sbn.packageName} | Title: ${state.branding.name}")
-        return SyncEvent.NotificationAbsolute(
+        return NetPacket.NotificationAbsolute(
             packageName = sbn.packageName,
             notificationId = sbn.id,
             branding = state.branding,
@@ -62,7 +62,7 @@ class NotificationSendProcessor(private val context: Context) {
         )
     }
 
-    private fun constructDelta(state: NotificationsContainer.NotificationState, old: NotificationPropsContainer): SyncEvent.NotificationDelta? {
+    private fun constructDelta(state: NotificationsContainer.NotificationState, old: NotificationPropsContainer): NetPacket.NotificationDelta? {
         // additions/changes
         val additions = mutableListOf<NotificationPropValue<Any>>()
         val changes = mutableListOf<NotificationPropDelta<Any>>()
@@ -91,7 +91,7 @@ class NotificationSendProcessor(private val context: Context) {
         return if (additions.isNotEmpty() || changes.isNotEmpty() || removals.isNotEmpty()) {
             Log.i("SyncService", ">>> SENDING DELTA: ${state.branding.pkgName} | Add:${additions.size} Change:${changes.size} Remove:${removals.size}")
 
-            SyncEvent.NotificationDelta(
+            NetPacket.NotificationDelta(
                 state.branding.pkgName,
                 state.id,
                 additions,

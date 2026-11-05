@@ -15,7 +15,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
 
@@ -142,7 +142,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             // Display syncing state in notification briefly
             updateNotification(syncingDeviceName = item.targetDeviceName)
 
-            app.connectionManager.sendEvent(SyncEvent.SharedDestination(item.urlOrText))
+            app.connectionManager.sendEvent(NetPacket.SharedDestination(item.urlOrText))
 
             // Remove from queue after sending
             queuedDestinations.remove(item.targetDeviceId)
@@ -197,7 +197,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         notificationManager.cancel(DESTINATION_SHARING_NOTIFICATION_ID)
     }
 
-    fun handleIncomingSharedDestination(event: SyncEvent.SharedDestination) {
+    fun handleIncomingSharedDestination(event: NetPacket.SharedDestination) {
         scope.launch(Dispatchers.Main) {
             val urlOrText = event.urlOrText
             Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()

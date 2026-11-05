@@ -9,7 +9,7 @@ import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 
 @Serializable
-sealed class SyncEvent {
+sealed class NetPacket {
 
     @Serializable
     data class Handshake(
@@ -17,7 +17,7 @@ sealed class SyncEvent {
         val version: Int,
         val deviceId: String,
         val deviceName: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class NotificationAbsolute(
@@ -26,7 +26,7 @@ sealed class SyncEvent {
         val branding: AppBranding,
         val channelId: String,
         val props: Collection<@Contextual NotificationPropValue<@Contextual Any>>
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class NotificationDelta(
@@ -35,14 +35,14 @@ sealed class SyncEvent {
         val additions: Collection<@Contextual NotificationPropValue<@Contextual Any>>,
         val changes: Collection<@Contextual NotificationPropDelta<@Contextual Any>>,
         val removals: Collection<@Contextual NotificationProperty<@Contextual Any>>
-    ) : SyncEvent()
+    ) : NetPacket()
 
 
     @Serializable
     data class NotificationRemoved(
         val packageName: String,
         val notificationId: Int
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class MessageData(
@@ -108,19 +108,19 @@ sealed class SyncEvent {
         val notificationId: Int,
         val actionIndex: Int,
         val replyText: String? = null
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class NotificationSwipeRequest(
         val id: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class PairingRequest(
         val deviceId: String,
         val deviceName: String,
         val publicKey: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class PairingResponse(
@@ -128,54 +128,54 @@ sealed class SyncEvent {
         val deviceId: String,
         val deviceName: String,
         val publicKey: String? = null
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class AuthChallenge(
         val deviceId: String,
         val deviceName: String,
         val nonce: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class AuthResponse(
         val deviceId: String,
         val signature: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class AuthVerified(
         val signature: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class SyncSettings(
         val isEnabled: Boolean,
         val swipeSyncEnabled: Boolean = false
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
     data class SecureWrapper(
         val data: EncryptedData
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
-    object Deauthorize : SyncEvent()
+    object Deauthorize : NetPacket()
 
     @Serializable
     data class NotAuthorized(
         val deviceId: String
-    ) : SyncEvent()
+    ) : NetPacket()
 
     @Serializable
-    object Ping : SyncEvent()
+    object Ping : NetPacket()
 
     @Serializable
-    object RequestAll : SyncEvent()
+    object RequestAll : NetPacket()
 
     @Serializable
     data class SharedDestination(
         val urlOrText: String,
         val timestamp: Long = System.currentTimeMillis()
-    ) : SyncEvent()
+    ) : NetPacket()
 }

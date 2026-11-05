@@ -15,7 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
@@ -74,33 +74,33 @@ class MessengerSyncService : NotificationListenerService() {
         app.connectionManager.incomingEvents.onEach { event ->
             if (!app.settingsManager.showNotifications) {
                 when (event) {
-                    is SyncEvent.NotificationAbsolute,
-                    is SyncEvent.NotificationDelta,
-                    is SyncEvent.NotificationRemoved,
-                    is SyncEvent.NotificationSwipeRequest,
-                    is SyncEvent.NotificationActionRequest -> return@onEach
+                    is NetPacket.NotificationAbsolute,
+                    is NetPacket.NotificationDelta,
+                    is NetPacket.NotificationRemoved,
+                    is NetPacket.NotificationSwipeRequest,
+                    is NetPacket.NotificationActionRequest -> return@onEach
                     else -> {}
                 }
             }
             when (event) {
-                is SyncEvent.NotificationAbsolute -> handleIncomingAbsolute(event)
-                is SyncEvent.NotificationDelta -> handleIncomingDelta(event)
-                is SyncEvent.NotificationRemoved -> {
+                is NetPacket.NotificationAbsolute -> handleIncomingAbsolute(event)
+                is NetPacket.NotificationDelta -> handleIncomingDelta(event)
+                is NetPacket.NotificationRemoved -> {
                     receiveProcessor.remove(event.packageName, event.notificationId)
                 }
-                is SyncEvent.NotificationSwipeRequest -> {
+                is NetPacket.NotificationSwipeRequest -> {
                     try {
                         cancelNotification(event.id)
                     } catch (_: Exception) {}
                 }
-                is SyncEvent.NotificationActionRequest -> handleRemoteAction(event)
-                is SyncEvent.SyncSettings -> {
+                is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
+                is NetPacket.SyncSettings -> {
                     if (!event.isEnabled) clearMirroredNotifications()
                 }
-                is SyncEvent.RequestAll -> {
+                is NetPacket.RequestAll -> {
                     sendActiveNotifications()
                 }
-                is SyncEvent.SharedDestination -> {
+                is NetPacket.SharedDestination -> {
                     app.destinationSharingManager.handleIncomingSharedDestination(event)
                 }
                 else -> {}
@@ -172,7 +172,7 @@ class MessengerSyncService : NotificationListenerService() {
         isListenerConnected = false
     }
 
-    private fun handleIncomingAbsolute(event: SyncEvent.NotificationAbsolute) {
+    private fun handleIncomingAbsolute(event: NetPacket.NotificationAbsolute) {
         if (!app.settingsManager.showNotifications) return
         val peerId = app.connectionManager.currentPeerId ?: return
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
@@ -183,7 +183,7 @@ class MessengerSyncService : NotificationListenerService() {
             Log.w("SyncService", "Received absolute data for ${event.packageName} although we don't want any from the peer?!")
     }
 
-    private fun handleIncomingDelta(event: SyncEvent.NotificationDelta) {
+    private fun handleIncomingDelta(event: NetPacket.NotificationDelta) {
         if (!app.settingsManager.showNotifications) return
         receiveProcessor.handle(event)
     }
@@ -251,7 +251,7 @@ class MessengerSyncService : NotificationListenerService() {
                 val results = androidx.core.app.RemoteInput.getResultsFromIntent(intent)
                 val replyText = results?.getCharSequence("reply_text")?.toString()
 
-                app.connectionManager.sendEvent(SyncEvent.NotificationActionRequest(
+                app.connectionManager.sendEvent(NetPacket.NotificationActionRequest(
                     packageName,
                     notificationId,
                     actionIndex,
@@ -267,7 +267,7 @@ class MessengerSyncService : NotificationListenerService() {
         return START_STICKY
     }
 
-    private fun handleRemoteAction(request: SyncEvent.NotificationActionRequest) {
+    private fun handleRemoteAction(request: NetPacket.NotificationActionRequest) {
         if (!isListenerConnected) return
         val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return
         val sbn = activeNotifs.find { it.packageName == request.packageName && it.id == request.notificationId } ?: return
@@ -303,7 +303,7 @@ class MessengerSyncService : NotificationListenerService() {
             try {
                 if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
                     if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
-                        app.connectionManager.sendEvent(SyncEvent.NotificationRemoved(sbn.packageName, sbn.id))
+                        app.connectionManager.sendEvent(NetPacket.NotificationRemoved(sbn.packageName, sbn.id))
                     }
                 }
             } catch (e: Exception) {

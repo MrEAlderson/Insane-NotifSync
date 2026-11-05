@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationPropsContainer
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
@@ -369,7 +369,7 @@ class NotificationOverlayManager(private val context: Context) {
                     isReply = isReply,
                     onPerform = { replyText ->
                         app.connectionManager.sendEvent(
-                            SyncEvent.NotificationActionRequest(
+                            NetPacket.NotificationActionRequest(
                                 state.branding.pkgName,
                                 state.id,
                                 index,
@@ -463,7 +463,7 @@ class NotificationOverlayManager(private val context: Context) {
                 Log.e("NotificationOverlayManager", "Failed to cancel local notification", e)
             }
         } else if (item.isRemote) {
-            app.connectionManager.sendEvent(SyncEvent.NotificationSwipeRequest(item.key))
+            app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest(item.key))
         }
     }
 

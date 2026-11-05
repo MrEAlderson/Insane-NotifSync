@@ -6,7 +6,7 @@ import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.network.SyncEvent
+import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.security.SecurityManager
 import de.marcely.notifsyncer.settings.SettingsManager
@@ -139,7 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             incomingEvents.collect { event ->
-                if ((event is SyncEvent.SyncSettings) || (event is SyncEvent.Deauthorize)) {
+                if ((event is NetPacket.SyncSettings) || (event is NetPacket.Deauthorize)) {
                     refreshAuthorizedDevices()
                 }
             }
@@ -191,7 +191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSwipeSyncEnabled(enabled: Boolean) {
         app.settingsManager.swipeSyncEnabled = enabled
         _swipeSyncEnabled.value = enabled
-        app.connectionManager.sendEvent(SyncEvent.SyncSettings(app.connectionManager.connectionStatus.value is ConnectionStatus.Connected, enabled))
+        app.connectionManager.sendEvent(NetPacket.SyncSettings(app.connectionManager.connectionStatus.value is ConnectionStatus.Connected, enabled))
     }
 
     fun addSsid(ssid: String) {
@@ -229,10 +229,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun performAction(packageName: String, notificationId: Int, actionIndex: Int, text: String?) {
-        app.connectionManager.sendEvent(SyncEvent.NotificationActionRequest(packageName, notificationId, actionIndex, text))
+        app.connectionManager.sendEvent(NetPacket.NotificationActionRequest(packageName, notificationId, actionIndex, text))
     }
 
-    fun acceptPairing(request: SyncEvent.PairingRequest) {
+    fun acceptPairing(request: NetPacket.PairingRequest) {
         viewModelScope.launch {
             app.connectionManager.acceptPairing(request)
             refreshAuthorizedDevices()
@@ -292,7 +292,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.securityManager.setDeviceSyncEnabled(deviceId, newState)
 
         if (app.connectionManager.currentPeerId == deviceId) {
-            app.connectionManager.sendEvent(SyncEvent.SyncSettings(newState, app.settingsManager.swipeSyncEnabled))
+            app.connectionManager.sendEvent(NetPacket.SyncSettings(newState, app.settingsManager.swipeSyncEnabled))
         }
 
         refreshAuthorizedDevices()
