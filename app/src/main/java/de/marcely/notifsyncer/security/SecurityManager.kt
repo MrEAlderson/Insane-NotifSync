@@ -37,25 +37,38 @@ class SecurityManager(context: Context) {
         }
 
     private var _prefs: android.content.SharedPreferences? = null
+    private val prefsLock = Any()
     private val prefs: android.content.SharedPreferences?
         get() {
             if (!isUnlocked) return null
-            _prefs?.let { return it }
-            return try {
-                val sharedPrefs = EncryptedSharedPreferences.create(
-                    appContext,
-                    "secure_messenger_prefs",
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-                _prefs = sharedPrefs
-                sharedPrefs
-            } catch (e: Exception) {
-                Log.e("SecurityManager", "Failed to create EncryptedSharedPreferences", e)
-                null
+            synchronized(prefsLock) {
+                _prefs?.let { return it }
+                return try {
+                    createEncryptedPrefs()
+                } catch (e: Exception) {
+                    Log.e("SecurityManager", "Failed to create EncryptedSharedPreferences, resetting...", e)
+                    try {
+                        appContext.deleteSharedPreferences("secure_messenger_prefs")
+                        createEncryptedPrefs()
+                    } catch (e2: Exception) {
+                        Log.e("SecurityManager", "Failed to recreate EncryptedSharedPreferences after reset", e2)
+                        null
+                    }
+                }
             }
         }
+
+    private fun createEncryptedPrefs(): android.content.SharedPreferences {
+        val sharedPrefs = EncryptedSharedPreferences.create(
+            appContext,
+            "secure_messenger_prefs",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        _prefs = sharedPrefs
+        return sharedPrefs
+    }
 
     data class DeviceInfo(
         val id: String, 

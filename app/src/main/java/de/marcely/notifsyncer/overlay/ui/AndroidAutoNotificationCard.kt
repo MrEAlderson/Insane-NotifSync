@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,25 +158,53 @@ fun AndroidAutoNotificationCard(
     var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
     var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var isTtsInitialized by remember { mutableStateOf(false) }
+    var pendingSpeech by remember { mutableStateOf<Triple<String, Int, Bundle?>?>(null) }
     var lastSpeechTime by remember { mutableStateOf(0L) }
 
     fun getOrCreateTts(): TextToSpeech {
         var engine = tts
         if (engine == null) {
+            isTtsInitialized = false
             engine = TextToSpeech(context) { status ->
                 if (status == TextToSpeech.SUCCESS) {
+                    isTtsInitialized = true
                     val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
-                    tts?.language = if (primaryLang != null) {
+                    engine?.language = if (primaryLang != null) {
                         Locale.forLanguageTag(primaryLang)
                     } else {
                         Locale.getDefault()
                     }
-                    tts?.setSpeechRate(1.2f)
+                    engine?.setSpeechRate(1.2f)
+
+                    pendingSpeech?.let { (text, queueMode, params) ->
+                        try {
+                            engine?.speak(text, queueMode, params, params?.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
+                        } catch (_: Exception) {}
+                        pendingSpeech = null
+                    }
+                } else {
+                    isTtsInitialized = false
                 }
             }
             tts = engine
         }
         return engine
+    }
+
+    fun speakText(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH, params: Bundle? = null) {
+        val activeTts = getOrCreateTts()
+        if (isTtsInitialized) {
+            try {
+                activeTts.speak(text, queueMode, params, params?.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
+            } catch (_: Exception) {}
+        } else {
+            pendingSpeech = Triple(text, queueMode, params)
+        }
+    }
+
+    LaunchedEffect(context) {
+        getOrCreateTts()
     }
 
     DisposableEffect(context) {
@@ -189,7 +218,7 @@ fun AndroidAutoNotificationCard(
         }
     }
 
-    var localMessages by remember(item.key, item.postTime, item.text, item.messages) {
+    var localMessages by remember(item.key) {
         val initial = if (item.messages.isNotEmpty()) {
             item.messages.toMutableList()
         } else if (item.text.isNotBlank()) {
@@ -500,11 +529,11 @@ fun AndroidAutoNotificationCard(
                                     tts?.stop()
                                 } catch (_: Exception) {}
                                 isListeningConvo = false
-                                playSound(SoundType.INVERTED_BLINK)
+                                //playSound(SoundType.INVERTED_BLINK)
                             } else {
                                 if (unreadReceivedMessages.isNotEmpty()) {
                                     isListeningConvo = true
-                                    playSound(SoundType.BLINK)
+                                    //playSound(SoundType.BLINK)
                                     val activeTts = getOrCreateTts()
                                     val textToSpeak = unreadReceivedMessages.joinToString(". ") { msg ->
                                         val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") OverlayVoiceTranslations.getSays(msg.sender, activeTts, speechLanguages) else ""
@@ -524,7 +553,7 @@ fun AndroidAutoNotificationCard(
                                     val params = Bundle().apply {
                                         putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}")
                                     }
-                                    activeTts.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, params, "convo_${item.key}")
+                                    speakText(textToSpeak, TextToSpeech.QUEUE_FLUSH, params)
                                 }
                             }
                         },
@@ -617,9 +646,9 @@ fun AndroidAutoNotificationCard(
                                                         voiceState = VoiceState.CONFIRMING
                                                         val displayName = item.title.takeIf { it.isNotBlank() && it != item.appName } ?: item.appName
                                                         val prompt = OverlayVoiceTranslations.getConfirmPrompt(displayName, replyText, activeTts, speechLanguages)
-                                                        activeTts.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, null)
+                                                        speakText(prompt, TextToSpeech.QUEUE_FLUSH, null)
                                                     } else {
-                                                        activeTts.speak(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
+                                                        speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
                                                         voiceState = VoiceState.IDLE
                                                         replyText = ""
                                                         isReplying = false
@@ -661,7 +690,7 @@ fun AndroidAutoNotificationCard(
                                             val langCode = primaryLang.replace('_', '-')
                                             val altLangCode = primaryLang.replace('-', '_')
                                             val baseLang = if (primaryLang.contains("-")) primaryLang.substringBefore("-") else if (primaryLang.contains("_")) primaryLang.substringBefore("_") else primaryLang
-                                            val allLangs = (speechLanguages.filter { it.isNotBlank() } + listOf(langCode, altLangCode, baseLang)).distinct().joinToString(",")
+                                            val allLangs = (speechLanguages + listOf(langCode, altLangCode, baseLang)).filter { it.isNotBlank() }.distinct().joinToString(",")
                                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
@@ -765,7 +794,7 @@ fun AndroidAutoNotificationCard(
                                 TextButton(
                                     onClick = {
                                         val activeTts = getOrCreateTts()
-                                        activeTts.speak(OverlayVoiceTranslations.getTryAgainText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
+                                        speakText(OverlayVoiceTranslations.getTryAgainText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
                                         replyText = ""
                                         voiceState = VoiceState.LISTENING
                                     }
@@ -795,7 +824,7 @@ fun AndroidAutoNotificationCard(
                                 onClick = {
                                     if (replyText.isNotBlank()) {
                                         val activeTts = getOrCreateTts()
-                                        activeTts.speak(OverlayVoiceTranslations.getOkSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
+                                        speakText(OverlayVoiceTranslations.getOkSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
                                         try { speechRecognizer?.destroy() } catch (_: Exception) {}
                                         speechRecognizer = null
                                         onPerformReply(replyText)
@@ -816,7 +845,7 @@ fun AndroidAutoNotificationCard(
                                     try { speechRecognizer?.destroy() } catch (_: Exception) {}
                                     speechRecognizer = null
                                     val activeTts = getOrCreateTts()
-                                    activeTts.speak(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null, null)
+                                    speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
                                     replyText = ""
                                     isReplying = false
                                     onInputFocusChanged(false)

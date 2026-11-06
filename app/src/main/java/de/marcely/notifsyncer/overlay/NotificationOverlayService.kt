@@ -379,6 +379,7 @@ class NotificationOverlayService : Service() {
         var initialTouchY = 0f
         var initialX = 0
         var initialY = 0
+        val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
 
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -405,7 +406,7 @@ class NotificationOverlayService : Service() {
 
                 MotionEvent.ACTION_UP -> {
                     val dist = hypot(event.rawX - initialTouchX, event.rawY - initialTouchY)
-                    if (dist < 10) {
+                    if (dist < touchSlop) {
                         // Treat as Tap / Click -> Toggle Panel!
                         togglePanel()
                     } else {

@@ -105,11 +105,18 @@ data class SerializedBundle(
     companion object {
         @JvmStatic
         fun from(bundle: Bundle): SerializedBundle = SerializedBundle().apply {
-            for (key in bundle.keySet()) {
-                runCatching {
-                    @Suppress("DEPRECATION")
-                    bundle.get(key)
-                }.getOrNull()?.let { set(key, it) }
+            val keys = try {
+                bundle.keySet()
+            } catch (_: Exception) {
+                null
+            }
+            if (keys != null) {
+                for (key in keys) {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        bundle.get(key)
+                    }.getOrNull()?.let { set(key, it) }
+                }
             }
         }
     }

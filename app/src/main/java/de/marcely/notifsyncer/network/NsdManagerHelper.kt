@@ -178,6 +178,12 @@ class NsdManagerHelper(context: Context) {
             try { instance.unregisterService(info) } catch (_: Exception) {}
         }
         registeredServices.clear()
+
+        for (instance in jmdnsInstances.toList()) {
+            try { instance.close() } catch (_: Exception) {}
+        }
+        jmdnsInstances.clear()
+
         registeredPort = -1
         isRegistered = false
     }

@@ -224,10 +224,9 @@ class NotificationOverlayManager(private val context: Context) {
                 _unseenKeys.value = unseen
             }
         }
-
-        _rawNotifications.value = _rawNotifications.value.toMap()
     }
 
+    @Synchronized
     fun markAllAsSeen() {
         _unseenKeys.value = emptySet()
     }
@@ -426,6 +425,7 @@ class NotificationOverlayManager(private val context: Context) {
         removeKey(key)
     }
 
+    @Synchronized
     private fun removeKey(key: String) {
         val updatedMap = _rawNotifications.value.toMutableMap()
         if (updatedMap.remove(key) != null) {
@@ -436,6 +436,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun dismissNotification(item: OverlayNotificationItem) {
         removeKey(item.key)
 
@@ -465,6 +466,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun clearAllNotifications() {
         val currentFiltered = filteredNotifications.value
         currentFiltered.forEach { dismissNotification(it) }
