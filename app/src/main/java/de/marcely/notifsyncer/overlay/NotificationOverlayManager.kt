@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
@@ -231,6 +233,45 @@ class NotificationOverlayManager(private val context: Context) {
         _unseenKeys.value = emptySet()
     }
 
+    @Suppress("DEPRECATION", "UNCHECKED_CAST")
+    private fun extractConversationMessages(
+        extras: Bundle,
+        defaultSender: String,
+        defaultTime: Long
+    ): List<OverlayConversationMessage> {
+        val result = mutableListOf<OverlayConversationMessage>()
+        try {
+            val messagesList = (extras.get("android.messages") as? List<*>)
+                ?: (extras.getParcelableArrayList<Bundle>("android.messages"))
+                ?: (extras.getParcelableArray("android.messages")?.toList())
+
+            messagesList?.forEach { msgObj ->
+                val b = msgObj as? Bundle
+                if (b != null) {
+                    val text = b.getCharSequence("text")?.toString() ?: ""
+                    val time = b.getLong("time", defaultTime)
+                    var sender: String? = b.getCharSequence("sender")?.toString()
+                    if (sender.isNullOrBlank()) {
+                        val personBundle = b.getBundle("sender_person")
+                        sender = personBundle?.getCharSequence("name")?.toString()
+                    }
+                    if (text.isNotBlank()) {
+                        val isFromUser = sender == null || sender.equals("You", ignoreCase = true) || sender.equals("Me", ignoreCase = true)
+                        result.add(
+                            OverlayConversationMessage(
+                                sender = sender ?: defaultSender,
+                                text = text,
+                                timestamp = if (time > 0) time else defaultTime,
+                                isFromUser = isFromUser
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return result
+    }
+
     @Synchronized
     fun onLocalNotificationPosted(sbn: StatusBarNotification) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
@@ -257,14 +298,22 @@ class NotificationOverlayManager(private val context: Context) {
         val key = "local_${sbn.key}"
         val isSocial = isSocialMediaApp(sbn.packageName, sbn.notification.category, extras)
         val appIcon = getAppIcon(sbn.packageName)
-        val avatarBitmap: android.graphics.Bitmap? = try {
+        val avatarBitmap: Bitmap? = try {
             val icon = extras.getParcelable<android.graphics.drawable.Icon>(Notification.EXTRA_LARGE_ICON)
-            icon?.let { de.marcely.notifsyncer.utils.Utils.loadDrawableSafely(it, context) }?.let {
-                if (it is android.graphics.drawable.BitmapDrawable) it.bitmap else null
-            } ?: extras.getParcelable<android.graphics.Bitmap>(Notification.EXTRA_PICTURE)
+            val drawable = icon?.let { de.marcely.notifsyncer.utils.Utils.loadDrawableSafely(it, context) }
+            if (drawable is BitmapDrawable) {
+                drawable.bitmap
+            } else if (drawable != null) {
+                de.marcely.notifsyncer.utils.Utils.asBitmap(drawable)
+            } else {
+                (extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap)
+                    ?: (extras.get(Notification.EXTRA_PICTURE) as? Bitmap)
+            }
         } catch (_: Exception) {
             null
         }
+
+        val messages = extractConversationMessages(extras, title.ifBlank { getAppName(sbn.packageName) }, sbn.postTime)
 
         val actions = mutableListOf<OverlayNotificationAction>()
         sbn.notification.actions?.forEachIndexed { _, action ->
@@ -308,6 +357,7 @@ class NotificationOverlayManager(private val context: Context) {
             isSocialMedia = isSocial,
             isConversation = isConversation,
             actions = actions,
+            messages = messages,
             sbn = sbn,
             remoteState = null
         )
@@ -388,12 +438,36 @@ class NotificationOverlayManager(private val context: Context) {
             text = text
         )
 
+        val appIcon: Drawable? = try {
+            val brandingBitmap = state.branding.icon
+            if (brandingBitmap != null) {
+                BitmapDrawable(context.resources, brandingBitmap)
+            } else {
+                getAppIcon(state.branding.pkgName)
+            }
+        } catch (_: Exception) {
+            getAppIcon(state.branding.pkgName)
+        }
+
+        val avatarBitmap: Bitmap? = try {
+            state.props.getProp(NotificationProperty.LARGE_ICON)
+                ?: (extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap)
+                ?: (extras.get(Notification.EXTRA_PICTURE) as? Bitmap)
+                ?: (extras.getByteArray(Notification.EXTRA_LARGE_ICON)?.let { de.marcely.notifsyncer.utils.Utils.asBitmap(it) })
+                ?: (extras.getByteArray(Notification.EXTRA_PICTURE)?.let { de.marcely.notifsyncer.utils.Utils.asBitmap(it) })
+        } catch (_: Exception) {
+            null
+        }
+
+        val messages = extractConversationMessages(extras, title.ifBlank { state.branding.name }, postTime)
+
         val item = OverlayNotificationItem(
             key = key,
             packageName = state.branding.pkgName,
             notificationId = state.id,
             appName = state.branding.name,
-            appIcon = getAppIcon(state.branding.pkgName),
+            appIcon = appIcon,
+            avatarBitmap = avatarBitmap,
             title = title,
             text = text,
             subText = subText,
@@ -403,6 +477,7 @@ class NotificationOverlayManager(private val context: Context) {
             isSocialMedia = isSocial,
             isConversation = isConversation,
             actions = actions,
+            messages = messages,
             sbn = null,
             remoteState = state
         )

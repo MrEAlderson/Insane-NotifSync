@@ -55,10 +55,28 @@ data class SerializedBundle(
             o.isArrayOf<CharSequence>() -> BundleValue.StringListVal(o.map { it.toString() })
             else -> BundleValue.ValueListVal(o.mapNotNull { wrap(it) })
         }
+        is Iterable<*> -> BundleValue.ValueListVal(o.mapNotNull { wrap(it) })
         is Bundle -> BundleValue.BundleVal(from(o))
+        is android.graphics.Bitmap -> {
+            try {
+                BundleValue.ByteArrayVal(de.marcely.notifsyncer.utils.Utils.asBinary(o))
+            } catch (_: Exception) { null }
+        }
+        is android.graphics.drawable.Icon -> {
+            try {
+                val bytes = de.marcely.notifsyncer.utils.Utils.asBitmapBinary(o, de.marcely.notifsyncer.MessengerApp.instance)
+                BundleValue.ByteArrayVal(bytes)
+            } catch (_: Exception) { null }
+        }
+        is android.content.pm.ApplicationInfo -> {
+            BundleValue.StringVal(o.packageName)
+        }
         else -> {
-            Log.w("SerializedBundle", "Unsupported value type: ${o::class.java.name}")
-            null
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && o is android.app.Person) {
+                BundleValue.StringVal(o.name?.toString() ?: "")
+            } else {
+                null
+            }
         }
     }
 
@@ -95,7 +113,18 @@ data class SerializedBundle(
             is BundleValue.IntArrayVal -> bundle.putIntArray(k, v.value)
             is BundleValue.LongArrayVal -> bundle.putLongArray(k, v.value)
             is BundleValue.StringListVal -> bundle.putStringArray(k, v.value.toTypedArray())
-            is BundleValue.ValueListVal -> bundle.putStringArray(k, v.value.map { unwrap(it).toString() }.toTypedArray())
+            is BundleValue.ValueListVal -> {
+                val unwrappedList = v.value.map(::unwrap)
+                if (unwrappedList.all { it is Bundle }) {
+                    @Suppress("UNCHECKED_CAST")
+                    bundle.putParcelableArrayList(k, ArrayList(unwrappedList as List<Bundle>))
+                } else if (unwrappedList.all { it is String }) {
+                    @Suppress("UNCHECKED_CAST")
+                    bundle.putStringArrayList(k, ArrayList(unwrappedList as List<String>))
+                } else {
+                    bundle.putStringArray(k, unwrappedList.map { it.toString() }.toTypedArray())
+                }
+            }
             is BundleValue.BundleVal -> bundle.putBundle(k, v.value.build())
         }
     }

@@ -89,10 +89,6 @@ object Utils {
 
     fun asBitmapBinary(drawable: Drawable): ByteArray {
         val b = asBitmap(drawable)
-        val canvas = Canvas(b)
-        drawable.setBounds(0, 0, b.width, b.height)
-        drawable.draw(canvas)
-
         val bytes = asBinary(b)
         b.recycle()
         return bytes
@@ -108,10 +104,14 @@ object Utils {
             256f / max(width, height)
         } else 1f
 
-        val targetWidth = (width * scale).toInt()
-        val targetHeight = (height * scale).toInt()
+        val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+        val targetHeight = (height * scale).toInt().coerceAtLeast(1)
 
-        return createBitmap(targetWidth, targetHeight)
+        val bitmap = createBitmap(targetWidth, targetHeight)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, targetWidth, targetHeight)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     @JvmStatic

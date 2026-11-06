@@ -14,6 +14,12 @@ import kotlinx.coroutines.*
 import java.util.UUID
 
 class MessengerApp : Application() {
+    companion object {
+        @Volatile
+        lateinit var instance: MessengerApp
+            private set
+    }
+
     val connectionManagerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
@@ -31,6 +37,7 @@ class MessengerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null) ?: run {

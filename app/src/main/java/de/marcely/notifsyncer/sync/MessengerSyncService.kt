@@ -389,8 +389,9 @@ class MessengerSyncService : NotificationListenerService() {
         }
 
         scope.launch(Dispatchers.Default) {
-            delay(1000)
+            delay(500)
             try {
+                sendProcessor.reset()
                 val active = try { activeNotifications } catch (e: Exception) { null }
                 Log.i("SyncService", "Processing bulk sync for ${active?.size ?: 0} notifications")
 

@@ -38,7 +38,8 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
         val notifState = notifications.get(event.packageName, event.notificationId)
 
         if (notifState == null) {
-            Log.w("SyncService", ">>> Received delta for ${event.packageName} | ${event.notificationId} | NOT FOUND")
+            Log.w("SyncService", ">>> Received delta for ${event.packageName} | ${event.notificationId} | NOT FOUND - Requesting re-sync")
+            (service.application as? de.marcely.notifsyncer.MessengerApp)?.connectionManager?.sendEvent(NetPacket.RequestAll)
             return
         }
 
