@@ -129,6 +129,15 @@ object OverlayVoiceTranslations {
         }
     }
 
+    fun getYourMessageText(text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Deine Nachricht: $text"
+            "fr" -> "Votre message : $text"
+            "es" -> "Tu mensaje: $text"
+            else -> "Your message: $text"
+        }
+    }
+
     fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
         val isPhone = isPhoneNumber(displayName)
         return when (getLang(tts, speechLanguages)) {

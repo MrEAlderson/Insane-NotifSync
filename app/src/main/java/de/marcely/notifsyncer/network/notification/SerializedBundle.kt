@@ -72,11 +72,18 @@ data class SerializedBundle(
             BundleValue.StringVal(o.packageName)
         }
         else -> {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && o is android.app.Person) {
-                BundleValue.StringVal(o.name?.toString() ?: "")
-            } else {
-                null
+            var bundleResult: BundleValue? = null
+            try {
+                val method = o.javaClass.getMethod("toBundle")
+                val b = method.invoke(o) as? Bundle
+                if (b != null) {
+                    bundleResult = BundleValue.BundleVal(from(b))
+                }
+            } catch (_: Exception) {}
+            if (bundleResult == null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && o is android.app.Person) {
+                bundleResult = BundleValue.StringVal(o.name?.toString() ?: "")
             }
+            bundleResult
         }
     }
 

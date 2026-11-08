@@ -235,11 +235,11 @@ fun AndroidAutoNotificationCard(
         }
     }
 
-    var localMessages by remember(item.key) {
-        val initial = if (item.messages.isNotEmpty()) {
-            item.messages.toMutableList()
+    val incomingMessages = remember(item.messages, item.text, item.postTime, item.title, item.appName) {
+        if (item.messages.isNotEmpty()) {
+            item.messages
         } else if (item.text.isNotBlank()) {
-            mutableListOf(
+            listOf(
                 OverlayConversationMessage(
                     sender = if (item.title.isNotBlank()) item.title else item.appName,
                     text = item.text,
@@ -248,9 +248,16 @@ fun AndroidAutoNotificationCard(
                 )
             )
         } else {
-            mutableListOf()
+            emptyList()
         }
-        mutableStateOf(initial.toList())
+    }
+
+    var userReplies by remember(item.key) { mutableStateOf<List<OverlayConversationMessage>>(emptyList()) }
+
+    val localMessages = remember(incomingMessages, userReplies) {
+        (incomingMessages + userReplies)
+            .distinctBy { "${it.sender}_${it.text}_${it.timestamp}" }
+            .sortedBy { it.timestamp }
     }
 
     val displayMessages = remember(localMessages) {
@@ -527,7 +534,7 @@ fun AndroidAutoNotificationCard(
                         timestamp = System.currentTimeMillis(),
                         isFromUser = true
                     )
-                    localMessages = (localMessages + newMsg).toMutableList()
+                    userReplies = userReplies + newMsg
                     replySentFeedback = false
                     replyAction?.onPerform(text)
                 }
@@ -538,7 +545,7 @@ fun AndroidAutoNotificationCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (showListenButton) {
+                if (showListenButton && !(replaceTextWithVoice && isReplying)) {
                     Button(
                         onClick = {
                             if (isListeningConvo) {
@@ -546,16 +553,19 @@ fun AndroidAutoNotificationCard(
                                     tts?.stop()
                                 } catch (_: Exception) {}
                                 isListeningConvo = false
-                                //playSound(SoundType.INVERTED_BLINK)
                             } else {
-                                if (unreadReceivedMessages.isNotEmpty()) {
+                                val messagesToSpeak = if (unreadReceivedMessages.isNotEmpty()) unreadReceivedMessages else localMessages.filter { !it.isFromUser }
+                                if (messagesToSpeak.isNotEmpty()) {
                                     isListeningConvo = true
-                                    //playSound(SoundType.BLINK)
                                     val activeTts = getOrCreateTts()
-                                    val textToSpeak = unreadReceivedMessages.joinToString(". ") { msg ->
-                                        val sender = if (!msg.sender.isNullOrBlank() && msg.sender != "You") OverlayVoiceTranslations.getSays(msg.sender, activeTts, speechLanguages) else ""
-                                        if (sender.isNotBlank()) "$sender: ${msg.text}" else msg.text
-                                    }
+                                    val firstMsg = messagesToSpeak.first()
+                                    val mainSender = firstMsg.sender?.takeIf { it.isNotBlank() && it != "You" }
+                                        ?: item.title.takeIf { it.isNotBlank() }
+                                        ?: item.appName
+                                    val header = if (mainSender.isNotBlank()) OverlayVoiceTranslations.getSays(mainSender, activeTts, speechLanguages) else ""
+                                    val body = messagesToSpeak.joinToString(". ") { it.text }
+                                    val textToSpeak = if (header.isNotBlank()) "$header: $body" else body
+
                                     activeTts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                                         override fun onStart(utteranceId: String?) {}
                                         override fun onDone(utteranceId: String?) {
@@ -615,6 +625,13 @@ fun AndroidAutoNotificationCard(
                                 onInputFocusChanged(true)
 
                                 if (replaceTextWithVoice) {
+                                    if (isListeningConvo) {
+                                        try {
+                                            tts?.stop()
+                                        } catch (_: Exception) {}
+                                        isListeningConvo = false
+                                    }
+
                                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                         Toast.makeText(context, "Please grant Microphone permission for voice replies", Toast.LENGTH_LONG).show()
                                         voiceState = VoiceState.IDLE
@@ -631,48 +648,10 @@ fun AndroidAutoNotificationCard(
                                                 override fun onRmsChanged(rmsdB: Float) {}
                                                 override fun onBufferReceived(buffer: ByteArray?) {}
                                                 override fun onEndOfSpeech() {
-                                                    val silenceDuration = System.currentTimeMillis() - lastSpeechTime
-                                                    if (silenceDuration < 3000L && speechRecognizer != null) {
-                                                        try {
-                                                            val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
-                                                            val allLangs = speechLanguages.filter { it.isNotBlank() }.joinToString(",")
-                                                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang)
-                                                                if (allLangs.isNotBlank()) {
-                                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, allLangs)
-                                                                }
-                                                                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-                                                                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                                                                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
-                                                                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
-                                                            }
-                                                            speechRecognizer?.startListening(intent)
-                                                            return
-                                                        } catch (_: Exception) {}
-                                                    }
-
-                                                    playSound(SoundType.INVERTED_BLINK)
-                                                    try {
-                                                        recognizer.destroy()
-                                                    } catch (_: Exception) {}
-                                                    speechRecognizer = null
-
-                                                    val activeTts = getOrCreateTts()
-                                                    if (replyText.isNotBlank()) {
-                                                        voiceState = VoiceState.CONFIRMING
-                                                        val displayName = item.title.takeIf { it.isNotBlank() && it != item.appName } ?: item.appName
-                                                        val prompt = OverlayVoiceTranslations.getConfirmPrompt(displayName, replyText, activeTts, speechLanguages)
-                                                        speakText(prompt, TextToSpeech.QUEUE_FLUSH, null)
-                                                    } else {
-                                                        speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                                        voiceState = VoiceState.IDLE
-                                                        replyText = ""
-                                                        isReplying = false
-                                                        onInputFocusChanged(false)
-                                                    }
+                                                    // Audio input ended; speech recognition results arrive in onResults / onError
                                                 }
                                                 override fun onError(error: Int) {
+                                                    if (voiceState == VoiceState.CONFIRMING) return
                                                     playSound(SoundType.INVERTED_BLINK)
                                                     try {
                                                         recognizer.destroy()
@@ -685,13 +664,39 @@ fun AndroidAutoNotificationCard(
                                                         Toast.makeText(context, "Voice recognition error ($error).", Toast.LENGTH_SHORT).show()
                                                     }
 
-                                                    voiceState = VoiceState.IDLE
+                                                    if (replyText.isBlank()) {
+                                                        val activeTts = getOrCreateTts()
+                                                        speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
+                                                        voiceState = VoiceState.IDLE
+                                                        isReplying = false
+                                                        onInputFocusChanged(false)
+                                                    }
                                                 }
                                                 override fun onResults(results: Bundle?) {
                                                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                                    if (!matches.isNullOrEmpty()) {
-                                                        replyText = replaceSpokenEmojis(matches[0])
+                                                    val textResult = matches?.firstOrNull()?.let { replaceSpokenEmojis(it) }
+                                                    if (!textResult.isNullOrBlank()) {
+                                                        replyText = textResult
                                                         lastSpeechTime = System.currentTimeMillis()
+                                                        playSound(SoundType.INVERTED_BLINK)
+                                                        try { recognizer.destroy() } catch (_: Exception) {}
+                                                        speechRecognizer = null
+
+                                                        val activeTts = getOrCreateTts()
+                                                        voiceState = VoiceState.CONFIRMING
+                                                        val prompt = OverlayVoiceTranslations.getYourMessageText(replyText, activeTts, speechLanguages)
+                                                        speakText(prompt, TextToSpeech.QUEUE_FLUSH, null)
+                                                    } else if (replyText.isBlank()) {
+                                                        playSound(SoundType.INVERTED_BLINK)
+                                                        try { recognizer.destroy() } catch (_: Exception) {}
+                                                        speechRecognizer = null
+
+                                                        val activeTts = getOrCreateTts()
+                                                        speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
+                                                        voiceState = VoiceState.IDLE
+                                                        replyText = ""
+                                                        isReplying = false
+                                                        onInputFocusChanged(false)
                                                     }
                                                 }
                                                 override fun onPartialResults(results: Bundle?) {

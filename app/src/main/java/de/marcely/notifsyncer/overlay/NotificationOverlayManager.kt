@@ -127,11 +127,12 @@ class NotificationOverlayManager(private val context: Context) {
         if (extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
 
         val service = syncService
-        if (service != null && service.receiveProcessor.contains(sbn.packageName, sbn.id)) {
+        val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
+        if (service != null && service.receiveProcessor.contains(sbn.packageName, notifId)) {
             return true
         }
 
-        if (_rawNotifications.value.values.any { it.isRemote && it.packageName == sbn.packageName && it.notificationId == sbn.id }) {
+        if (_rawNotifications.value.values.any { it.isRemote && it.packageName == sbn.packageName && it.notificationId == notifId }) {
             return true
         }
 
@@ -341,10 +342,11 @@ class NotificationOverlayManager(private val context: Context) {
             text = text
         )
 
+        val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
         val item = OverlayNotificationItem(
             key = key,
             packageName = sbn.packageName,
-            notificationId = sbn.id,
+            notificationId = notifId,
             appName = getAppName(sbn.packageName),
             appIcon = appIcon,
             avatarBitmap = avatarBitmap,

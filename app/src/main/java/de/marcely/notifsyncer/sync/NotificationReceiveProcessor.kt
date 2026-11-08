@@ -10,16 +10,14 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
     private val notifications = NotificationsContainer()
 
     fun handle(event: NetPacket.NotificationAbsolute) {
-        // remove old one if it still exists
-        remove(event.packageName, event.notificationId)
-
-        // create notification cache state
+        // create or update notification cache state
         val notifState = notifications.getOrCreate(
             event.packageName,
             event.notificationId,
             { event.branding }
         )
         notifState.channelId = event.channelId
+        notifState.props.clear()
         notifState.props.addAll(event.props)
 
         val app = service.application as? de.marcely.notifsyncer.MessengerApp

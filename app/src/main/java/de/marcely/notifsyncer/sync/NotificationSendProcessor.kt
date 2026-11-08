@@ -23,9 +23,10 @@ class NotificationSendProcessor(private val context: Context) {
 
     @Synchronized
     fun compute(sbn: StatusBarNotification): NetPacket? {
+        val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
         val notifState = notifications.getOrCreate(
             sbn.packageName,
-            sbn.id,
+            notifId,
             { AppBranding.from(sbn.packageName, context) })
 
         val current = notifState.props
@@ -34,7 +35,7 @@ class NotificationSendProcessor(private val context: Context) {
         readPropsInto(sbn, current)
 
         return if (isNew)
-            constructAbsolute(sbn, notifState)
+            constructAbsolute(sbn, notifState, notifId)
         else
             constructDelta(notifState, old)
     }
@@ -47,7 +48,11 @@ class NotificationSendProcessor(private val context: Context) {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun constructAbsolute(sbn: StatusBarNotification, state: NotificationsContainer.NotificationState): NetPacket.NotificationAbsolute {
+    private fun constructAbsolute(
+        sbn: StatusBarNotification,
+        state: NotificationsContainer.NotificationState,
+        notifId: Int
+    ): NetPacket.NotificationAbsolute {
         val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             sbn.notification.channelId ?: "default"
         } else "default"
@@ -55,7 +60,7 @@ class NotificationSendProcessor(private val context: Context) {
         Log.i("SyncService", ">>> SENDING NEW: ${sbn.packageName} | Title: ${state.branding.name}")
         return NetPacket.NotificationAbsolute(
             packageName = sbn.packageName,
-            notificationId = sbn.id,
+            notificationId = notifId,
             branding = state.branding,
             channelId = channelId,
             props = state.props.asCollection()

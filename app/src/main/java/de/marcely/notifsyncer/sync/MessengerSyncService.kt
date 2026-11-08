@@ -267,20 +267,37 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     private fun handleRemoteAction(request: NetPacket.NotificationActionRequest) {
-        if (!isListenerConnected) return
         val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return
-        val sbn = activeNotifs.find { it.packageName == request.packageName && it.id == request.notificationId } ?: return
+        val sbn = activeNotifs.find {
+            it.packageName == request.packageName &&
+            (de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(it) == request.notificationId || it.id == request.notificationId)
+        } ?: activeNotifs.find { it.packageName == request.packageName } ?: return
         val actions = sbn.notification.actions ?: return
         val action = actions.getOrNull(request.actionIndex) ?: return
 
         try {
             if (request.replyText != null && action.remoteInputs != null && action.remoteInputs.isNotEmpty()) {
-                val remoteInput = action.remoteInputs.find { it.resultKey != null } ?: action.remoteInputs[0]
-                val bundle = android.os.Bundle().apply {
-                    putCharSequence(remoteInput.resultKey ?: "reply_text", request.replyText)
+                val intent = Intent().apply {
+                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 }
-                val intent = Intent()
+                val bundle = android.os.Bundle()
+                for (remoteInput in action.remoteInputs) {
+                    val key = remoteInput.resultKey
+                    if (key != null) {
+                        bundle.putCharSequence(key, request.replyText)
+                    }
+                }
+                if (bundle.isEmpty && action.remoteInputs.isNotEmpty()) {
+                    val key = action.remoteInputs[0].resultKey ?: "reply_text"
+                    bundle.putCharSequence(key, request.replyText)
+                }
+
                 android.app.RemoteInput.addResultsToIntent(action.remoteInputs, intent, bundle)
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    android.app.RemoteInput.setResultsSource(intent, android.app.RemoteInput.SOURCE_FREE_FORM_INPUT)
+                }
+
                 action.actionIntent.send(this, 0, intent)
             } else {
                 action.actionIntent.send()
@@ -302,7 +319,8 @@ class MessengerSyncService : NotificationListenerService() {
             try {
                 if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
                     if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
-                        app.connectionManager.sendEvent(NetPacket.NotificationRemoved(sbn.packageName, sbn.id))
+                        val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
+                        app.connectionManager.sendEvent(NetPacket.NotificationRemoved(sbn.packageName, notifId))
                     }
                 }
             } catch (e: Exception) {

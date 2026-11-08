@@ -13,7 +13,19 @@ import androidx.core.graphics.createBitmap
 import dev.rikka.tools.refine.Refine
 import java.io.ByteArrayOutputStream
 
+import android.service.notification.StatusBarNotification
+
 object Utils {
+
+    @JvmStatic
+    fun getNotificationUniqueId(sbn: StatusBarNotification): Int {
+        val tag = sbn.tag
+        return if (!tag.isNullOrEmpty()) {
+            (tag + "_" + sbn.id).hashCode()
+        } else {
+            sbn.id
+        }
+    }
 
     @JvmStatic
     @Throws(IllegalArgumentException::class)
