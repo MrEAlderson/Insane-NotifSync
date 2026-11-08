@@ -206,8 +206,14 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     private fun openDestinationInMaps(context: Context, urlOrText: String) {
+        val uri = parseMapsUri(urlOrText)
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https" && scheme != "geo") {
+            Log.w("DestinationSharing", "Rejected unsafe URI scheme: $scheme")
+            return
+        }
+
         try {
-            val uri = parseMapsUri(urlOrText)
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 setPackage("com.google.android.apps.maps")
@@ -216,7 +222,6 @@ class DestinationSharingManager(private val app: MessengerApp) {
         } catch (e: Exception) {
             Log.w("DestinationSharing", "Google Maps package launch failed, trying fallback ACTION_VIEW", e)
             try {
-                val uri = parseMapsUri(urlOrText)
                 val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }

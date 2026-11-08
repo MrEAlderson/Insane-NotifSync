@@ -51,6 +51,11 @@ class DestinationShareActivity : ComponentActivity() {
         }
 
         if (targetDeviceId != null) {
+            if (!app.securityManager.isDeviceAuthorized(targetDeviceId)) {
+                Toast.makeText(this, "Target device is not authorized.", Toast.LENGTH_SHORT).show()
+                finish()
+                return
+            }
             val targetDeviceName = app.securityManager.getDeviceName(targetDeviceId)
             app.destinationSharingManager.queueDestination(targetDeviceId, sharedText)
             Toast.makeText(this, "Destination queued for $targetDeviceName", Toast.LENGTH_SHORT).show()

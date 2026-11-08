@@ -353,7 +353,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 sentNonce = null // Consume nonce immediately to prevent replay
                 if (key != null && nonce != null) {
                     val expectedSig = app.securityManager.signNonce(nonce, key)
-                    if (event.signature == expectedSig) {
+                    val sigBytes = event.signature.toByteArray(Charsets.UTF_8)
+                    val expectedBytes = expectedSig.toByteArray(Charsets.UTF_8)
+                    if (java.security.MessageDigest.isEqual(sigBytes, expectedBytes)) {
                         currentPeerId = event.deviceId
                         currentPeerKey = key
                         isPeerVerified = true

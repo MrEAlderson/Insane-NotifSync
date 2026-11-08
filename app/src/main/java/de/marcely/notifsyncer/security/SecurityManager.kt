@@ -218,7 +218,7 @@ class SecurityManager(context: Context) {
                     ((hash[1].toLong() and 0xFFL) shl 16) or
                     ((hash[2].toLong() and 0xFFL) shl 8) or
                     (hash[3].toLong() and 0xFFL)
-        val pin = value % 1000000L
+        val pin = kotlin.math.abs(value) % 1000000L
         return pin.toString().padStart(6, '0')
     }
 }

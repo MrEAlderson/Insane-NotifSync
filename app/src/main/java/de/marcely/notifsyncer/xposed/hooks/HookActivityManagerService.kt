@@ -44,10 +44,35 @@ class HookActivityManagerService(init: XposedInit, hookClass: Class<*>) : Abstra
         val filter = IntentFilter("de.marcely.notifsyncer.ACTION_REQUEST_BINDER")
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                val callingPackage = try {
+                    val method = BroadcastReceiver::class.java.getDeclaredMethod("getSendingPackage")
+                    method.isAccessible = true
+                    method.invoke(this) as? String
+                } catch (_: Exception) {
+                    null
+                }
+
+                val callingUid = try {
+                    val method = BroadcastReceiver::class.java.getDeclaredMethod("getSendingUid")
+                    method.isAccessible = true
+                    method.invoke(this) as? Int
+                } catch (_: Exception) {
+                    null
+                }
+
+                val pm = context.packageManager
+                val packages = callingUid?.let { pm.getPackagesForUid(it) }
+
+                val isAuthorized = callingPackage == HookActivityThread.OUR_PACKAGE_NAME ||
+                        (packages != null && packages.contains(HookActivityThread.OUR_PACKAGE_NAME))
+
+                if (!isAuthorized) {
+                    Log.w("HookActivityManagerService", "Denied binder request from unauthorized broadcast sender (pkg=$callingPackage, uid=$callingUid)")
+                    return
+                }
+
                 val extras = getResultExtras(true)
-
                 extras.putBinder("service_binder", init.service)
-
                 setResultExtras(extras)
             }
         }
