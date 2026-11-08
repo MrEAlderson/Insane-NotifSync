@@ -298,7 +298,7 @@ class NotificationOverlayService : Service() {
             }
 
             app.overlayManager.checkConsistency()
-            app.overlayManager.markAllAsSeen()
+            app.overlayManager.setOverlayOpen(true)
             setupPanelParams()
 
             if (!Settings.canDrawOverlays(this)) {
@@ -328,6 +328,7 @@ class NotificationOverlayService : Service() {
             }
         } else {
             isPanelExpanded = false
+            app.overlayManager.setOverlayOpen(false)
             scope.launch {
                 delay(300)
                 if (!isPanelExpanded && isPanelAdded && panelComposeView != null) {

@@ -255,8 +255,21 @@ fun AndroidAutoNotificationCard(
     var userReplies by remember(item.key) { mutableStateOf<List<OverlayConversationMessage>>(emptyList()) }
 
     val localMessages = remember(incomingMessages, userReplies) {
-        (incomingMessages + userReplies)
-            .distinctBy { "${it.sender}_${it.text}_${it.timestamp}" }
+        val pendingReplies = mutableListOf<OverlayConversationMessage>()
+        val incomingCounts = incomingMessages.groupingBy { it.text.trim().lowercase() }.eachCount().toMutableMap()
+
+        for (reply in userReplies) {
+            val key = reply.text.trim().lowercase()
+            val count = incomingCounts.getOrDefault(key, 0)
+            if (count > 0) {
+                incomingCounts[key] = count - 1
+            } else {
+                pendingReplies.add(reply)
+            }
+        }
+
+        (incomingMessages + pendingReplies)
+            .distinctBy { "${if (it.isFromUser) "user" else (it.sender ?: "")}_${it.text.trim()}_${it.timestamp}" }
             .sortedBy { it.timestamp }
     }
 

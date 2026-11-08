@@ -47,6 +47,11 @@ class NotificationOverlayManager(private val context: Context) {
     private val _unseenKeys = MutableStateFlow<Set<String>>(emptySet())
     val unseenKeys: StateFlow<Set<String>> = _unseenKeys
 
+    private val _isOverlayOpen = MutableStateFlow(false)
+    val isOverlayOpen: StateFlow<Boolean> = _isOverlayOpen
+
+    private val pendingOpenReceipts = ConcurrentHashMap<String, Long>()
+
     private var lastRebindAttemptTime = 0L
 
     var syncService: MessengerSyncService? = null
@@ -230,8 +235,56 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     @Synchronized
+    fun setOverlayOpen(open: Boolean) {
+        if (open) {
+            _isOverlayOpen.value = true
+            markAllAsSeen()
+        } else {
+            val closeTime = System.currentTimeMillis()
+            _isOverlayOpen.value = false
+
+            val keysToMarkUnseen = mutableListOf<String>()
+            val iterator = pendingOpenReceipts.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val timeReceived = entry.value
+                if (closeTime - timeReceived < 2000L) {
+                    keysToMarkUnseen.add(entry.key)
+                }
+                iterator.remove()
+            }
+
+            if (keysToMarkUnseen.isNotEmpty()) {
+                val unseen = _unseenKeys.value.toMutableSet()
+                unseen.addAll(keysToMarkUnseen)
+                _unseenKeys.value = unseen
+            }
+        }
+    }
+
+    @Synchronized
     fun markAllAsSeen() {
         _unseenKeys.value = emptySet()
+        pendingOpenReceipts.clear()
+    }
+
+    @Synchronized
+    private fun handleIncomingNotificationKey(key: String) {
+        val now = System.currentTimeMillis()
+        if (!_isOverlayOpen.value) {
+            pendingOpenReceipts.remove(key)
+            val unseen = _unseenKeys.value.toMutableSet()
+            unseen.add(key)
+            _unseenKeys.value = unseen
+        } else {
+            pendingOpenReceipts[key] = now
+            scope.launch {
+                kotlinx.coroutines.delay(2000L)
+                if (_isOverlayOpen.value && pendingOpenReceipts[key] == now) {
+                    pendingOpenReceipts.remove(key)
+                }
+            }
+        }
     }
 
     @Suppress("DEPRECATION", "UNCHECKED_CAST")
@@ -270,7 +323,7 @@ class NotificationOverlayManager(private val context: Context) {
                 }
             }
         } catch (_: Exception) {}
-        return result
+        return result.distinctBy { "${if (it.isFromUser) "user" else (it.sender ?: "")}_${it.text.trim()}_${it.timestamp}" }
     }
 
     @Synchronized
@@ -365,15 +418,10 @@ class NotificationOverlayManager(private val context: Context) {
         )
 
         val updatedMap = _rawNotifications.value.toMutableMap()
-        val isNew = !updatedMap.containsKey(key)
         updatedMap[key] = item
         _rawNotifications.value = updatedMap
 
-        if (isNew) {
-            val unseen = _unseenKeys.value.toMutableSet()
-            unseen.add(key)
-            _unseenKeys.value = unseen
-        }
+        handleIncomingNotificationKey(key)
     }
 
     @Synchronized
@@ -485,15 +533,10 @@ class NotificationOverlayManager(private val context: Context) {
         )
 
         val updatedMap = _rawNotifications.value.toMutableMap()
-        val isNew = !updatedMap.containsKey(key)
         updatedMap[key] = item
         _rawNotifications.value = updatedMap
 
-        if (isNew) {
-            val unseen = _unseenKeys.value.toMutableSet()
-            unseen.add(key)
-            _unseenKeys.value = unseen
-        }
+        handleIncomingNotificationKey(key)
     }
 
     @Synchronized
@@ -504,6 +547,7 @@ class NotificationOverlayManager(private val context: Context) {
 
     @Synchronized
     private fun removeKey(key: String) {
+        pendingOpenReceipts.remove(key)
         val updatedMap = _rawNotifications.value.toMutableMap()
         if (updatedMap.remove(key) != null) {
             _rawNotifications.value = updatedMap
