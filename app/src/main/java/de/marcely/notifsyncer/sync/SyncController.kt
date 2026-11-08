@@ -115,17 +115,15 @@ class SyncController(private val context: Context) {
     private fun startSync() {
         Log.d("SyncController", "Auto-starting sync and connect all")
         acquireWifiLock()
-        acquireMulticastLock()
         app.connectionManager.connectAll()
     }
 
     fun startManualDiscovery() {
         acquireWifiLock()
-        acquireMulticastLock()
         app.connectionManager.connectAll()
     }
 
-    private fun acquireWifiLock() {
+    fun acquireWifiLock() {
         try {
             if (wifiLock == null) {
                 val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -142,11 +140,11 @@ class SyncController(private val context: Context) {
         }
     }
 
-    private fun releaseWifiLock() {
+    fun releaseWifiLock() {
         if (wifiLock?.isHeld == true) wifiLock?.release()
     }
 
-    private fun acquireMulticastLock() {
+    fun acquireMulticastLock() {
         try {
             if (multicastLock == null) {
                 multicastLock = wifiManager.createMulticastLock("NotifSyncer:MulticastLock").apply {
@@ -159,7 +157,7 @@ class SyncController(private val context: Context) {
         }
     }
 
-    private fun releaseMulticastLock() {
+    fun releaseMulticastLock() {
         try {
             if (multicastLock?.isHeld == true) multicastLock?.release()
         } catch (e: Exception) {

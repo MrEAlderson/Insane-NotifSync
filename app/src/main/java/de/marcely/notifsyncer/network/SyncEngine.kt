@@ -319,7 +319,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         keepAliveJob?.cancel()
         keepAliveJob = scope.launch {
             while (isActive) {
-                delay(10.seconds)
+                delay(30.seconds)
                 if (clientSocket?.isClosed == false) {
                     sendEventInternal(NetPacket.Ping)
                 }

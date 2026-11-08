@@ -25,8 +25,13 @@ object BitmapSerializer : KSerializer<Bitmap> {
         }
 
         val stream = ByteArrayOutputStream()
-        // PNG ist verlustfrei und erhält Alpha-Kanäle
-        safeBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+        safeBitmap.compress(format, 85, stream)
 
         if (safeBitmap != value) {
             safeBitmap.recycle()

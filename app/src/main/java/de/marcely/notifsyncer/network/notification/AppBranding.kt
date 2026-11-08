@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.network.notification
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.util.LruCache
 import de.marcely.notifsyncer.utils.Utils
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
@@ -15,9 +16,12 @@ data class AppBranding(
 ) {
 
     companion object {
+        private val cache = LruCache<String, AppBranding>(50)
 
         @JvmStatic
         fun from(pkg: String, context: Context): AppBranding {
+            cache.get(pkg)?.let { return it }
+
             val pm = context.packageManager
 
             val appName = try {
@@ -28,7 +32,13 @@ data class AppBranding(
                 Utils.asBitmap(pm.getApplicationIcon(pkg))
             } catch (_: Exception) { null }
 
-            return AppBranding(pkg, appName, icon)
+            val branding = AppBranding(pkg, appName, icon)
+            cache.put(pkg, branding)
+            return branding
+        }
+
+        fun clearCache() {
+            cache.evictAll()
         }
     }
 }

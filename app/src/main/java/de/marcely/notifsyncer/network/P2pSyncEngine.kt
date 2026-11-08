@@ -120,6 +120,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
     fun startPairingDiscovery() {
         isPairingDiscoveryActive = true
+        app.syncController.acquireMulticastLock()
         val port = (serverSocket?.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
         app.nsdManagerHelper.registerService(port)
 
@@ -164,6 +165,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         pairingProbeJob?.cancel()
         pairingProbeJob = null
         app.nsdManagerHelper.stopDiscovery()
+        app.syncController.releaseMulticastLock()
         _discoveredPairingPeers.value = emptyList()
     }
 
@@ -238,6 +240,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private fun startDiscoveryLoop() {
         discoveryJob?.cancel()
         discoveryJob = scope.launch {
+            var retryDelaySeconds = 15L
             while (scope.isActive && !isIntentionalDisconnect) {
                 if (app.securityManager.getAuthorizedDevices().isNotEmpty() && !areAllDevicesConnected()) {
                     if (searchJob?.isActive != true) {
@@ -246,8 +249,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                         }
                         searchJob?.join()
                     }
+                    retryDelaySeconds = (retryDelaySeconds * 2).coerceAtMost(300L)
+                } else {
+                    retryDelaySeconds = 15L
                 }
-                delay(15.seconds)
+                delay(retryDelaySeconds.seconds)
             }
         }
     }
@@ -260,6 +266,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         }
 
         updateStatus(ConnectionStatus.Scanning)
+        app.syncController.acquireMulticastLock()
 
         // 1. Fast parallel TCP probe of candidate gateway & hotspot IPs
         val candidateIps = app.nsdManagerHelper.getProbingCandidateIps()
@@ -304,6 +311,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         } finally {
             probeJobs.forEach { it.cancel() }
             app.nsdManagerHelper.stopDiscovery()
+            app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()
             }
@@ -317,6 +325,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         }
 
         updateStatus(ConnectionStatus.Scanning)
+        app.syncController.acquireMulticastLock()
         val now = System.currentTimeMillis()
         failedConnections.entries.removeIf { now - it.value > RETRY_COOLDOWN_MS * 2 }
 
@@ -370,6 +379,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         } finally {
             probeJobs.forEach { it.cancel() }
             app.nsdManagerHelper.stopDiscovery()
+            app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()
             }
