@@ -95,6 +95,15 @@ class SettingsManager(private val context: Context) {
     val overlaySimpleNotificationCenterFlow = MutableStateFlow(prefs.getBoolean("overlay_simple_notif_center", false))
     val overlayReplaceTextWithVoiceFlow = MutableStateFlow(prefs.getBoolean("overlay_replace_text_with_voice", false))
     val overlaySpeechLanguageFlow = MutableStateFlow(prefs.getString("overlay_speech_language", "") ?: "")
+    val overlayTtsVolumeFlow = MutableStateFlow(overlayTtsVolume)
+
+    var overlayTtsVolume: Float
+        get() = prefs.getFloat("overlay_tts_volume", 1.5f)
+        set(value) {
+            prefs.edit().putFloat("overlay_tts_volume", value).apply()
+            overlayTtsVolumeFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 
     var overlayHideNonConversations: Boolean
         get() = prefs.getBoolean("overlay_hide_non_conversations", true)

@@ -53,8 +53,19 @@ data class OverlayNotificationItem(
     val actions: List<OverlayNotificationAction> = emptyList(),
     val messages: List<OverlayConversationMessage> = emptyList(),
     val sbn: StatusBarNotification? = null,
-    val remoteState: NotificationsContainer.NotificationState? = null
-)
+    val remoteState: NotificationsContainer.NotificationState? = null) {
+
+    fun getDedupeId(): String {
+        val id = StringBuilder()
+            .append(this.packageName)
+            .append('_')
+            .append(this.notificationId)
+            .append('_')
+            .append(this.title.trim())
+
+        return id.toString()
+    }
+}
 
 data class OverlayNotificationAction(
     val title: String,

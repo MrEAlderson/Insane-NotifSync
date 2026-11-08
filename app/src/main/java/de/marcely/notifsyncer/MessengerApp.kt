@@ -1,5 +1,6 @@
 package de.marcely.notifsyncer
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -35,15 +36,21 @@ class MessengerApp : Application() {
     var isAppInForeground: Boolean = false
         private set
 
+    @SuppressLint("HardwareIds")
     override fun onCreate() {
         super.onCreate()
         instance = this
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        deviceId = prefs.getString("device_id", null) ?: run {
-            val id = UUID.randomUUID().toString()
-            prefs.edit().putString("device_id", id).apply()
-            id
+        val storedId = prefs.getString("device_id", null)
+
+        deviceId = if (!storedId.isNullOrEmpty()) {
+            storedId
+        } else {
+            val androidId = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "android"
+            val newId = "${androidId}_${UUID.randomUUID()}"
+            prefs.edit().putString("device_id", newId).apply()
+            newId
         }
 
         nsdManagerHelper = NsdManagerHelper(this)

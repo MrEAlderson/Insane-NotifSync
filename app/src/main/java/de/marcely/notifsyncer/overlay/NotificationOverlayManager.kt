@@ -99,7 +99,7 @@ class NotificationOverlayManager(private val context: Context) {
 
         val deduplicated = mutableMapOf<String, OverlayNotificationItem>()
         for (item in list.sortedByDescending { it.postTime }) {
-            val dedupeKey = "${item.packageName}_${item.title.trim()}"
+            val dedupeKey = item.getDedupeId()
             val existing = deduplicated[dedupeKey]
             if (existing == null) {
                 deduplicated[dedupeKey] = item

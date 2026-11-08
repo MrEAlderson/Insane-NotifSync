@@ -77,6 +77,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     @Volatile protected var currentPeerKey: SecretKey? = null
     @Volatile protected var pendingKey: ByteArray? = null
     @Volatile protected var pendingLocalEcKeyPair: java.security.KeyPair? = null
+    @Volatile protected open var isPairingDiscoveryActive = false
     @Volatile protected var isPairingUserInitiated = false
 
     @Volatile protected var sentNonce: String? = null
@@ -131,25 +132,40 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         val active = clientSocket
         if (active != null && !active.isClosed) {
             val activePeer = currentPeerId
+            if (isPeerVerified && isMeVerified) {
+                Log.d("SyncEngine", "Rejecting connection from $peerDeviceId: active verified connection already established with $activePeer")
+                try { out.close() } catch (_: Exception) {}
+                try { inp.cancel(null) } catch (_: Exception) {}
+                try { socket.close() } catch (_: Exception) {}
+                return false
+            }
+
             if (activePeer == peerDeviceId) {
-                // Duplicate connection for the SAME peer - apply deterministic tie-breaking:
-                // Device with lexicographically higher device ID prefers INCOMING.
-                // Device with lower device ID prefers OUTGOING.
-                val preferIncoming = app.effectiveDeviceId > peerDeviceId
-                if (isIncoming == preferIncoming) {
-                    Log.d("SyncEngine", "Replacing active socket with preferred socket (isIncoming=$isIncoming) for peer $peerDeviceId")
-                    try { writeChannel?.close() } catch (_: Exception) {}
-                    try { readChannel?.cancel(null) } catch (_: Exception) {}
-                    try { active.close() } catch (_: Exception) {}
+                val winnerIsIncoming = peerDeviceId > app.effectiveDeviceId
+                if (isIncoming == winnerIsIncoming) {
+                    Log.d("SyncEngine", "Replacing pending socket with higher-priority socket (isIncoming=$isIncoming) for peer $peerDeviceId")
+                    val oldSocket = clientSocket
+                    val oldOut = writeChannel
+                    val oldIn = readChannel
+
+                    clientSocket = socket
+                    writeChannel = out
+                    readChannel = inp
+                    currentPeerId = peerDeviceId
+
+                    try { oldOut?.close() } catch (_: Exception) {}
+                    try { oldIn?.cancel(null) } catch (_: Exception) {}
+                    try { oldSocket?.close() } catch (_: Exception) {}
+                    return true
                 } else {
-                    Log.d("SyncEngine", "Rejecting duplicate socket (isIncoming=$isIncoming) for peer $peerDeviceId")
+                    Log.d("SyncEngine", "Rejecting lower-priority duplicate socket (isIncoming=$isIncoming) for peer $peerDeviceId")
                     try { out.close() } catch (_: Exception) {}
                     try { inp.cancel(null) } catch (_: Exception) {}
                     try { socket.close() } catch (_: Exception) {}
                     return false
                 }
-            } else if (activePeer != null && (isPeerVerified || connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.PairingRequested)) {
-                Log.w("SyncEngine", "Rejecting connection from $peerDeviceId: active connection already established with $activePeer")
+            } else {
+                Log.w("SyncEngine", "Rejecting connection from $peerDeviceId: active connection already in progress with $activePeer")
                 try { out.close() } catch (_: Exception) {}
                 try { inp.cancel(null) } catch (_: Exception) {}
                 try { socket.close() } catch (_: Exception) {}
@@ -189,7 +205,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 app.effectiveDeviceId,
-                Build.MODEL
+                Build.MODEL,
+                isProbe = false
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
@@ -231,9 +248,20 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 return
             }
 
+            if (firstEvent.isProbe) {
+                Log.d("SyncEngine", "Received probe Handshake from ${firstEvent.deviceId} (${firstEvent.deviceName}). Closing probe socket.")
+                delay(100.milliseconds)
+                return
+            }
+
             val remotePeerId = firstEvent.deviceId
-            if (targetDeviceId != null && remotePeerId != targetDeviceId) {
-                Log.d("SyncEngine", "Connected to peer $remotePeerId, but targeted device was $targetDeviceId. Closing socket.")
+            val isAuthorized = app.securityManager.isDeviceAuthorized(remotePeerId)
+            val isPairingActive = isPairingDiscoveryActive || isPairingUserInitiated ||
+                    connectionStatus.value is ConnectionStatus.PairingRequested ||
+                    connectionStatus.value is ConnectionStatus.Handshaking
+
+            if (!isAuthorized && !isPairingActive) {
+                Log.w("SyncEngine", "Rejecting connection from unauthorized peer $remotePeerId (${firstEvent.deviceName})")
                 return
             }
 

@@ -18,7 +18,8 @@ sealed class NetPacket {
         val magic: Int,
         val version: Int,
         val deviceId: String,
-        val deviceName: String
+        val deviceName: String,
+        val isProbe: Boolean = false
     ) : NetPacket() {
         override fun isProtocolEvent(): Boolean = true
     }

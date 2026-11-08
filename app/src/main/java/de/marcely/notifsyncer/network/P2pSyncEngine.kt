@@ -33,7 +33,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private var discoveryJob: Job? = null
     private var pairingProbeJob: Job? = null
     private var searchJob: Job? = null
-    @Volatile private var isPairingDiscoveryActive = false
+    @Volatile override var isPairingDiscoveryActive = false
     private val failedConnections = ConcurrentHashMap<String, Long>()
 
     data class PairingPeer(val host: String, val port: Int, val peerId: String, val peerName: String)
@@ -70,8 +70,6 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                                 continue
                             } else break
                         }
-                        val remoteHost = (clientSocket.remoteAddress as? InetSocketAddress)?.hostname
-                        Log.d("P2pSyncEngine", "Accepted connection from $remoteHost")
                         launch { handleConnection(clientSocket, isIncoming = true) }
                     }
                 }
@@ -141,15 +139,22 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
         )
 
-        // 2. Fast parallel candidate IP probing for headunits / Wi-Fi hotspots
+        // 2. Fast parallel candidate IP probing for headunits / Wi-Fi hotspots / emulators
         pairingProbeJob?.cancel()
         pairingProbeJob = scope.launch(Dispatchers.IO) {
-            val candidates = app.nsdManagerHelper.getProbingCandidateIps()
-            for (host in candidates) {
-                if (!isPairingDiscoveryActive) break
-                for (p in listOf(DEFAULT_PORT, DEFAULT_PORT + 1, DEFAULT_PORT + 2)) {
-                    probeTargetPeer(host, p)
+            while (isPairingDiscoveryActive && isActive) {
+                val candidates = app.nsdManagerHelper.getProbingCandidateIps()
+                coroutineScope {
+                    for (host in candidates) {
+                        launch {
+                            for (p in 0..4) {
+                                if (!isPairingDiscoveryActive) break
+                                probeTargetPeer(host, DEFAULT_PORT + p)
+                            }
+                        }
+                    }
                 }
+                delay(3.seconds)
             }
         }
     }
@@ -176,7 +181,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
-                Build.MODEL
+                Build.MODEL,
+                isProbe = true
             )
             val bytes = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             out.writeInt(bytes.size)
@@ -259,9 +265,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         val candidateIps = app.nsdManagerHelper.getProbingCandidateIps()
         val probeJobs = candidateIps.map { host ->
             scope.launch(Dispatchers.IO) {
-                for (port in listOf(DEFAULT_PORT, DEFAULT_PORT + 1, DEFAULT_PORT + 2)) {
+                for (p in 0..4) {
                     if (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId) break
-                    tryConnectDirectly(host, port, targetDeviceId = targetDeviceId, timeoutMs = 800)
+                    tryConnectDirectly(host, DEFAULT_PORT + p, targetDeviceId = targetDeviceId, timeoutMs = 800)
                 }
             }
         }
@@ -299,7 +305,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             probeJobs.forEach { it.cancel() }
             app.nsdManagerHelper.stopDiscovery()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
-                updateStatus(ConnectionStatus.Idle)
+                onDisconnected()
             }
         }
     }
@@ -318,9 +324,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         val candidateIps = app.nsdManagerHelper.getProbingCandidateIps()
         val probeJobs = candidateIps.map { host ->
             scope.launch(Dispatchers.IO) {
-                for (port in listOf(DEFAULT_PORT, DEFAULT_PORT + 1, DEFAULT_PORT + 2)) {
+                for (p in 0..4) {
                     if (areAllDevicesConnected()) break
-                    tryConnectDirectly(host, port, timeoutMs = 800)
+                    tryConnectDirectly(host, DEFAULT_PORT + p, timeoutMs = 800)
                 }
             }
         }
@@ -328,13 +334,20 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         try {
             app.nsdManagerHelper.discoverServices(
                 onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
-                    if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected()) return@discoverServices
-                    if (connectedPeers.value.contains(peerId) || currentPeerId == peerId || connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.Connected) {
+                    if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected())
                         return@discoverServices
-                    }
+                    if (connectedPeers.value.contains(peerId) || currentPeerId == peerId)
+                        return@discoverServices
+                    if (connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.Connected)
+                        return@discoverServices
+                    val localAddrs = app.nsdManagerHelper.getLocalInetAddresses().map { it.hostAddress }
+                    if (host in localAddrs || host == "127.0.0.1" || host == "0.0.0.0")
+                        return@discoverServices
+
                     val key = "$host:$port"
                     val lastFail = failedConnections[key] ?: 0L
-                    if (System.currentTimeMillis() - lastFail < RETRY_COOLDOWN_MS) return@discoverServices
+                    if (System.currentTimeMillis() - lastFail < RETRY_COOLDOWN_MS)
+                        return@discoverServices
 
                     Log.d("P2pSyncEngine", "Discovered peer $peerName at $host:$port. Connecting...")
                     connectTo(host, port, peerName)
@@ -358,7 +371,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             probeJobs.forEach { it.cancel() }
             app.nsdManagerHelper.stopDiscovery()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
-                updateStatus(ConnectionStatus.Idle)
+                onDisconnected()
             }
         }
     }
@@ -389,7 +402,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     fun connectTo(host: String, port: Int, peerName: String? = null, onConnected: (() -> Unit)? = null) {
-        if (connectedPeers.value.isNotEmpty() || currentPeerId != null || connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Handshaking) {
+        val currentStatus = connectionStatus.value
+        if (connectedPeers.value.isNotEmpty() || currentStatus is ConnectionStatus.Connected || (currentStatus is ConnectionStatus.Handshaking && currentStatus.isAuthorized)) {
+            Log.d("P2pSyncEngine", "Skipping connectTo $host:$port - already connected or authorized handshake in progress.")
             return
         }
         scope.launch {

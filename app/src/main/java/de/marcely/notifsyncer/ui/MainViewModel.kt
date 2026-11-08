@@ -119,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _overlaySpeechLanguages = MutableStateFlow(app.settingsManager.overlaySpeechLanguages)
     val overlaySpeechLanguages = _overlaySpeechLanguages.asStateFlow()
 
+    private val _overlayTtsVolume = MutableStateFlow(app.settingsManager.overlayTtsVolume)
+    val overlayTtsVolume = _overlayTtsVolume.asStateFlow()
+
     private val _destinationSharingEnabled = MutableStateFlow(app.settingsManager.destinationSharingEnabled)
     val destinationSharingEnabled = _destinationSharingEnabled.asStateFlow()
 
@@ -259,8 +262,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closePairingDialog() {
         _isPairingDialogOpen.value = false
         app.connectionManager.stopPairingDiscovery()
-        app.connectionManager.disconnect()
-        app.connectionManager.updateStatus(ConnectionStatus.Idle)
+        if (connectionStatus.value !is ConnectionStatus.Connected) {
+            app.connectionManager.disconnect()
+            app.connectionManager.updateStatus(ConnectionStatus.Idle)
+        }
     }
 
     fun connectToPairingPeer(host: String, port: Int, peerName: String) {
@@ -403,6 +408,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOverlaySpeechLanguages(languages: Set<String>) {
         app.settingsManager.overlaySpeechLanguages = languages
         _overlaySpeechLanguages.value = languages
+    }
+
+    fun setOverlayTtsVolume(volume: Float) {
+        app.settingsManager.overlayTtsVolume = volume
+        _overlayTtsVolume.value = volume
     }
 
     fun setOverlayHideNonConversations(enabled: Boolean) {

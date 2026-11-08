@@ -68,6 +68,7 @@ class NsdManagerHelper(context: Context) {
     fun getProbingCandidateIps(): List<String> {
         val candidates = LinkedHashSet<String>()
         val addrs = getLocalInetAddresses()
+        val localHosts = addrs.mapNotNull { it.hostAddress }.toSet()
 
         candidates.add("10.0.2.2") // Emulator host alias
 
@@ -98,7 +99,7 @@ class NsdManagerHelper(context: Context) {
         candidates.add("192.168.1.1")
         candidates.add("192.168.0.1")
 
-        return candidates.toList()
+        return candidates.filter { it !in localHosts && it != "127.0.0.1" && it != "0.0.0.0" }
     }
 
     fun registerService(port: Int) {

@@ -60,6 +60,7 @@ fun AndroidAutoOverlayView(
     simpleNotificationCenter: Boolean = false,
     replaceTextWithVoice: Boolean = false,
     speechLanguages: Set<String> = emptySet(),
+    ttsVolume: Float = 1.5f,
     isNotificationAccessGranted: Boolean = true,
     onCloseClick: () -> Unit,
     onClearAllClick: () -> Unit,
@@ -199,6 +200,7 @@ fun AndroidAutoOverlayView(
                                 simpleNotificationCenter = simpleNotificationCenter,
                                 replaceTextWithVoice = replaceTextWithVoice,
                                 speechLanguages = speechLanguages,
+                                ttsVolume = ttsVolume,
                                 onDismiss = { onDismissItem(item) },
                                 onInputFocusChanged = onInputFocusChanged
                             )

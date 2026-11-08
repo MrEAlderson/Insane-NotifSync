@@ -100,6 +100,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlaySimpleNotificationCenter by viewModel.overlaySimpleNotificationCenter.collectAsState()
     val overlayReplaceTextWithVoice by viewModel.overlayReplaceTextWithVoice.collectAsState()
     val overlaySpeechLanguages by viewModel.overlaySpeechLanguages.collectAsState()
+    val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsState()
     val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsState()
     val overlayAutoStart by viewModel.overlayAutoStart.collectAsState()
 
@@ -381,6 +382,26 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
         )
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("TTS Speech Volume", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                Text("${(overlayTtsVolume * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text("Control speech synthesis volume (can be boosted up to 300% for extra loudness)", style = MaterialTheme.typography.bodySmall, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+            Slider(
+                value = overlayTtsVolume,
+                enabled = enabled,
+                onValueChange = { if (enabled) viewModel.setOverlayTtsVolume(it) },
+                valueRange = 0.2f..3.0f,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (overlayReplaceTextWithVoice) {
             val selectedLangSummary = remember(overlaySpeechLanguages) {

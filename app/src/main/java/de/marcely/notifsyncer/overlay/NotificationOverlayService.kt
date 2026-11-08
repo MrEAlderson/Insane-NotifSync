@@ -202,6 +202,7 @@ class NotificationOverlayService : Service() {
                 val simpleNotificationCenter by app.settingsManager.overlaySimpleNotificationCenterFlow.collectAsState()
                 val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsState()
                 val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsState()
+                val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsState()
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
 
@@ -220,6 +221,7 @@ class NotificationOverlayService : Service() {
                     simpleNotificationCenter = simpleNotificationCenter,
                     replaceTextWithVoice = replaceTextWithVoice,
                     speechLanguages = speechLanguages,
+                    ttsVolume = ttsVolume,
                     isNotificationAccessGranted = isNotificationAccessGranted,
                     onCloseClick = { togglePanel(false) },
                     onClearAllClick = { app.overlayManager.clearAllNotifications() },

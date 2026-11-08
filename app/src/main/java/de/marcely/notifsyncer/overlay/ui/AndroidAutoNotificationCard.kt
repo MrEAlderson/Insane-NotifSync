@@ -148,6 +148,7 @@ fun AndroidAutoNotificationCard(
     simpleNotificationCenter: Boolean,
     replaceTextWithVoice: Boolean,
     speechLanguages: Set<String>,
+    ttsVolume: Float = 1.5f,
     onDismiss: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit
 ) {
@@ -176,10 +177,22 @@ fun AndroidAutoNotificationCard(
                         Locale.getDefault()
                     }
                     engine?.setSpeechRate(1.2f)
+                    try {
+                        engine?.setAudioAttributes(
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                    } catch (_: Exception) {}
 
                     pendingSpeech?.let { (text, queueMode, params) ->
                         try {
-                            engine?.speak(text, queueMode, params, params?.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
+                            val finalParams = params ?: Bundle()
+                            if (!finalParams.containsKey(TextToSpeech.Engine.KEY_PARAM_VOLUME)) {
+                                finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ttsVolume)
+                            }
+                            engine?.speak(text, queueMode, finalParams, finalParams.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
                         } catch (_: Exception) {}
                         pendingSpeech = null
                     }
@@ -194,12 +207,16 @@ fun AndroidAutoNotificationCard(
 
     fun speakText(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH, params: Bundle? = null) {
         val activeTts = getOrCreateTts()
+        val finalParams = params ?: Bundle()
+        if (!finalParams.containsKey(TextToSpeech.Engine.KEY_PARAM_VOLUME)) {
+            finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ttsVolume)
+        }
         if (isTtsInitialized) {
             try {
-                activeTts.speak(text, queueMode, params, params?.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
+                activeTts.speak(text, queueMode, finalParams, finalParams.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
             } catch (_: Exception) {}
         } else {
-            pendingSpeech = Triple(text, queueMode, params)
+            pendingSpeech = Triple(text, queueMode, finalParams)
         }
     }
 
