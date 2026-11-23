@@ -8,7 +8,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -157,79 +156,35 @@ fun AndroidAutoNotificationCard(
     var replySentFeedback by remember { mutableStateOf(false) }
     var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
     var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-    var isTtsInitialized by remember { mutableStateOf(false) }
-    var pendingSpeech by remember { mutableStateOf<Triple<String, Int, Bundle?>?>(null) }
     var lastSpeechTime by remember { mutableStateOf(0L) }
 
-    fun getOrCreateTts(): TextToSpeech {
-        var engine = tts
-        if (engine == null) {
-            isTtsInitialized = false
-            engine = TextToSpeech(context) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    isTtsInitialized = true
-                    val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
-                    engine?.language = if (primaryLang != null) {
-                        Locale.forLanguageTag(primaryLang)
-                    } else {
-                        Locale.getDefault()
-                    }
-                    engine?.setSpeechRate(1.2f)
-                    try {
-                        engine?.setAudioAttributes(
-                            android.media.AudioAttributes.Builder()
-                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                    } catch (_: Exception) {}
+    // One TTS engine for the whole overlay (provided by AndroidAutoOverlayView). Outside the
+    // overlay there is no provider, so the card falls back to its own instance and owns it.
+    val sharedTts = LocalOverlayTts.current
+    val ownTts = remember(sharedTts) { if (sharedTts == null) OverlayTts(context) else null }
+    val overlayTts = sharedTts ?: ownTts!!
+    overlayTts.languages = speechLanguages
+    overlayTts.volume = ttsVolume
 
-                    pendingSpeech?.let { (text, queueMode, params) ->
-                        try {
-                            val finalParams = params ?: Bundle()
-                            if (!finalParams.containsKey(TextToSpeech.Engine.KEY_PARAM_VOLUME)) {
-                                finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ttsVolume)
-                            }
-                            engine?.speak(text, queueMode, finalParams, finalParams.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
-                        } catch (_: Exception) {}
-                        pendingSpeech = null
-                    }
-                } else {
-                    isTtsInitialized = false
-                }
-            }
-            tts = engine
-        }
-        return engine
+    fun getOrCreateTts(): TextToSpeech = overlayTts.getOrCreate()
+
+    fun speakText(
+        text: String,
+        queueMode: Int = TextToSpeech.QUEUE_FLUSH,
+        params: Bundle? = null,
+        onFinished: (() -> Unit)? = null
+    ) {
+        overlayTts.speak(item.key, text, queueMode, params, onFinished)
     }
 
-    fun speakText(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH, params: Bundle? = null) {
-        val activeTts = getOrCreateTts()
-        val finalParams = params ?: Bundle()
-        if (!finalParams.containsKey(TextToSpeech.Engine.KEY_PARAM_VOLUME)) {
-            finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ttsVolume)
-        }
-        if (isTtsInitialized) {
-            try {
-                activeTts.speak(text, queueMode, finalParams, finalParams.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
-            } catch (_: Exception) {}
-        } else {
-            pendingSpeech = Triple(text, queueMode, finalParams)
-        }
-    }
-
-    // The TTS engine is created lazily by speakText() on first use. Creating it eagerly here meant
-    // every visible card spun up its own engine (and service binding) even if it never spoke.
-
-    DisposableEffect(context) {
+    DisposableEffect(context, overlayTts) {
         onDispose {
             try {
                 speechRecognizer?.destroy()
             } catch (_: Exception) {}
-            tts?.stop()
-            tts?.shutdown()
-            tts = null
+            // Only silence speech this card started; never shut down the shared engine here.
+            overlayTts.stopIfOwner(item.key)
+            ownTts?.shutdown()
         }
     }
 
@@ -560,9 +515,7 @@ fun AndroidAutoNotificationCard(
                     Button(
                         onClick = {
                             if (isListeningConvo) {
-                                try {
-                                    tts?.stop()
-                                } catch (_: Exception) {}
+                                overlayTts.stop()
                                 isListeningConvo = false
                             } else {
                                 val messagesToSpeak = if (unreadReceivedMessages.isNotEmpty()) unreadReceivedMessages else localMessages.filter { !it.isFromUser }
@@ -577,21 +530,11 @@ fun AndroidAutoNotificationCard(
                                     val body = messagesToSpeak.joinToString(". ") { it.text }
                                     val textToSpeak = if (header.isNotBlank()) "$header: $body" else body
 
-                                    activeTts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                                        override fun onStart(utteranceId: String?) {}
-                                        override fun onDone(utteranceId: String?) {
-                                            isListeningConvo = false
-                                        }
-                                        @Deprecated("Deprecated in Java", ReplaceWith("onError(utteranceId, -1)"))
-                                        @Suppress("OVERRIDE_DEPRECATION")
-                                        override fun onError(utteranceId: String?) {
-                                            isListeningConvo = false
-                                        }
-                                    })
                                     val params = Bundle().apply {
                                         putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}")
                                     }
-                                    speakText(textToSpeak, TextToSpeech.QUEUE_FLUSH, params)
+                                    // Also fires when the speech is interrupted, so the button can't stay stuck.
+                                    speakText(textToSpeak, TextToSpeech.QUEUE_FLUSH, params) { isListeningConvo = false }
                                 }
                             }
                         },
@@ -637,9 +580,7 @@ fun AndroidAutoNotificationCard(
 
                                 if (replaceTextWithVoice) {
                                     if (isListeningConvo) {
-                                        try {
-                                            tts?.stop()
-                                        } catch (_: Exception) {}
+                                        overlayTts.stop()
                                         isListeningConvo = false
                                     }
 

@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -69,6 +72,13 @@ fun AndroidAutoOverlayView(
     onInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // One TTS engine for all cards: created on the first speech, released with the overlay.
+    val context = LocalContext.current
+    val overlayTts = remember(context) { OverlayTts(context) }
+    DisposableEffect(overlayTts) {
+        onDispose { overlayTts.shutdown() }
+    }
+
     val (widthDp, heightDp) = when (panelSize) {
         OverlayPanelSize.SMALL -> Pair(320.dp, 420.dp)
         OverlayPanelSize.MEDIUM -> Pair(380.dp, 520.dp)
@@ -189,6 +199,7 @@ fun AndroidAutoOverlayView(
                         onOpenNotificationSettings = onOpenNotificationSettings
                     )
                 } else {
+                    CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -205,6 +216,7 @@ fun AndroidAutoOverlayView(
                                 onInputFocusChanged = onInputFocusChanged
                             )
                         }
+                    }
                     }
                 }
             }

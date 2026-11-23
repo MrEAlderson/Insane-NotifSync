@@ -7,12 +7,17 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -25,7 +30,6 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showDialog by remember { mutableStateOf(false) }
-    var showBackgroundDialog by remember { mutableStateOf(false) }
     
     // Requested together up front for convenience, but only requiredPermissions gates the
     // dialog below: the others (location/NEARBY_WIFI_DEVICES for discovery, RECORD_AUDIO for
@@ -58,16 +62,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         }
     }
 
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-        if (results.values.all { it }) {
-            if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && 
-                (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
-                showBackgroundDialog = true
-            }
-        }
-    }
-
-    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    // Background location is no longer requested here: only the Wi-Fi Whitelist auto-start mode
+    // needs it, so BackgroundLocationPrompt asks for it when that mode is selected.
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ -> }
 
     fun checkPermissions() {
         val allGranted = permissionsToRequest.all {
@@ -80,15 +77,7 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
 
         viewModel.updatePermissionStatus(isNotificationListenerEnabled, allGranted)
 
-        if (!requiredGranted || !isNotificationListenerEnabled) {
-            showDialog = true
-        } else if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) &&
-                   (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
-            showBackgroundDialog = true
-        } else {
-            showDialog = false
-            showBackgroundDialog = false
-        }
+        showDialog = !requiredGranted || !isNotificationListenerEnabled
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -122,24 +111,59 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         )
     }
 
-    if (showBackgroundDialog) {
-        AlertDialog(
-            onDismissRequest = { showBackgroundDialog = false },
-            title = { Text("Background Location Required") },
-            text = { Text("To detect WiFi networks while the app is closed, please set Location permission to 'Allow all the time' in the next screen.") },
-            confirmButton = {
-                Button(onClick = {
-                    showBackgroundDialog = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    }
-                }) { Text("Go to Settings") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBackgroundDialog = false }) { Text("Later") }
-            },
-        )
+    content()
+}
+
+/**
+ * Shown under the Wi-Fi Whitelist auto-start option. Reading the SSID while the app is in the
+ * background needs location "Allow all the time" (API 29+); without it the SSID reads as
+ * "<unknown ssid>" and the whitelist can never match.
+ */
+@Composable
+fun BackgroundLocationPrompt() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    var fineGranted by remember { mutableStateOf(granted(Manifest.permission.ACCESS_FINE_LOCATION)) }
+    var backgroundGranted by remember { mutableStateOf(granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                fineGranted = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+                backgroundGranted = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    content()
+    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        backgroundGranted = it
+    }
+    // Android only allows asking for background location once foreground location is granted.
+    val fineLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        fineGranted = it
+        if (it) backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+
+    if (backgroundGranted) return
+
+    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+        Text(
+            "Wi-Fi Whitelist needs location access set to \"Allow all the time\" to read the Wi-Fi name while the app is closed.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Button(
+            onClick = {
+                if (fineGranted) backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                else fineLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            },
+            modifier = Modifier.padding(top = 8.dp)
+        ) { Text("Allow location") }
+    }
 }

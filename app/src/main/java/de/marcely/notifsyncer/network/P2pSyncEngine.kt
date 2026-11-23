@@ -129,7 +129,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         try { disconnect() } catch (e: Exception) { Log.e("P2pSyncEngine", "Stop error", e) }
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
-        try { clientSocket?.close() } catch (_: Exception) {}
+        closeActiveSocketNow()
         try { selectorManager.close() } catch (_: Exception) {}
     }
 
@@ -461,11 +461,10 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
     override fun onDisconnected() {
         val ss = serverSocket
-        if (ss != null && !ss.isClosed) {
-            val port = (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
-            updateStatus(ConnectionStatus.ServerListening(port))
-        } else {
-            updateStatus(ConnectionStatus.Idle)
-        }
+        // stop() can close the socket between the isClosed check and reading its address.
+        val port = if (ss != null && !ss.isClosed) {
+            try { (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT } catch (_: Exception) { null }
+        } else null
+        updateStatus(if (port != null) ConnectionStatus.ServerListening(port) else ConnectionStatus.Idle)
     }
 }

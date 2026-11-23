@@ -20,7 +20,6 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
-    <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_HANDLER" tools:ignore="ProtectedPermissions" />
 
     <application
         android:name="de.marcely.notifsyncer.MessengerApp"

@@ -24,7 +24,8 @@ class SettingsManager(private val context: Context) {
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
-    enum class AutoStartMode { MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
+    /** ALWAYS (the default) connects at startup and on every network change; MANUAL never does. */
+    enum class AutoStartMode { ALWAYS, MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
     enum class AppTheme { SYSTEM, LIGHT, DARK }
 
     var automationMaxSearchSeconds: Int
@@ -32,7 +33,7 @@ class SettingsManager(private val context: Context) {
         set(value) = prefs.edit().putInt("automation_max_search_seconds", value).apply()
 
     var autoStartMode: AutoStartMode
-        get() = enumOrDefault(prefs.getString("auto_start", null), AutoStartMode.MANUAL)
+        get() = enumOrDefault(prefs.getString("auto_start", null), AutoStartMode.ALWAYS)
         set(value) = prefs.edit().putString("auto_start", value.name).apply()
 
     var appTheme: AppTheme

@@ -10,4 +10,5 @@
          encrypted pairing keys, which breaks pairing (self-connection) and leaks keys. -->
     <exclude domain="sharedpref" path="app_prefs.xml"/>
     <exclude domain="sharedpref" path="secure_messenger_prefs.xml"/>
+    <exclude domain="sharedpref" path="secure_pairing_store.xml"/>
 </full-backup-content>

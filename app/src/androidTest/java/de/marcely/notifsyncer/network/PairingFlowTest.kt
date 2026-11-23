@@ -35,6 +35,10 @@ class PairingFlowTest {
             val port = serverPortStatus.port
             assertTrue("Server port should be positive", port > 0)
 
+            // Like the app: both users open the pairing screen, which admits unknown peers.
+            serverEngine.startPairingDiscovery()
+            clientEngine.startPairingDiscovery()
+
             clientEngine.connectTo("127.0.0.1", port)
             delay(200.milliseconds)
             clientEngine.initiatePairing()
@@ -59,6 +63,8 @@ class PairingFlowTest {
             assertTrue("Server should transition to Connected", serverConnected is ConnectionStatus.Connected)
 
         } finally {
+            clientEngine.stopPairingDiscovery()
+            serverEngine.stopPairingDiscovery()
             clientEngine.stop()
             serverEngine.stop()
         }

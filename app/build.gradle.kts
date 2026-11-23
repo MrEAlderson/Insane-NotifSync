@@ -7,7 +7,12 @@ plugins {
 
 android {
     namespace = "de.marcely.notifsyncer"
-    compileSdk = 37
+    // compileSdk only decides which APIs the build can see; device support comes from minSdk.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "de.marcely.notifsyncer"
@@ -25,7 +30,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

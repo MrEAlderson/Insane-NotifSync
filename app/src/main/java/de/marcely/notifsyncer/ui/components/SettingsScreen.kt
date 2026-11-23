@@ -284,11 +284,13 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
 
             items(SettingsManager.AutoStartMode.entries) { mode ->
                 val label = when (mode) {
+                    SettingsManager.AutoStartMode.ALWAYS -> "Always"
                     SettingsManager.AutoStartMode.MANUAL -> "Manual"
                     SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Wi-Fi Whitelist"
                     SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Hotspot Detection"
                 }
                 val desc = when (mode) {
+                    SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
                     SettingsManager.AutoStartMode.MANUAL -> "Start and stop syncing manually"
                     SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
                     SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when hotspot is active"
@@ -307,6 +309,7 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
             item {
                 Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                     if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) {
+                        BackgroundLocationPrompt()
                         WifiWhitelistUI(ssidWhitelist, viewModel)
                     }
                     

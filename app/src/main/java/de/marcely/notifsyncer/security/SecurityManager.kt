@@ -4,9 +4,6 @@ import android.content.Context
 import android.os.UserManager
 import android.util.Base64
 import android.util.Log
-import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -21,158 +18,121 @@ class SecurityManager(context: Context) {
     private val appContext = context.applicationContext
     private val secureRandom = SecureRandom()
     private val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
+    private val store = PairingStore(appContext)
 
     private val isUnlocked: Boolean
         get() = userManager?.isUserUnlocked ?: true
 
-    private var _masterKey: MasterKey? = null
-    private val masterKey: MasterKey
-        get() {
-            _masterKey?.let { return it }
-            val key = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            _masterKey = key
-            return key
-        }
+    private val lock = Any()
+    /** Decrypted pairings, loaded once. Guarded by [lock]; replaced (never mutated) on writes. */
+    @Volatile private var devices: Map<String, PairingStore.Device>? = null
 
-    private var _prefs: android.content.SharedPreferences? = null
-    private val prefsLock = Any()
-    private val prefs: android.content.SharedPreferences?
-        get() {
-            if (!isUnlocked) return null
-            synchronized(prefsLock) {
-                _prefs?.let { return it }
+    /**
+     * Returns the loaded pairings, or null while the user is locked (direct boot) or if storage is
+     * unusable. A load failure is retried once (a momentary Keystore/binder hiccup shouldn't cost
+     * every pairing); only then is the store wiped and the user told to re-pair.
+     */
+    private fun devices(): Map<String, PairingStore.Device>? {
+        devices?.let { return it }
+        if (!isUnlocked) return null
+        synchronized(lock) {
+            devices?.let { return it }
+            for (attempt in 1..2) {
                 try {
-                    return createEncryptedPrefs()
+                    return store.load().also { devices = it }
                 } catch (e: Exception) {
-                    Log.w("SecurityManager", "Failed to create EncryptedSharedPreferences, retrying once before resetting", e)
-                }
-                // Retry once: a momentary Keystore/binder hiccup shouldn't cost every pairing.
-                try {
-                    return createEncryptedPrefs()
-                } catch (e: Exception) {
-                    Log.e("SecurityManager", "Retry failed, resetting (likely a corrupt or un-decryptable prefs file)", e)
-                }
-                return try {
-                    appContext.deleteSharedPreferences("secure_messenger_prefs")
-                    devicesCache = null // the on-disk prefs were wiped, so the in-memory cache is now stale
-                    val recreated = createEncryptedPrefs()
-                    notifyPairingsReset()
-                    recreated
-                } catch (e2: Exception) {
-                    Log.e("SecurityManager", "Failed to recreate EncryptedSharedPreferences after reset", e2)
-                    null
+                    Log.w("SecurityManager", "Failed to load pairing store (attempt $attempt)", e)
                 }
             }
+            Log.e("SecurityManager", "Pairing store unreadable, resetting (likely corrupt or its key was lost)")
+            return try {
+                store.wipe()
+                val empty = emptyMap<String, PairingStore.Device>()
+                store.save(empty, synchronous = true)
+                devices = empty
+                notifyPairingsReset()
+                empty
+            } catch (e: Exception) {
+                Log.e("SecurityManager", "Failed to recreate pairing store after reset", e)
+                null
+            }
         }
+    }
 
-    /** Called after pairings had to be wiped due to an unrecoverable prefs failure, e.g. a restore to a new device. */
+    /** Applies [change] to a copy of the pairings and persists it. */
+    private fun update(change: (LinkedHashMap<String, PairingStore.Device>) -> Unit) {
+        synchronized(lock) {
+            val current = devices() ?: return
+            val updated = LinkedHashMap(current).also(change)
+            devices = updated
+            try {
+                store.save(updated)
+            } catch (e: Exception) {
+                Log.e("SecurityManager", "Failed to persist pairing store", e)
+            }
+        }
+    }
+
+    @Volatile private var pendingResetNotice: String? = null
+
+    /** Called after pairings had to be wiped due to an unrecoverable storage failure. */
     private fun notifyPairingsReset() {
+        val message = "Secure pairing storage could not be read and was reset. Please re-pair your devices."
         try {
-            (appContext as? de.marcely.notifsyncer.MessengerApp)?.syncController?.onProtocolEvent(
-                "Secure pairing storage could not be read and was reset. Please re-pair your devices."
-            )
+            (appContext as? de.marcely.notifsyncer.MessengerApp)?.syncController?.onProtocolEvent(message, sticky = true)
         } catch (_: Exception) {
-            // syncController may not be initialized yet (e.g. very early startup); nothing more to do.
+            // syncController isn't initialized yet (very early startup): SyncController picks it
+            // up via consumePairingsResetNotice() when it is created.
+            pendingResetNotice = message
         }
     }
 
-    private fun createEncryptedPrefs(): android.content.SharedPreferences {
-        val sharedPrefs = EncryptedSharedPreferences.create(
-            appContext,
-            "secure_messenger_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-        _prefs = sharedPrefs
-        return sharedPrefs
-    }
+    /** Returns (once) a reset notice raised before SyncController existed. */
+    fun consumePairingsResetNotice(): String? = pendingResetNotice.also { pendingResetNotice = null }
 
     data class DeviceInfo(
-        val id: String, 
-        val name: String, 
+        val id: String,
+        val name: String,
         val isSyncEnabled: Boolean = true,
         val isPeerSyncEnabled: Boolean = true
     )
 
-    fun isDeviceAuthorized(deviceId: String): Boolean {
-        return prefs?.contains("key_$deviceId") == true
-    }
+    fun isDeviceAuthorized(deviceId: String): Boolean = devices()?.containsKey(deviceId) == true
 
-    @Volatile private var devicesCache: List<DeviceInfo>? = null
-
-    private fun editPrefs(block: android.content.SharedPreferences.Editor.() -> Unit) {
-        prefs?.edit(action = block)
-        devicesCache = null // invalidate after the write so a concurrent reader can't re-cache stale data
-    }
-
-    /** Decrypting every pref entry is expensive and this is polled often, so cache until the next write. */
-    fun getAuthorizedDevices(): List<DeviceInfo> {
-        devicesCache?.let { return it }
-        val p = prefs ?: return emptyList()
-        return loadAuthorizedDevices(p).also { devicesCache = it }
-    }
-
-    private fun loadAuthorizedDevices(p: android.content.SharedPreferences): List<DeviceInfo> {
-        return p.all.keys
-            .asSequence()
-            .filter { it.startsWith("key_") }
-            .map { key ->
-                val id = key.removePrefix("key_")
-                val name = p.getString("name_$id", "Unknown Device") ?: "Unknown Device"
-                val isSyncEnabled = p.getBoolean("sync_enabled_$id", true)
-                val isPeerSyncEnabled = p.getBoolean("peer_sync_enabled_$id", true)
-                DeviceInfo(id, name, isSyncEnabled, isPeerSyncEnabled)
-            }
-            .toList()
-    }
+    /** Served from memory; the store is only decrypted once per process. */
+    fun getAuthorizedDevices(): List<DeviceInfo> =
+        devices()?.values?.map { DeviceInfo(it.id, it.name, it.syncEnabled, it.peerSyncEnabled) } ?: emptyList()
 
     fun removeDevice(deviceId: String) {
-        editPrefs {
-            remove("key_$deviceId")
-            remove("name_$deviceId")
-            remove("sync_enabled_$deviceId")
-            remove("peer_sync_enabled_$deviceId")
-        }
+        update { it.remove(deviceId) }
     }
 
     fun clearAllDevices() {
-        editPrefs {
-            clear()
-        }
+        update { it.clear() }
     }
 
     fun saveDeviceKey(deviceId: String, deviceName: String, key: ByteArray) {
-        val keyStr = Base64.encodeToString(key, Base64.NO_WRAP)
-        editPrefs {
-            putString("key_$deviceId", keyStr)
-            putString("name_$deviceId", deviceName)
+        update { map ->
+            val existing = map[deviceId]
+            map[deviceId] = existing?.copy(name = deviceName, key = key.copyOf())
+                ?: PairingStore.Device(deviceId, deviceName, key.copyOf())
         }
     }
 
     fun setDeviceSyncEnabled(deviceId: String, enabled: Boolean) {
-        editPrefs {
-            putBoolean("sync_enabled_$deviceId", enabled)
-        }
+        update { map -> map[deviceId]?.let { map[deviceId] = it.copy(syncEnabled = enabled) } }
     }
 
     fun setPeerSyncEnabled(deviceId: String, enabled: Boolean) {
-        editPrefs {
-            putBoolean("peer_sync_enabled_$deviceId", enabled)
-        }
+        update { map -> map[deviceId]?.let { map[deviceId] = it.copy(peerSyncEnabled = enabled) } }
     }
 
     fun getDeviceKey(deviceId: String): SecretKey? {
-        val keyStr = prefs?.getString("key_$deviceId", null) ?: return null
-        val keyBytes = Base64.decode(keyStr, Base64.NO_WRAP)
-        return SecretKeySpec(keyBytes, "AES")
+        val device = devices()?.get(deviceId) ?: return null
+        return SecretKeySpec(device.key, "AES")
     }
 
-    fun getDeviceName(deviceId: String): String {
-        return prefs?.getString("name_$deviceId", "Unknown Device") ?: "Unknown Device"
-    }
+    fun getDeviceName(deviceId: String): String = devices()?.get(deviceId)?.name ?: "Unknown Device"
 
     fun generateSharedKey(): ByteArray {
         val keyGen = KeyGenerator.getInstance("AES")

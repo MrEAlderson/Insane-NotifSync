@@ -31,6 +31,8 @@ class SyncController(private val context: Context) {
 
     private val _protocolEvents = MutableSharedFlow<String>()
     val protocolEvents = _protocolEvents.asSharedFlow()
+    /** Sticky notices raised while no UI was collecting; delivered to the next collector. Main-only. */
+    private val pendingStickyEvents = ArrayDeque<String>()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -65,6 +67,16 @@ class SyncController(private val context: Context) {
             Log.e("SyncController", "Failed to register network callback", e)
         }
         manageWifiLock()
+        deliverStickyEventsOnSubscribe()
+        app.securityManager.consumePairingsResetNotice()?.let { onProtocolEvent(it, sticky = true) }
+    }
+
+    private fun deliverStickyEventsOnSubscribe() {
+        _protocolEvents.subscriptionCount.onEach { count ->
+            while (count > 0 && pendingStickyEvents.isNotEmpty()) {
+                _protocolEvents.emit(pendingStickyEvents.removeFirst())
+            }
+        }.launchIn(scope)
     }
 
     /** Hold the Wi-Fi lock only while searching, handshaking or connected. */
@@ -103,9 +115,10 @@ class SyncController(private val context: Context) {
         }
     }
 
-    /** MANUAL never starts on its own; the whitelist modes only start on a listed SSID / with the hotspot on. */
+    /** ALWAYS always starts; MANUAL never starts on its own; the whitelist modes only start on a listed SSID / with the hotspot on. */
     private fun isAutoStartAllowed(ssid: String?, isApEnabled: Boolean): Boolean {
         return when (app.settingsManager.autoStartMode) {
+            SettingsManager.AutoStartMode.ALWAYS -> true
             SettingsManager.AutoStartMode.MANUAL -> false
             SettingsManager.AutoStartMode.WIFI_WHITELIST -> ssid != null && ssid in app.settingsManager.ssidWhitelist
             SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> isApEnabled
@@ -141,9 +154,18 @@ class SyncController(private val context: Context) {
         onProtocolEvent("Connection closed: '$peerName' has removed this device from its authorized list.")
     }
 
-    fun onProtocolEvent(message: String) {
+    /**
+     * Shows [message] in the UI. Ordinary events are dropped if no screen is open; [sticky] ones
+     * (e.g. "pairings were reset") are kept until a screen starts collecting.
+     */
+    fun onProtocolEvent(message: String, sticky: Boolean = false) {
         scope.launch {
-            _protocolEvents.emit(message)
+            if (sticky && _protocolEvents.subscriptionCount.value == 0) {
+                if (pendingStickyEvents.size >= 10) pendingStickyEvents.removeFirst()
+                pendingStickyEvents.addLast(message)
+            } else {
+                _protocolEvents.emit(message)
+            }
         }
     }
 

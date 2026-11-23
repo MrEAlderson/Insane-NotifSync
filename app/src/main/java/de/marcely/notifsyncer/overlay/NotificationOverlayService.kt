@@ -13,7 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,13 +149,13 @@ class NotificationOverlayService : Service() {
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
 
             setContent {
-                val iconSize by app.settingsManager.overlayIconSizeDpFlow.collectAsState()
-                val bgColorHex by app.settingsManager.overlayIconBgColorHexFlow.collectAsState()
-                val opacity by app.settingsManager.overlayIconOpacityFlow.collectAsState()
-                val form by app.settingsManager.overlayIconFormFlow.collectAsState()
-                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsState()
-                val unseenCountState = app.overlayManager.unseenCount.collectAsState()
-                val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
+                val iconSize by app.settingsManager.overlayIconSizeDpFlow.collectAsStateWithLifecycle()
+                val bgColorHex by app.settingsManager.overlayIconBgColorHexFlow.collectAsStateWithLifecycle()
+                val opacity by app.settingsManager.overlayIconOpacityFlow.collectAsStateWithLifecycle()
+                val form by app.settingsManager.overlayIconFormFlow.collectAsStateWithLifecycle()
+                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
+                val unseenCountState = app.overlayManager.unseenCount.collectAsStateWithLifecycle()
+                val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
 
                 FloatingIconView(
@@ -195,15 +195,15 @@ class NotificationOverlayService : Service() {
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
 
             setContent {
-                val notifications by app.overlayManager.filteredNotifications.collectAsState()
-                val panelPosition by app.settingsManager.overlayPanelPositionFlow.collectAsState()
-                val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsState()
-                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsState()
-                val simpleNotificationCenter by app.settingsManager.overlaySimpleNotificationCenterFlow.collectAsState()
-                val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsState()
-                val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsState()
-                val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsState()
-                val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
+                val notifications by app.overlayManager.filteredNotifications.collectAsStateWithLifecycle()
+                val panelPosition by app.settingsManager.overlayPanelPositionFlow.collectAsStateWithLifecycle()
+                val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsStateWithLifecycle()
+                val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
+                val simpleNotificationCenter by app.settingsManager.overlaySimpleNotificationCenterFlow.collectAsStateWithLifecycle()
+                val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
+                val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
+                val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
+                val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
 
                 // Re-checked whenever the panel opens/closes, so granting access in Settings is

@@ -1,6 +1,5 @@
 # R8 keep rules for InsaneNotifSync.
-# Minification is still disabled in app/build.gradle.kts (isMinifyEnabled = false). These rules are
-# the starting point for enabling it; verify a minified release build on a device before shipping.
+# Used by the minified release build (isMinifyEnabled = true in app/build.gradle.kts).
 
 # --- Xposed (libxposed) ---
 # Loaded by name from META-INF/xposed/java_init.list inside system_server.
@@ -32,3 +31,8 @@
 -dontwarn io.ktor.**
 -dontwarn javax.jmdns.**
 -dontwarn org.slf4j.**
+
+# --- Tink (pulled in by security-crypto for the one-time legacy pairing migration) ---
+# Compile-time-only annotations referenced by Tink; not needed at runtime.
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
