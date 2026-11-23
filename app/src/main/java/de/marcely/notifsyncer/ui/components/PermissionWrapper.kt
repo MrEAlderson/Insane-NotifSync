@@ -27,6 +27,11 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
     var showDialog by remember { mutableStateOf(false) }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     
+    // Requested together up front for convenience, but only requiredPermissions gates the
+    // dialog below: the others (location/NEARBY_WIFI_DEVICES for discovery, RECORD_AUDIO for
+    // voice replies, ACCESS_LOCAL_NETWORK) are optional features that already degrade
+    // gracefully when denied, so denying them must never leave the user stuck behind a
+    // dialog they can't get past.
     val permissionsToRequest = remember {
         mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -41,6 +46,16 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
                 add("android.permission.ACCESS_LOCAL_NETWORK")
             }
         }.toTypedArray()
+    }
+
+    // The only permission actually required for the app's core purpose (showing notifications,
+    // including the sync status/mirrored ones) to work at all.
+    val requiredPermissions = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyArray()
+        }
     }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -58,13 +73,16 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         val allGranted = permissionsToRequest.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
+        val requiredGranted = requiredPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
         val isNotificationListenerEnabled = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
         viewModel.updatePermissionStatus(isNotificationListenerEnabled, allGranted)
 
-        if (!allGranted || !isNotificationListenerEnabled) {
+        if (!requiredGranted || !isNotificationListenerEnabled) {
             showDialog = true
-        } else if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && 
+        } else if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) &&
                    (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)) {
             showBackgroundDialog = true
         } else {
@@ -85,9 +103,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
 
     if (showDialog) {
         AlertDialog(
-            onDismissRequest = { },
+            onDismissRequest = { showDialog = false },
             title = { Text("Permissions Required") },
-            text = { Text("To sync messages automatically, this app needs Location (for WiFi detection) and Notification access. Please grant them in the next steps.") },
+            text = { Text("To sync messages automatically, this app needs Notification access, and ideally Location/Nearby devices for WiFi discovery. Please grant them in the next steps.") },
             confirmButton = {
                 Button(onClick = {
                     launcher.launch(permissionsToRequest)
@@ -97,6 +115,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
                         } catch (_: Exception) {}
                     }
                 }) { Text("Grant") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Not Now") }
             },
         )
     }

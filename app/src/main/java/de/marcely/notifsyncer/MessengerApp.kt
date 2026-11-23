@@ -57,6 +57,14 @@ class MessengerApp : Application() {
         securityManager = SecurityManager(this)
         settingsManager = SettingsManager(this)
         syncController = SyncController(this)
+        // Done after assignment (not inside SyncController's own init) so that any IO coroutine
+        // this kicks off can safely reference app.syncController without racing its assignment.
+        // Opening EncryptedSharedPreferences/Keystore and decrypting the device list is slow, so
+        // warm that cache on IO first; the engine itself is still started on Main as before.
+        connectionManagerScope.launch {
+            withContext(Dispatchers.IO) { securityManager.getAuthorizedDevices() }
+            syncController.startSync()
+        }
         destinationSharingManager.init()
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

@@ -6,8 +6,8 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Excluded: restoring these to a different device would clone its device ID and
+         encrypted pairing keys, which breaks pairing (self-connection) and leaks keys. -->
+    <exclude domain="sharedpref" path="app_prefs.xml"/>
+    <exclude domain="sharedpref" path="secure_messenger_prefs.xml"/>
 </full-backup-content>

@@ -43,21 +43,40 @@ class SecurityManager(context: Context) {
             if (!isUnlocked) return null
             synchronized(prefsLock) {
                 _prefs?.let { return it }
-                return try {
-                    createEncryptedPrefs()
+                try {
+                    return createEncryptedPrefs()
                 } catch (e: Exception) {
-                    Log.e("SecurityManager", "Failed to create EncryptedSharedPreferences, resetting...", e)
-                    try {
-                        appContext.deleteSharedPreferences("secure_messenger_prefs")
-                        devicesCache = null // the on-disk prefs were wiped, so the in-memory cache is now stale
-                        createEncryptedPrefs()
-                    } catch (e2: Exception) {
-                        Log.e("SecurityManager", "Failed to recreate EncryptedSharedPreferences after reset", e2)
-                        null
-                    }
+                    Log.w("SecurityManager", "Failed to create EncryptedSharedPreferences, retrying once before resetting", e)
+                }
+                // Retry once: a momentary Keystore/binder hiccup shouldn't cost every pairing.
+                try {
+                    return createEncryptedPrefs()
+                } catch (e: Exception) {
+                    Log.e("SecurityManager", "Retry failed, resetting (likely a corrupt or un-decryptable prefs file)", e)
+                }
+                return try {
+                    appContext.deleteSharedPreferences("secure_messenger_prefs")
+                    devicesCache = null // the on-disk prefs were wiped, so the in-memory cache is now stale
+                    val recreated = createEncryptedPrefs()
+                    notifyPairingsReset()
+                    recreated
+                } catch (e2: Exception) {
+                    Log.e("SecurityManager", "Failed to recreate EncryptedSharedPreferences after reset", e2)
+                    null
                 }
             }
         }
+
+    /** Called after pairings had to be wiped due to an unrecoverable prefs failure, e.g. a restore to a new device. */
+    private fun notifyPairingsReset() {
+        try {
+            (appContext as? de.marcely.notifsyncer.MessengerApp)?.syncController?.onProtocolEvent(
+                "Secure pairing storage could not be read and was reset. Please re-pair your devices."
+            )
+        } catch (_: Exception) {
+            // syncController may not be initialized yet (e.g. very early startup); nothing more to do.
+        }
+    }
 
     private fun createEncryptedPrefs(): android.content.SharedPreferences {
         val sharedPrefs = EncryptedSharedPreferences.create(

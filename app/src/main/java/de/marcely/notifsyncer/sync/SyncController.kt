@@ -63,7 +63,6 @@ class SyncController(private val context: Context) {
         } catch (e: Exception) {
             Log.e("SyncController", "Failed to register network callback", e)
         }
-        startSync()
         manageWifiLock()
     }
 
@@ -129,7 +128,7 @@ class SyncController(private val context: Context) {
         }
     }
 
-    private fun startSync() {
+    fun startSync() {
         Log.d("SyncController", "Auto-starting sync and connect all")
         app.connectionManager.connectAll()
     }
