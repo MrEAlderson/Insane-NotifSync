@@ -49,7 +49,10 @@ private suspend fun ByteReadChannel.readFrame(maxSize: Int): ByteArray? {
 @OptIn(ExperimentalSerializationApi::class)
 abstract class SyncEngine(protected val app: MessengerApp, private val testDeviceId: String? = null) {
     companion object {
-        private const val MAX_FRAME_SIZE = 10 * 1024 * 1024
+        const val MAX_FRAME_SIZE = 10 * 1024 * 1024
+        /** Frames from a peer that hasn't proven its key yet are only handshake/pairing packets, all tiny. */
+        const val PRE_AUTH_MAX_FRAME_SIZE = 64 * 1024
+        private val HANDSHAKE_TIMEOUT = 10.seconds
     }
 
     protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, t ->
@@ -217,8 +220,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 out.writeFrame(ourHandshake)
             }
 
-            val handshakeBytes = withContext(Dispatchers.IO) {
-                inp.readFrame(MAX_FRAME_SIZE)
+            // Bounded in time and size: an unauthenticated peer must not be able to park this
+            // coroutine forever or make us allocate a large buffer before it even says hello.
+            val handshakeBytes = withTimeoutOrNull(HANDSHAKE_TIMEOUT) {
+                inp.readFrame(PRE_AUTH_MAX_FRAME_SIZE)
             }
 
             if (handshakeBytes == null) return
@@ -295,8 +300,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
             val ctx = currentCoroutineContext()
             while (ctx.isActive) {
+                val maxSize = if (isPeerVerified) MAX_FRAME_SIZE else PRE_AUTH_MAX_FRAME_SIZE
                 val bytes = withContext(Dispatchers.IO) {
-                    inp.readFrame(MAX_FRAME_SIZE)
+                    inp.readFrame(maxSize)
                 } ?: break
 
                 try {
@@ -594,6 +600,12 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             sendEventInternal(event)
         } else if (key != null && isFullConnected) {
             val bytes = protobuf.encodeToByteArray<NetPacket>(event)
+            // Encryption adds a little overhead; checking here avoids encrypting something that
+            // sendEventInternal would drop anyway.
+            if (bytes.size > MAX_FRAME_SIZE) {
+                Log.w("SyncEngine", "Dropping oversized ${event::class.simpleName} (${bytes.size} bytes)")
+                return
+            }
             val encrypted = app.securityManager.encrypt(bytes, key)
             sendEventInternal(NetPacket.SecureWrapper(encrypted))
         } else if (!isFullConnected) {
@@ -605,6 +617,12 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
     protected fun sendEventInternal(event: NetPacket) {
         val bytes = protobuf.encodeToByteArray<NetPacket>(event)
+        // The receiver treats a frame above MAX_FRAME_SIZE as a broken stream and disconnects, so
+        // sending one would cause a reconnect loop. Drop it instead.
+        if (bytes.size > MAX_FRAME_SIZE) {
+            Log.w("SyncEngine", "Dropping oversized ${event::class.simpleName} frame (${bytes.size} bytes)")
+            return
+        }
         sendChannel.trySend(bytes)
     }
 

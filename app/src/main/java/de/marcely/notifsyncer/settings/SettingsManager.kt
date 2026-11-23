@@ -20,6 +20,10 @@ class SettingsManager(private val context: Context) {
         _settingsChanged.tryEmit(Unit)
     }
 
+    /** A stale or corrupt stored name (e.g. from a renamed constant) must not crash the app. */
+    private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
+
     enum class AutoStartMode { MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
     enum class AppTheme { SYSTEM, LIGHT, DARK }
 
@@ -28,11 +32,11 @@ class SettingsManager(private val context: Context) {
         set(value) = prefs.edit().putInt("automation_max_search_seconds", value).apply()
 
     var autoStartMode: AutoStartMode
-        get() = AutoStartMode.valueOf(prefs.getString("auto_start", AutoStartMode.MANUAL.name)!!)
+        get() = enumOrDefault(prefs.getString("auto_start", null), AutoStartMode.MANUAL)
         set(value) = prefs.edit().putString("auto_start", value.name).apply()
 
     var appTheme: AppTheme
-        get() = AppTheme.valueOf(prefs.getString("theme", AppTheme.SYSTEM.name)!!)
+        get() = enumOrDefault(prefs.getString("theme", null), AppTheme.SYSTEM)
         set(value) = prefs.edit().putString("theme", value.name).apply()
 
     var ssidWhitelist: Set<String>

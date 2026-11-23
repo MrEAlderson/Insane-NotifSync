@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.SyncDisabled
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -21,11 +22,11 @@ import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
 fun AppWhitelistScreen(whitelist: Set<String>, viewModel: MainViewModel, appListViewModel: AppListViewModel) {
-    val apps by appListViewModel.apps.collectAsState()
-    val isLoading by appListViewModel.isLoading.collectAsState()
-    val syncAll by viewModel.syncAllApps.collectAsState()
-    val searchQuery by appListViewModel.searchQuery.collectAsState()
-    val devices by viewModel.authorizedDevices.collectAsState()
+    val apps by appListViewModel.apps.collectAsStateWithLifecycle()
+    val isLoading by appListViewModel.isLoading.collectAsStateWithLifecycle()
+    val syncAll by viewModel.syncAllApps.collectAsStateWithLifecycle()
+    val searchQuery by appListViewModel.searchQuery.collectAsStateWithLifecycle()
+    val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
     
     val allSyncDisabled = devices.isNotEmpty() && devices.all { !it.isSyncEnabled }
 

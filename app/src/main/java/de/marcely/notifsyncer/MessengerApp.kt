@@ -60,10 +60,11 @@ class MessengerApp : Application() {
         // Done after assignment (not inside SyncController's own init) so that any IO coroutine
         // this kicks off can safely reference app.syncController without racing its assignment.
         // Opening EncryptedSharedPreferences/Keystore and decrypting the device list is slow, so
-        // warm that cache on IO first; the engine itself is still started on Main as before.
+        // warm that cache on IO first. onNetworkChanged() then starts sync on Main if the
+        // auto-start setting allows it.
         connectionManagerScope.launch {
             withContext(Dispatchers.IO) { securityManager.getAuthorizedDevices() }
-            syncController.startSync()
+            syncController.onNetworkChanged()
         }
         destinationSharingManager.init()
 

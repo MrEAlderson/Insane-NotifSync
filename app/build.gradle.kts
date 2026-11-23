@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
-    id("dev.rikka.tools.refine") version "4.4.0"
+    alias(libs.plugins.refine)
 }
 
 android {
@@ -20,7 +20,7 @@ android {
     }
 
     testOptions {
-        unitTests.isReturnDefaultValues = true
+        unitTests.isReturnDefaultValues = false
     }
 
     buildTypes {
@@ -49,9 +49,9 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.material)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -59,15 +59,13 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.protobuf)
     implementation(libs.androidx.security.crypto)
-    implementation(libs.androidx.media)
     implementation(libs.jmdns)
     implementation(libs.ktor.network)
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.3.21")
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.serialization.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -76,5 +74,5 @@ dependencies {
     debugImplementation(libs.androidx.ui.test.manifest)
     compileOnly(libs.libxposed.api)
     compileOnly(project(":hidden-api"))
-    implementation("dev.rikka.tools.refine:runtime:4.4.0")
+    implementation(libs.refine.runtime)
 }

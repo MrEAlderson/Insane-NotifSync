@@ -11,7 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +22,7 @@ import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
 fun DestinationSharingSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
-    val destinationSharingTimeoutMinutes by viewModel.destinationSharingTimeoutMinutes.collectAsState()
+    val destinationSharingTimeoutMinutes by viewModel.destinationSharingTimeoutMinutes.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier

@@ -33,6 +33,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private var discoveryJob: Job? = null
     private var pairingProbeJob: Job? = null
     private var searchJob: Job? = null
+    @Volatile private var pairingDiscoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
     @Volatile override var isPairingDiscoveryActive = false
     private val failedConnections = ConcurrentHashMap<String, Long>()
 
@@ -44,7 +45,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     companion object {
         const val DEFAULT_PORT = 43213
         private const val RETRY_COOLDOWN_MS = 2500L
+        /** Max inbound sockets being handled at once; extra ones are closed straight away. */
+        private const val MAX_INBOUND_CONNECTIONS = 8
     }
+
+    private val inboundConnections = java.util.concurrent.atomic.AtomicInteger(0)
 
     override fun start() {
         scope.launch(Dispatchers.IO) {
@@ -71,7 +76,19 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                                 continue
                             } else break
                         }
-                        launch { handleConnection(clientSocket, isIncoming = true) }
+                        if (inboundConnections.incrementAndGet() > MAX_INBOUND_CONNECTIONS) {
+                            inboundConnections.decrementAndGet()
+                            Log.w("P2pSyncEngine", "Too many inbound connections, rejecting one")
+                            try { clientSocket.close() } catch (_: Exception) {}
+                            continue
+                        }
+                        launch {
+                            try {
+                                handleConnection(clientSocket, isIncoming = true)
+                            } finally {
+                                inboundConnections.decrementAndGet()
+                            }
+                        }
                     }
                 }
 
@@ -125,7 +142,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         _discoveredPairingPeers.value = emptyList()
 
         // 1. Native / mDNS NSD discovery
-        app.nsdManagerHelper.discoverServices(
+        app.nsdManagerHelper.stopDiscovery(pairingDiscoveryHandle)
+        pairingDiscoveryHandle = app.nsdManagerHelper.discoverServices(
             onServiceResolved = { host: String, portRes: Int, peerId: String, peerName: String ->
                 if (peerId == effectiveDeviceId) return@discoverServices
                 val peer = PairingPeer(host, portRes, peerId, peerName)
@@ -162,7 +180,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         isPairingDiscoveryActive = false
         pairingProbeJob?.cancel()
         pairingProbeJob = null
-        app.nsdManagerHelper.stopDiscovery()
+        app.nsdManagerHelper.stopDiscovery(pairingDiscoveryHandle)
+        pairingDiscoveryHandle = null
         app.syncController.releaseMulticastLock()
         _discoveredPairingPeers.value = emptyList()
     }
@@ -192,7 +211,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             val respBytes = withTimeout(1200) {
                 try {
                     val len = inp.readInt()
-                    if (len <= 0 || len > 10 * 1024 * 1024) return@withTimeout null
+                    if (len <= 0 || len > PRE_AUTH_MAX_FRAME_SIZE) return@withTimeout null
                     val buf = ByteArray(len)
                     inp.readFully(buf, 0, len)
                     buf
@@ -277,9 +296,10 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
         }
 
+        var discoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
         try {
             // 2. Native NSD & JmDNS discovery filtered by targetDeviceId
-            app.nsdManagerHelper.discoverServices(
+            discoveryHandle = app.nsdManagerHelper.discoverServices(
                 onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
                     if (peerId != targetDeviceId) return@discoverServices
                     if (connectedPeers.value.contains(peerId) || currentPeerId == peerId ||
@@ -308,7 +328,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
         } finally {
             probeJobs.forEach { it.cancel() }
-            app.nsdManagerHelper.stopDiscovery()
+            app.nsdManagerHelper.stopDiscovery(discoveryHandle)
             app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()
@@ -338,8 +358,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
         }
 
+        var discoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
         try {
-            app.nsdManagerHelper.discoverServices(
+            discoveryHandle = app.nsdManagerHelper.discoverServices(
                 onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
                     if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected())
                         return@discoverServices
@@ -376,7 +397,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             }
         } finally {
             probeJobs.forEach { it.cancel() }
-            app.nsdManagerHelper.stopDiscovery()
+            app.nsdManagerHelper.stopDiscovery(discoveryHandle)
             app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()

@@ -29,17 +29,14 @@ class HookPackageManager(init: XposedInit, hookClass: Class<*>) : AbstractXposed
 
     // static ApplicationInfo getApplicationInfoAsUserCached(String packageName, @ApplicationInfoFlagsBits long flags, int userId)
     private fun getApplicationInfoAsUserCached(chain: Chain): Any? {
-        logMsg(Log.INFO, "PackageManager#getApplicationInfoAsUserCached")
-
         val pkgName = chain.args[0] as? String
-
-        logMsg(Log.INFO, "aids $pkgName ${init.spoofedPackages[pkgName]?.info}")
-
-        return if (pkgName != null) init.spoofedPackages[pkgName]?.info else chain.proceed()
+        // Only answer for spoofed packages; everything else must go to the real implementation
+        // (returning null here would make every other package look uninstalled to system_server).
+        val spoofed = if (pkgName != null) init.spoofedPackages[pkgName]?.info else null
+        return spoofed ?: chain.proceed()
     }
 
     /*private fun getApplicationInfo(chain: Chain): Any? {
-        logMsg(Log.INFO, "PackageManager#getApplicationInfo")
 
         val pkgName = chain.args[0] as? String
 
@@ -47,7 +44,6 @@ class HookPackageManager(init: XposedInit, hookClass: Class<*>) : AbstractXposed
     }*/
 
     /*private fun getPackageUid(chain: Chain): Any? {
-        logMsg(Log.INFO, "PackageManager#getPackageUid")
 
         val pkgName = chain.args[0] as? String
 

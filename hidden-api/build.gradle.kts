@@ -3,13 +3,13 @@ plugins {
 }
 
 android {
-    namespace = "de.marcely.notifsyncer"
+    namespace = "de.marcely.notifsyncer.hiddenapi"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        minSdk = 28
+        minSdk = 24
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -21,12 +21,10 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.material)
+    compileOnly(libs.androidx.annotation)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
-    annotationProcessor("dev.rikka.tools.refine:annotation-processor:4.4.0")
-    compileOnly("dev.rikka.tools.refine:annotation:4.4.0")
+    annotationProcessor(libs.refine.annotation.processor)
+    compileOnly(libs.refine.annotation)
 }

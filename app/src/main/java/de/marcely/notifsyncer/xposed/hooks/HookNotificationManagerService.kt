@@ -28,10 +28,9 @@ class HookNotificationManagerService(init: XposedInit, hookClass: Class<*>) : Ab
 
     // int resolveNotificationUid(String callingPkg, String targetPkg, int callingUid, int userId)
     private fun resolveNotificationUid(chain: Chain): Any? {
-        logMsg(Log.INFO, "NotificationManagerService#resolveNotificationUid")
 
         val callingPkg = chain.args[0] as? String
-        val callingUid = chain.args[2] as Int
+        val callingUid = chain.args[2] as? Int ?: return chain.proceed()
 
         return if (init.spoofedPackages.containsKey(callingPkg))
             callingUid
@@ -41,7 +40,6 @@ class HookNotificationManagerService(init: XposedInit, hookClass: Class<*>) : Ab
 
     // private void checkCallerIsSameApp(String pkg, int uid, int userId) {
     private fun checkCallerIsSameApp(chain: Chain): Any? {
-        logMsg(Log.INFO, "NotificationManagerService#checkCallerIsSameApp ${chain.args}")
 
         val pkg = chain.args[0] as? String
         if (pkg != null && init.spoofedPackages.containsKey(pkg)) {

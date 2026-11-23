@@ -64,8 +64,7 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
 
     fun cancelSystemNotifications() {
         notifications.getAll().forEach { notifState ->
-            service.renderer.cancel(notifState.id)
-            service.notificationManager.cancel(notifState.id)
+            service.renderer.cancel(notifState.branding.pkgName, notifState.id)
         }
     }
 
@@ -80,8 +79,7 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
     fun remove(pkgName: String, notificationId: Int) {
         notifications.remove(pkgName, notificationId) ?: return
 
-        service.renderer.cancel(notificationId)
-        service.notificationManager.cancel(notificationId)
+        service.renderer.cancel(pkgName, notificationId)
         (service.application as? de.marcely.notifsyncer.MessengerApp)?.overlayManager?.onRemoteNotificationRemoved(pkgName, notificationId)
     }
 

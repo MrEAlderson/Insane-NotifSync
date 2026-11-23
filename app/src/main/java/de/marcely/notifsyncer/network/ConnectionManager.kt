@@ -12,7 +12,8 @@ class ConnectionManager(private val app: MessengerApp) {
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, ConnectionStatus.Idle)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val incomingEvents = _engine.flatMapLatest { it?.incomingEvents ?: MutableSharedFlow() }
+    // No engine means no events: emptyFlow() instead of a throwaway MutableSharedFlow nobody emits to.
+    val incomingEvents = _engine.flatMapLatest { it?.incomingEvents ?: emptyFlow() }
         .shareIn(app.connectionManagerScope, SharingStarted.Eagerly)
 
     @OptIn(ExperimentalCoroutinesApi::class)

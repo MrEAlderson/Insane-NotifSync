@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -24,12 +25,12 @@ import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
 fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set<String>, viewModel: MainViewModel) {
-    val refreshingDeviceIds by viewModel.refreshingDeviceIds.collectAsState()
-    val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
-    val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsState()
-    val connectionStatus by viewModel.connectionStatus.collectAsState()
-    val isNetworkConnected by viewModel.isNetworkConnected.collectAsState()
-    val localIpAddress by viewModel.localIpAddress.collectAsState()
+    val refreshingDeviceIds by viewModel.refreshingDeviceIds.collectAsStateWithLifecycle()
+    val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsStateWithLifecycle()
+    val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsStateWithLifecycle()
+    val connectionStatus by viewModel.connectionStatus.collectAsStateWithLifecycle()
+    val isNetworkConnected by viewModel.isNetworkConnected.collectAsStateWithLifecycle()
+    val localIpAddress by viewModel.localIpAddress.collectAsStateWithLifecycle()
     var deviceToRemove by remember { mutableStateOf<SecurityManager.DeviceInfo?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {

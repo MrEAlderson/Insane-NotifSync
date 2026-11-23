@@ -37,7 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,13 +65,13 @@ import de.marcely.notifsyncer.ui.components.settings.WifiWhitelistUI
 @Composable
 fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<String>, viewModel: MainViewModel) {
     val context = LocalContext.current
-    val showNotification by viewModel.showPersistentNotification.collectAsState()
-    val showNotifications by viewModel.showNotifications.collectAsState()
-    val appTheme by viewModel.appTheme.collectAsState()
-    val swipeSyncEnabled by viewModel.swipeSyncEnabled.collectAsState()
-    val overlayEnabled by viewModel.overlayEnabled.collectAsState()
-    val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsState()
-    val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsState()
+    val showNotification by viewModel.showPersistentNotification.collectAsStateWithLifecycle()
+    val showNotifications by viewModel.showNotifications.collectAsStateWithLifecycle()
+    val appTheme by viewModel.appTheme.collectAsStateWithLifecycle()
+    val swipeSyncEnabled by viewModel.swipeSyncEnabled.collectAsStateWithLifecycle()
+    val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
+    val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsStateWithLifecycle()
+    val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsStateWithLifecycle()
 
     var currentSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
 

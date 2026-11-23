@@ -44,7 +44,7 @@ class XposedService(
             Refine.unsafeCast<ContextHidden>(init.systemContext).userId
         )
 
-        logMsg(Log.INFO, "Dispatched notification for $appName")
+        logMsg(Log.DEBUG, "Dispatched notification for $appName")
     }
 
     fun getOrInitSpoofedApp(pkgName: String, appName: String): SpoofedApp {

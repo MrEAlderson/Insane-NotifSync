@@ -9,7 +9,6 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import android.util.LruCache
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -31,13 +30,18 @@ class MessengerSyncService : NotificationListenerService() {
     private lateinit var sendProcessor: NotificationSendProcessor
     lateinit var receiveProcessor: NotificationReceiveProcessor
     lateinit var renderer: MirrorRenderer
-    lateinit var identityManager: IdentityManager
     private lateinit var networkReceiver: NetworkReceiver
     lateinit var notificationManager: NotificationManager
 
     private var isListenerConnected = false
-    private val processedContentHashCache = LruCache<Int, Long>(50)
-    private val recentlyRemovedIds = LruCache<String, Long>(50)
+    /**
+     * Serial background dispatcher for the receive pipeline and state handling: keeps the old
+     * one-at-a-time ordering of the Main collectors without blocking Main on icon decoding,
+     * channel creation, PackageManager lookups and activeNotifications binder calls.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val pipeline = Dispatchers.Default.limitedParallelism(1)
+    private var bulkSyncJob: Job? = null
 
     companion object {
         const val STATUS_NOTIFICATION_ID = 100
@@ -50,7 +54,6 @@ class MessengerSyncService : NotificationListenerService() {
         sendProcessor = NotificationSendProcessor(this)
         receiveProcessor = NotificationReceiveProcessor(this)
         renderer = MirrorRenderer(this)
-        identityManager = IdentityManager(this)
         networkReceiver = NetworkReceiver(app.syncController)
         notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
@@ -71,7 +74,7 @@ class MessengerSyncService : NotificationListenerService() {
                 clearMirroredNotifications()
             }
             updateStatusNotification(status)
-        }.launchIn(scope)
+        }.launchIn(scope + pipeline)
 
         app.connectionManager.incomingEvents.onEach { event ->
             when (event) {
@@ -80,11 +83,7 @@ class MessengerSyncService : NotificationListenerService() {
                 is NetPacket.NotificationRemoved -> {
                     receiveProcessor.remove(event.packageName, event.notificationId)
                 }
-                is NetPacket.NotificationSwipeRequest -> {
-                    try {
-                        cancelNotification(event.id)
-                    } catch (_: Exception) {}
-                }
+                is NetPacket.NotificationSwipeRequest -> handleSwipeRequest(event.id)
                 is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
                 is NetPacket.SyncSettings -> {
                     if (!event.isEnabled) clearMirroredNotifications()
@@ -97,12 +96,11 @@ class MessengerSyncService : NotificationListenerService() {
                 }
                 else -> {}
             }
-        }.launchIn(scope)
+        }.launchIn(scope + pipeline)
 
         app.settingsManager.settingsChanged.onEach {
             updateStatusNotification(app.connectionManager.connectionStatus.value)
-            refreshMirroredNotifications()
-        }.launchIn(scope)
+        }.launchIn(scope + pipeline)
 
         app.settingsManager.showNotificationsFlow.onEach { enabled ->
             if (!enabled) {
@@ -110,14 +108,20 @@ class MessengerSyncService : NotificationListenerService() {
             } else {
                 receiveProcessor.postSystemNotifications()
             }
-        }.launchIn(scope)
+        }.launchIn(scope + pipeline)
 
         app.syncController.onNetworkChanged()
     }
 
     override fun onDestroy() {
+        // Stop the pipeline first so nothing re-posts mirrored notifications after we clear them.
+        scope.cancel()
+        if (app.overlayManager.syncService === this) {
+            app.overlayManager.syncService = null
+        }
         try {
-            clearMirroredNotifications()
+            // No status update here: that would call startForeground() on a dying service.
+            clearMirroredNotifications(updateStatus = false)
         } catch (_: Exception) {}
         super.onDestroy()
         if (::networkReceiver.isInitialized) {
@@ -127,7 +131,6 @@ class MessengerSyncService : NotificationListenerService() {
                 Log.w("SyncService", "Network receiver was not registered", e)
             }
         }
-        scope.cancel()
     }
 
     private fun createNotificationChannels() {
@@ -143,7 +146,7 @@ class MessengerSyncService : NotificationListenerService() {
             addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(networkReceiver, filter, RECEIVER_EXPORTED)
+            registerReceiver(networkReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(networkReceiver, filter)
         }
@@ -180,31 +183,8 @@ class MessengerSyncService : NotificationListenerService() {
         receiveProcessor.handle(event)
     }
 
-    private fun refreshMirroredNotifications() {
-        /*val appWhitelist = app.settingsManager.appWhitelist
-        val syncAll = app.settingsManager.syncAllApps
-
-        val toRemove = mutableListOf<String>()
-        val currentReceived = receivedNotifications.snapshot()
-        currentReceived.forEach { (id, absolute) ->
-            if (!syncAll && !appWhitelist.contains(absolute.packageName)) {
-                toRemove.add(id)
-            }
-        }
-        toRemove.forEach { id ->
-            val event = receivedNotifications.get(id)
-            if (event != null) {
-                renderer.cancel(id.hashCode())
-            } else {
-                notificationManager.cancel(id.hashCode())
-            }
-            receivedNotifications.remove(id)
-        }*/
-    }
-
     fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == packageName) return true
-        if (sbn.id == STATUS_NOTIFICATION_ID) return true
         val extras = sbn.notification.extras ?: return false
         if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return true
         if (extras.getBoolean(MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
@@ -351,10 +331,27 @@ class MessengerSyncService : NotificationListenerService() {
         try { stopSelf(startId) } catch (_: Exception) {}
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        Log.i("SyncService", "Task removed, clearing mirrored notifications...")
-        clearMirroredNotifications()
+    // Swiping the app out of recents doesn't stop sync (the listener keeps running), so the
+    // mirrored notifications stay valid and are no longer cleared here.
+
+    /**
+     * The peer sends the overlay key of a mirrored item ("remote_<pkg>_<id>", where id is our
+     * [Utils.getNotificationUniqueId]) rather than a StatusBarNotification key, so resolve it
+     * against our active notifications. A real sbn key is accepted too.
+     */
+    private fun handleSwipeRequest(key: String) {
+        val active = try { activeNotifications } catch (_: Exception) { null } ?: return
+        val sbn = active.find { it.key == key }
+            ?: active.find { "remote_${it.packageName}_${de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(it)}" == key }
+        if (sbn == null) {
+            Log.d("SyncService", "Swipe request for unknown notification $key")
+            return
+        }
+        try {
+            cancelNotification(sbn.key)
+        } catch (e: Exception) {
+            Log.w("SyncService", "Failed to cancel swiped notification", e)
+        }
     }
 
     private fun updateStatusNotification(status: ConnectionStatus) {
@@ -411,13 +408,17 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
+    @Synchronized // called from Main (onListenerConnected) and the pipeline; guards bulkSyncJob
     private fun sendActiveNotifications() {
         if (!isListenerConnected || app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) {
             Log.d("SyncService", "Sync deferred: listenerReady=$isListenerConnected, connected=${app.connectionManager.connectionStatus.value is ConnectionStatus.Connected}")
             return
         }
 
-        scope.launch(Dispatchers.Default) {
+        // Connected, onListenerConnected and RequestAll can all trigger this; a newer request
+        // supersedes the older one instead of running in parallel with interleaved resets.
+        bulkSyncJob?.cancel()
+        bulkSyncJob = scope.launch(Dispatchers.Default) {
             delay(500)
             try {
                 sendProcessor.reset()
@@ -425,6 +426,7 @@ class MessengerSyncService : NotificationListenerService() {
                 Log.i("SyncService", "Processing bulk sync for ${active?.size ?: 0} notifications")
 
                 active?.forEach { sbn ->
+                    ensureActive()
                     if (sbn.packageName == packageName) {
                         Log.i("SyncService", "Don't send notification from ourselves (${sbn.packageName})")
                         return@forEach
@@ -436,6 +438,8 @@ class MessengerSyncService : NotificationListenerService() {
 
                     syncNotificationInternal(sbn)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("SyncService", "Bulk sync failed", e)
             }
@@ -446,20 +450,10 @@ class MessengerSyncService : NotificationListenerService() {
         return app.settingsManager.stealthModeEnabled
     }
 
-    private fun clearMirroredNotifications() {
+    private fun clearMirroredNotifications(updateStatus: Boolean = true) {
         sendProcessor.reset()
         receiveProcessor.removeAll()
-        updateStatusNotification(app.connectionManager.connectionStatus.value)
+        if (updateStatus) updateStatusNotification(app.connectionManager.connectionStatus.value)
         MemoryImageProvider.clear()
-
-        /*receivedNotifications.snapshot().forEach { (id, event) ->
-            renderer.cancel(id.hashCode())
-        }
-        receivedNotifications.evictAll().also {
-            notificationManager.cancelAll()
-            updateStatusNotification(app.connectionManager.connectionStatus.value)
-            MemoryImageProvider.clear()
-        }
-        lastSentNotifications.evictAll()*/
     }
 }

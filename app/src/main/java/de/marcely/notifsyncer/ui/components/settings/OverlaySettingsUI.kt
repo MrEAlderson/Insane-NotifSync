@@ -62,7 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,23 +86,23 @@ import java.util.Locale
 @Composable
 fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val context = LocalContext.current
-    val overlayIncludeLocalDevice by viewModel.overlayIncludeLocalDevice.collectAsState()
-    val overlayTypeFilter by viewModel.overlayTypeFilter.collectAsState()
-    val overlayIconSizeDp by viewModel.overlayIconSizeDp.collectAsState()
-    val overlayPanelPosition by viewModel.overlayPanelPosition.collectAsState()
-    val overlayPanelSizePercent by viewModel.overlayPanelSizePercent.collectAsState()
-    val overlayPanelMarginDp by viewModel.overlayPanelMarginDp.collectAsState()
-    val overlayIconBgColorHex by viewModel.overlayIconBgColorHex.collectAsState()
-    val overlayIconOpacity by viewModel.overlayIconOpacity.collectAsState()
-    val overlayIconForm by viewModel.overlayIconForm.collectAsState()
-    val overlaySwipeToCloseEnabled by viewModel.overlaySwipeToCloseEnabled.collectAsState()
-    val overlayDismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsState()
-    val overlaySimpleNotificationCenter by viewModel.overlaySimpleNotificationCenter.collectAsState()
-    val overlayReplaceTextWithVoice by viewModel.overlayReplaceTextWithVoice.collectAsState()
-    val overlaySpeechLanguages by viewModel.overlaySpeechLanguages.collectAsState()
-    val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsState()
-    val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsState()
-    val overlayAutoStart by viewModel.overlayAutoStart.collectAsState()
+    val overlayIncludeLocalDevice by viewModel.overlayIncludeLocalDevice.collectAsStateWithLifecycle()
+    val overlayTypeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
+    val overlayIconSizeDp by viewModel.overlayIconSizeDp.collectAsStateWithLifecycle()
+    val overlayPanelPosition by viewModel.overlayPanelPosition.collectAsStateWithLifecycle()
+    val overlayPanelSizePercent by viewModel.overlayPanelSizePercent.collectAsStateWithLifecycle()
+    val overlayPanelMarginDp by viewModel.overlayPanelMarginDp.collectAsStateWithLifecycle()
+    val overlayIconBgColorHex by viewModel.overlayIconBgColorHex.collectAsStateWithLifecycle()
+    val overlayIconOpacity by viewModel.overlayIconOpacity.collectAsStateWithLifecycle()
+    val overlayIconForm by viewModel.overlayIconForm.collectAsStateWithLifecycle()
+    val overlaySwipeToCloseEnabled by viewModel.overlaySwipeToCloseEnabled.collectAsStateWithLifecycle()
+    val overlayDismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsStateWithLifecycle()
+    val overlaySimpleNotificationCenter by viewModel.overlaySimpleNotificationCenter.collectAsStateWithLifecycle()
+    val overlayReplaceTextWithVoice by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
+    val overlaySpeechLanguages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
+    val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
+    val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsStateWithLifecycle()
+    val overlayAutoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
 
     var showSpeechLanguagesDialog by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }

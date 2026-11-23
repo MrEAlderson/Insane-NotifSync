@@ -30,7 +30,6 @@ class HookApplicationPackageManager(init: XposedInit, hookClass: Class<*>) : Abs
 
     // ApplicationInfo getApplicationInfoAsUser(String packageName, ApplicationInfoFlags flags, int userId)
     private fun getApplicationInfoAsUser(chain: Chain): Any? {
-        logMsg(Log.INFO, "ApplicationPackageManager#getApplicationInfoAsUser")
 
         val pkgName = chain.args[0] as? String
         val spoof = if (pkgName != null) init.spoofedPackages[pkgName] else null
@@ -39,7 +38,6 @@ class HookApplicationPackageManager(init: XposedInit, hookClass: Class<*>) : Abs
     }
 
     private fun getApplicationLabel(chain: Chain): Any? {
-        logMsg(Log.INFO, "ApplicationPackageManager#getApplicationLabel")
 
         val appInfo = chain.args[0] as? ApplicationInfo
 

@@ -17,6 +17,7 @@ class NotificationSendProcessor(private val context: Context) {
     private val notifications = NotificationsContainer()
 
 
+    @Synchronized
     fun reset() {
         notifications.clear()
     }

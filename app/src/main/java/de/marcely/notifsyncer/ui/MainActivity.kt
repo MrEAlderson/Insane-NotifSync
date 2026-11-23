@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,7 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val appTheme by viewModel.appTheme.collectAsState()
+            val appTheme by viewModel.appTheme.collectAsStateWithLifecycle()
             val isDarkTheme = when (appTheme) {
                 SettingsManager.AppTheme.SYSTEM -> isSystemInDarkTheme()
                 SettingsManager.AppTheme.DARK -> true
@@ -64,12 +65,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onOpenSettings: () -> Unit) {
     val context = LocalContext.current
-    val status by viewModel.connectionStatus.collectAsState()
-    val devices by viewModel.authorizedDevices.collectAsState()
-    val connectedPeers by viewModel.connectedPeers.collectAsState()
-    val autoMode by viewModel.autoStartMode.collectAsState()
-    val ssidWhitelist by viewModel.ssidWhitelist.collectAsState()
-    val appWhitelist by viewModel.appWhitelist.collectAsState()
+    val status by viewModel.connectionStatus.collectAsStateWithLifecycle()
+    val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+    val connectedPeers by viewModel.connectedPeers.collectAsStateWithLifecycle()
+    val autoMode by viewModel.autoStartMode.collectAsStateWithLifecycle()
+    val ssidWhitelist by viewModel.ssidWhitelist.collectAsStateWithLifecycle()
+    val appWhitelist by viewModel.appWhitelist.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -84,7 +85,7 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
             TopAppBar(
                 title = { Text("Insane NotifSyncer") },
                 actions = {
-                    val notificationGranted by viewModel.isNotificationAccessGranted.collectAsState()
+                    val notificationGranted by viewModel.isNotificationAccessGranted.collectAsStateWithLifecycle()
                     if (!notificationGranted) {
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Default.Notifications, contentDescription = "Grant Notification Access", tint = MaterialTheme.colorScheme.error)
@@ -109,7 +110,7 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
             }
         }
 
-        val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsState()
+        val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsStateWithLifecycle()
         if (!isPairingDialogOpen) {
             (status as? ConnectionStatus.PairingRequested)?.let {
                 PairingRequestDialog(it, viewModel)

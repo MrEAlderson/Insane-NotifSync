@@ -37,7 +37,6 @@ class HookActivityThread(init: XposedInit, hookClass: Class<*>) : AbstractXposed
     // LoadedApk getPackageInfo(String packageName, CompatibilityInfo compatInfo, int flags) {
     // LoadedApk getPackageInfo(ApplicationInfo aInfo, CompatibilityInfo compatInfo, int flags) {
     private fun getPackageInfo(chain: Chain): Any? {
-        logMsg(Log.INFO, "ActivityThread#getPackageInfo")
 
         // first param may either be pkg: String, or ApplicationInfo
         val arg0 = chain.args[0]

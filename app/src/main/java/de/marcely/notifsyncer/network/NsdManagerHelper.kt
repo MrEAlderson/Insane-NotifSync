@@ -7,8 +7,6 @@ import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
 import javax.jmdns.ServiceInfo
@@ -21,7 +19,6 @@ class NsdManagerHelper(context: Context) {
     private val app = context.applicationContext as MessengerApp
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val registrationMutex = Mutex()
 
     private val serviceTypeNative = "_messenger_sync._tcp"
     private val serviceTypeJmDns = "_messenger_sync._tcp.local."
@@ -102,71 +99,83 @@ class NsdManagerHelper(context: Context) {
         return candidates.filter { it !in localHosts && it != "127.0.0.1" && it != "0.0.0.0" }
     }
 
+    /**
+     * All registration/discovery state changes go through this single-threaded queue, in call
+     * order. That replaces the old mutex + fire-and-forget launches, where e.g. a release()
+     * could run after (and undo) a start() that was called later.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val serial = Dispatchers.IO.limitedParallelism(1)
+
+    /** Opaque handle returned by [discoverServices]; pass it back to [stopDiscovery]. */
+    class DiscoveryHandle internal constructor()
+
+    private class Subscriber(val onResolved: (String, Int, String, String) -> Unit)
+
+    /** Callers currently interested in discovery results (pairing and peer search can overlap). */
+    private val subscribers = ConcurrentHashMap<DiscoveryHandle, Subscriber>()
+    /** Services resolved during the current discovery session, replayed to late subscribers. */
+    private val resolvedServices = ConcurrentHashMap<String, Array<Any>>()
+
     fun registerService(port: Int) {
-        scope.launch(Dispatchers.IO) {
-            registrationMutex.withLock {
-                if (isRegistered && registeredPort == port) return@withLock
-                if (isRegistered) unregisterServiceInternal()
+        scope.launch(serial) {
+            if (isRegistered && registeredPort == port) return@launch
+            if (isRegistered) unregisterServiceInternal()
 
-                registeredPort = port
+            registeredPort = port
 
-                // 1. Native NsdManager registration
-                try {
-                    val serviceInfo = NsdServiceInfo().apply {
-                        serviceName = this@NsdManagerHelper.serviceName
-                        serviceType = serviceTypeNative
-                        setPort(port)
-                        setAttribute("id", app.effectiveDeviceId)
-                        setAttribute("nm", Build.MODEL)
-                    }
-
-                    val listener = object : NsdManager.RegistrationListener {
-                        override fun onServiceRegistered(sInfo: NsdServiceInfo) {
-                            Log.d("NsdManagerHelper", "Native NSD registered: ${sInfo.serviceName}")
-                        }
-                        override fun onRegistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {
-                            Log.e("NsdManagerHelper", "Native NSD registration failed: $errorCode")
-                        }
-                        override fun onServiceUnregistered(sInfo: NsdServiceInfo) {}
-                        override fun onUnregistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
-                    }
-                    nativeRegistrationListener = listener
-                    nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
-                } catch (e: Exception) {
-                    Log.w("NsdManagerHelper", "Native NSD register failed", e)
+            // 1. Native NsdManager registration
+            try {
+                val serviceInfo = NsdServiceInfo().apply {
+                    serviceName = this@NsdManagerHelper.serviceName
+                    serviceType = serviceTypeNative
+                    setPort(port)
+                    setAttribute("id", app.effectiveDeviceId)
+                    setAttribute("nm", Build.MODEL)
                 }
 
-                // 2. JmDNS fallback registration
-                try {
-                    val addresses = getLocalInetAddresses()
-                    for (address in addresses) {
-                        try {
-                            val instance = JmDNS.create(address, serviceName)
-                            jmdnsInstances.add(instance)
-                            val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL)
-                            val info = ServiceInfo.create(serviceTypeJmDns, serviceName, port, 0, 0, props)
-                            instance.registerService(info)
-                            registeredServices.add(Pair(instance, info))
-                        } catch (e: Exception) {
-                            Log.w("NsdManagerHelper", "JmDNS create failed for $address", e)
-                        }
+                val listener = object : NsdManager.RegistrationListener {
+                    override fun onServiceRegistered(sInfo: NsdServiceInfo) {
+                        Log.d("NsdManagerHelper", "Native NSD registered: ${sInfo.serviceName}")
                     }
-                } catch (e: Exception) {
-                    Log.w("NsdManagerHelper", "JmDNS register failed", e)
+                    override fun onRegistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {
+                        Log.e("NsdManagerHelper", "Native NSD registration failed: $errorCode")
+                    }
+                    override fun onServiceUnregistered(sInfo: NsdServiceInfo) {}
+                    override fun onUnregistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
                 }
-
-                isRegistered = true
-                Log.d("NsdManagerHelper", "Registered NSD service on port $port")
+                nativeRegistrationListener = listener
+                nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+            } catch (e: Exception) {
+                Log.w("NsdManagerHelper", "Native NSD register failed", e)
             }
+
+            // 2. JmDNS fallback registration
+            try {
+                val addresses = getLocalInetAddresses()
+                for (address in addresses) {
+                    try {
+                        val instance = JmDNS.create(address, serviceName)
+                        jmdnsInstances.add(instance)
+                        val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL)
+                        val info = ServiceInfo.create(serviceTypeJmDns, serviceName, port, 0, 0, props)
+                        instance.registerService(info)
+                        registeredServices.add(Pair(instance, info))
+                    } catch (e: Exception) {
+                        Log.w("NsdManagerHelper", "JmDNS create failed for $address", e)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("NsdManagerHelper", "JmDNS register failed", e)
+            }
+
+            isRegistered = true
+            Log.d("NsdManagerHelper", "Registered NSD service on port $port")
         }
     }
 
     fun unregisterService() {
-        scope.launch(Dispatchers.IO) {
-            registrationMutex.withLock {
-                unregisterServiceInternal()
-            }
-        }
+        scope.launch(serial) { unregisterServiceInternal() }
     }
 
     private fun unregisterServiceInternal() {
@@ -180,6 +189,8 @@ class NsdManagerHelper(context: Context) {
         }
         registeredServices.clear()
 
+        // Listeners live on these instances, so discovery on them ends here too.
+        activeListeners.clear()
         for (instance in jmdnsInstances.toList()) {
             try { instance.close() } catch (_: Exception) {}
         }
@@ -189,90 +200,132 @@ class NsdManagerHelper(context: Context) {
         isRegistered = false
     }
 
-    fun discoverServices(onServiceResolved: (String, Int, String, String) -> Unit, onError: (Int) -> Unit) {
-        if (isDiscovering) return
-        scope.launch(Dispatchers.IO) {
-            registrationMutex.withLock {
-                isDiscovering = true
-                recentResolutions.clear()
-
-                val notifyResolved: (String, Int, String, String) -> Unit = { host, port, peerId, peerName ->
-                    val key = "$peerId@$host:$port"
-                    val now = System.currentTimeMillis()
-                    val last = recentResolutions[key] ?: 0L
-                    if (now - last > 1500) {
-                        recentResolutions[key] = now
-                        if (peerId.isNotEmpty() && peerId != app.effectiveDeviceId) {
-                            onServiceResolved(host, port, peerId, peerName)
-                        }
-                    }
-                }
-
-                // 1. Native NsdManager Discovery
-                try {
-                    val discListener = object : NsdManager.DiscoveryListener {
-                        override fun onStartDiscoveryFailed(sType: String, errorCode: Int) {
-                            Log.e("NsdManagerHelper", "Native NSD discovery start failed: $errorCode")
-                        }
-                        override fun onStopDiscoveryFailed(sType: String, errorCode: Int) {}
-                        override fun onDiscoveryStarted(sType: String) {
-                            Log.d("NsdManagerHelper", "Native NSD discovery started")
-                        }
-                        override fun onDiscoveryStopped(sType: String) {}
-
-                        override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                            if (serviceInfo.serviceType.contains("messenger_sync") && serviceInfo.serviceName != serviceName) {
-                                try {
-                                    nsdManager?.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                                        override fun onResolveFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
-                                        override fun onServiceResolved(sInfo: NsdServiceInfo) {
-                                            val peerId = sInfo.attributes["id"]?.let { String(it, Charsets.UTF_8) } ?: ""
-                                            val peerName = sInfo.attributes["nm"]?.let { String(it, Charsets.UTF_8) } ?: sInfo.serviceName
-                                            val host = sInfo.host?.hostAddress
-                                            if (host != null && peerId.isNotEmpty()) {
-                                                notifyResolved(host, sInfo.port, peerId, peerName)
-                                            }
-                                        }
-                                    })
-                                } catch (_: Exception) {}
-                            }
-                        }
-
-                        override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
-                    }
-                    nativeDiscoveryListener = discListener
-                    nsdManager?.discoverServices(serviceTypeNative, NsdManager.PROTOCOL_DNS_SD, discListener)
-                } catch (e: Exception) {
-                    Log.w("NsdManagerHelper", "Native NSD discovery failed", e)
-                }
-
-                // 2. JmDNS Discovery
-                try {
-                    val instances = jmdnsInstances.toList()
-                    for (instance in instances) {
-                        for (info in instance.list(serviceTypeJmDns)) {
-                            processJmDnsService(info, notifyResolved)
-                        }
-                        val listener = object : ServiceListener {
-                            override fun serviceAdded(event: ServiceEvent) {
-                                instance.requestServiceInfo(event.type, event.name, 1000)
-                            }
-                            override fun serviceRemoved(event: ServiceEvent) {}
-                            override fun serviceResolved(event: ServiceEvent) {
-                                event.info?.let { processJmDnsService(it, notifyResolved) }
-                            }
-                        }
-                        activeListeners[instance] = listener
-                        instance.addServiceListener(serviceTypeJmDns, listener)
-                    }
-                } catch (e: Exception) {
-                    Log.w("NsdManagerHelper", "JmDNS discovery failed", e)
-                }
+    /**
+     * Starts discovery (if it isn't running already) and subscribes [onServiceResolved] to its
+     * results, including services already resolved in this session. Every caller gets its own
+     * handle and must release it with [stopDiscovery]; discovery stops when the last one does.
+     */
+    fun discoverServices(onServiceResolved: (String, Int, String, String) -> Unit, onError: (Int) -> Unit): DiscoveryHandle {
+        val handle = DiscoveryHandle()
+        val subscriber = Subscriber(onServiceResolved)
+        subscribers[handle] = subscriber
+        scope.launch(serial) {
+            if (!subscribers.containsKey(handle)) return@launch // already stopped again
+            // Replay what this session already found to the new subscriber.
+            for (args in resolvedServices.values.toList()) {
+                deliver(subscriber, args)
             }
+            if (isDiscovering) return@launch
+            startDiscoveryInternal(onError)
+        }
+        return handle
+    }
+
+    private fun deliver(subscriber: Subscriber, args: Array<Any>) {
+        try {
+            subscriber.onResolved(args[0] as String, args[1] as Int, args[2] as String, args[3] as String)
+        } catch (e: Exception) {
+            Log.w("NsdManagerHelper", "Discovery callback failed", e)
         }
     }
 
-    private fun processJmDnsService(info: ServiceInfo, notifyResolved: (String, Int, String, String) -> Unit) {
+    private fun notifyResolved(host: String, port: Int, peerId: String, peerName: String) {
+        if (peerId.isEmpty() || peerId == app.effectiveDeviceId) return
+        val key = "$peerId@$host:$port"
+        val now = System.currentTimeMillis()
+        val last = recentResolutions[key] ?: 0L
+        if (now - last <= 1500) return
+        recentResolutions[key] = now
+        val args = arrayOf<Any>(host, port, peerId, peerName)
+        resolvedServices[key] = args
+        for (subscriber in subscribers.values.toList()) {
+            deliver(subscriber, args)
+        }
+    }
+
+    private fun startDiscoveryInternal(onError: (Int) -> Unit) {
+        isDiscovering = true
+        recentResolutions.clear()
+        resolvedServices.clear()
+
+        // 1. Native NsdManager Discovery
+        try {
+            val discListener = object : NsdManager.DiscoveryListener {
+                override fun onStartDiscoveryFailed(sType: String, errorCode: Int) {
+                    Log.e("NsdManagerHelper", "Native NSD discovery start failed: $errorCode")
+                    // The listener is dead; forget it so a later stop doesn't trip over it.
+                    val self = this
+                    scope.launch(serial) {
+                        if (nativeDiscoveryListener === self) nativeDiscoveryListener = null
+                    }
+                    onError(errorCode)
+                }
+                override fun onStopDiscoveryFailed(sType: String, errorCode: Int) {}
+                override fun onDiscoveryStarted(sType: String) {
+                    Log.d("NsdManagerHelper", "Native NSD discovery started")
+                }
+                override fun onDiscoveryStopped(sType: String) {}
+
+                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                    if (serviceInfo.serviceType.contains("messenger_sync") && serviceInfo.serviceName != serviceName) {
+                        try {
+                            nsdManager?.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
+                                override fun onServiceResolved(sInfo: NsdServiceInfo) {
+                                    val peerId = sInfo.attributes["id"]?.let { String(it, Charsets.UTF_8) } ?: ""
+                                    val peerName = sInfo.attributes["nm"]?.let { String(it, Charsets.UTF_8) } ?: sInfo.serviceName
+                                    val host = sInfo.host?.hostAddress
+                                    if (host != null && peerId.isNotEmpty()) {
+                                        notifyResolved(host, sInfo.port, peerId, peerName)
+                                    }
+                                }
+                            })
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+            }
+            nativeDiscoveryListener = discListener
+            nsdManager?.discoverServices(serviceTypeNative, NsdManager.PROTOCOL_DNS_SD, discListener)
+        } catch (e: Exception) {
+            nativeDiscoveryListener = null
+            Log.w("NsdManagerHelper", "Native NSD discovery failed", e)
+        }
+
+        // 2. JmDNS Discovery
+        try {
+            for (instance in jmdnsInstances.toList()) {
+                val listener = object : ServiceListener {
+                    override fun serviceAdded(event: ServiceEvent) {
+                        instance.requestServiceInfo(event.type, event.name, 1000)
+                    }
+                    override fun serviceRemoved(event: ServiceEvent) {}
+                    override fun serviceResolved(event: ServiceEvent) {
+                        event.info?.let { processJmDnsService(it) }
+                    }
+                }
+                activeListeners[instance] = listener
+                instance.addServiceListener(serviceTypeJmDns, listener)
+
+                // list() blocks for several seconds; run it outside the serial queue so it
+                // doesn't hold up stop/release/register calls queued behind it.
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        for (info in instance.list(serviceTypeJmDns)) {
+                            processJmDnsService(info)
+                        }
+                    } catch (e: Exception) {
+                        Log.w("NsdManagerHelper", "JmDNS list failed", e)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("NsdManagerHelper", "JmDNS discovery failed", e)
+        }
+    }
+
+    private fun processJmDnsService(info: ServiceInfo) {
         val peerId = info.getPropertyString("id") ?: ""
         val peerName = info.getPropertyString("nm") ?: info.name
 
@@ -287,38 +340,40 @@ class NsdManagerHelper(context: Context) {
         }
     }
 
-    fun stopDiscovery() {
-        scope.launch(Dispatchers.IO) {
-            registrationMutex.withLock {
-                try {
-                    nativeDiscoveryListener?.let {
-                        try { nsdManager?.stopServiceDiscovery(it) } catch (_: Exception) {}
-                    }
-                    nativeDiscoveryListener = null
-
-                    for ((instance, listener) in activeListeners.toList()) {
-                        try { instance.removeServiceListener(serviceTypeJmDns, listener) } catch (_: Exception) {}
-                    }
-                    activeListeners.clear()
-                    isDiscovering = false
-                    Log.d("NsdManagerHelper", "NSD discovery stopped")
-                } catch (e: Exception) {
-                    Log.e("NsdManagerHelper", "Exception stopping NSD discovery", e)
-                }
-            }
+    /** Releases [handle]; discovery itself stops once no subscriber is left. */
+    fun stopDiscovery(handle: DiscoveryHandle?) {
+        if (handle == null) return
+        subscribers.remove(handle)
+        scope.launch(serial) {
+            if (subscribers.isEmpty()) stopDiscoveryInternal()
         }
     }
 
+    private fun stopDiscoveryInternal() {
+        try {
+            nativeDiscoveryListener?.let {
+                try { nsdManager?.stopServiceDiscovery(it) } catch (_: Exception) {}
+            }
+            nativeDiscoveryListener = null
+
+            for ((instance, listener) in activeListeners.toList()) {
+                try { instance.removeServiceListener(serviceTypeJmDns, listener) } catch (_: Exception) {}
+            }
+            activeListeners.clear()
+            resolvedServices.clear()
+            if (isDiscovering) Log.d("NsdManagerHelper", "NSD discovery stopped")
+            isDiscovering = false
+        } catch (e: Exception) {
+            Log.e("NsdManagerHelper", "Exception stopping NSD discovery", e)
+        }
+    }
+
+    /** Stops all discovery and unregisters the service. Queued in order with later calls. */
     fun release() {
-        scope.launch(Dispatchers.IO) {
-            registrationMutex.withLock {
-                unregisterServiceInternal()
-                stopDiscovery()
-            }
-            for (instance in jmdnsInstances.toList()) {
-                try { instance.close() } catch (_: Exception) {}
-            }
-            jmdnsInstances.clear()
+        subscribers.clear()
+        scope.launch(serial) {
+            stopDiscoveryInternal()
+            unregisterServiceInternal()
         }
     }
 }

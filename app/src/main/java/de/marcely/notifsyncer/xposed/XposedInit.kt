@@ -63,17 +63,25 @@ class XposedInit : XposedModule() {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun registerAllHooks(classLoader: ClassLoader) {
-        registerHook(HookNotificationManagerService.construct(this, classLoader))
-        registerHook(HookPackageManager.construct(this, classLoader))
-        registerHook(HookApplicationPackageManager.construct(this, classLoader))
-        registerHook(HookActivityManagerService.construct(this, classLoader))
-        registerHook(HookActivityThread.construct(this, classLoader))
-        registerHook(HookContextImpl.construct(this, classLoader))
+        registerHook("NotificationManagerService") { HookNotificationManagerService.construct(this, classLoader) }
+        registerHook("PackageManager") { HookPackageManager.construct(this, classLoader) }
+        registerHook("ApplicationPackageManager") { HookApplicationPackageManager.construct(this, classLoader) }
+        registerHook("ActivityManagerService") { HookActivityManagerService.construct(this, classLoader) }
+        registerHook("ActivityThread") { HookActivityThread.construct(this, classLoader) }
+        registerHook("ContextImpl") { HookContextImpl.construct(this, classLoader) }
     }
 
+    /**
+     * Each hook is constructed and installed in isolation: a class or method missing on this
+     * Android build must only disable that one hook, not every hook registered after it.
+     */
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun registerHook(hook: AbstractXposedHook) {
-        hook.hookAll()
+    private fun registerHook(name: String, factory: () -> AbstractXposedHook) {
+        try {
+            factory().hookAll()
+        } catch (t: Throwable) {
+            logMsg(Log.ERROR, "Failed to register $name hook", t)
+        }
     }
 
     fun logMsg(priority: Int, tag: String, msg: String, tr: Throwable? = null) {

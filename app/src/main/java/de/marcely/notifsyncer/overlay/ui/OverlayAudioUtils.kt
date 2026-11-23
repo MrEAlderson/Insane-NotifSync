@@ -45,8 +45,14 @@ fun playSound(type: SoundType) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
-        audioTrack.write(generatedSnd, 0, generatedSnd.size)
-        audioTrack.play()
+        try {
+            audioTrack.write(generatedSnd, 0, generatedSnd.size)
+            audioTrack.play()
+        } catch (e: Exception) {
+            // Otherwise the native AudioTrack leaks until finalization.
+            try { audioTrack.release() } catch (_: Exception) {}
+            throw e
+        }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             try {
                 audioTrack.stop()

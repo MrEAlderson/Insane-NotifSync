@@ -206,7 +206,9 @@ class NotificationOverlayService : Service() {
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsState()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
 
-                val isNotificationAccessGranted = remember {
+                // Re-checked whenever the panel opens/closes, so granting access in Settings is
+                // picked up without restarting the overlay.
+                val isNotificationAccessGranted = remember(isPanelExpanded) {
                     androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@NotificationOverlayService).contains(packageName)
                 }
 

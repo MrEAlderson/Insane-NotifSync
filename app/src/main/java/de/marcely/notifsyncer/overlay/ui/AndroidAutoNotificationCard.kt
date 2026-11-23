@@ -53,7 +53,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -220,9 +219,8 @@ fun AndroidAutoNotificationCard(
         }
     }
 
-    LaunchedEffect(context) {
-        getOrCreateTts()
-    }
+    // The TTS engine is created lazily by speakText() on first use. Creating it eagerly here meant
+    // every visible card spun up its own engine (and service binding) even if it never spoke.
 
     DisposableEffect(context) {
         onDispose {

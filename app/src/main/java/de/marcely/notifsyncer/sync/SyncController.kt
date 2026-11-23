@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.settings.SettingsManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -80,17 +81,35 @@ class SyncController(private val context: Context) {
         }.launchIn(scope)
     }
 
+    /**
+     * Re-evaluates the network and, if the auto-start setting allows it, starts syncing.
+     * Safe to call from any thread: the Wi-Fi/hotspot binder lookups run on IO, state on Main.
+     */
     fun onNetworkChanged() {
-        val currentSsid = getCurrentSsid() ?: "DISCONNECTED"
-        val isApEnabled = isHotspotEnabled()
-        val newState = "SSID:$currentSsid|AP:$isApEnabled"
-        
-        if (newState == lastNetworkState) return
-        lastNetworkState = newState
+        scope.launch {
+            val (ssid, isApEnabled) = withContext(Dispatchers.IO) { getCurrentSsid() to isHotspotEnabled() }
+            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled"
 
-        Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
-        _networkVersion.update { it + 1 }
-        startSync()
+            if (newState == lastNetworkState) return@launch
+            lastNetworkState = newState
+            _networkVersion.update { it + 1 }
+
+            if (isAutoStartAllowed(ssid, isApEnabled)) {
+                Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
+                startSync()
+            } else {
+                Log.d("SyncController", "Network state changed: $newState. Auto-start not allowed by setting ${app.settingsManager.autoStartMode}.")
+            }
+        }
+    }
+
+    /** MANUAL never starts on its own; the whitelist modes only start on a listed SSID / with the hotspot on. */
+    private fun isAutoStartAllowed(ssid: String?, isApEnabled: Boolean): Boolean {
+        return when (app.settingsManager.autoStartMode) {
+            SettingsManager.AutoStartMode.MANUAL -> false
+            SettingsManager.AutoStartMode.WIFI_WHITELIST -> ssid != null && ssid in app.settingsManager.ssidWhitelist
+            SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> isApEnabled
+        }
     }
 
     private fun getCurrentSsid(): String? {
@@ -128,7 +147,7 @@ class SyncController(private val context: Context) {
         }
     }
 
-    fun startSync() {
+    private fun startSync() {
         Log.d("SyncController", "Auto-starting sync and connect all")
         app.connectionManager.connectAll()
     }

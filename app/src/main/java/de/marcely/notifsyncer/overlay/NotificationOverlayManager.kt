@@ -54,6 +54,7 @@ class NotificationOverlayManager(private val context: Context) {
 
     private var lastRebindAttemptTime = 0L
 
+    @Volatile
     var syncService: MessengerSyncService? = null
         set(value) {
             field = value
@@ -126,7 +127,6 @@ class NotificationOverlayManager(private val context: Context) {
 
     fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == context.packageName) return true
-        if (sbn.id == MessengerSyncService.STATUS_NOTIFICATION_ID) return true
         val extras = sbn.notification.extras ?: Bundle()
         if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return true
         if (extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
@@ -150,7 +150,9 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
-    @Synchronized
+    // Not @Synchronized: the activeNotifications binder call and per-item bitmap work must not run
+    // under the lock that UI calls on Main (setOverlayOpen, markAllAsSeen) also need. Only the
+    // map updates take the lock.
     private fun performConsistencyCheck() {
         val includeLocal = app.settingsManager.overlayIncludeLocalDevice
         val service = syncService
@@ -158,6 +160,7 @@ class NotificationOverlayManager(private val context: Context) {
         if (includeLocal) {
             if (service != null) {
                 try {
+                    val snapshotTime = System.currentTimeMillis()
                     val activeLocal = service.activeNotifications
                     if (activeLocal != null) {
                         val activeKeys = mutableSetOf<String>()
@@ -170,21 +173,24 @@ class NotificationOverlayManager(private val context: Context) {
                             onLocalNotificationPosted(sbn)
                         }
 
-                        val updatedMap = _rawNotifications.value.toMutableMap()
-                        var changed = false
-                        val iterator = updatedMap.entries.iterator()
-                        while (iterator.hasNext()) {
-                            val entry = iterator.next()
-                            if (!entry.value.isRemote && !activeKeys.contains(entry.key)) {
-                                iterator.remove()
-                                changed = true
+                        synchronized(this) {
+                            val updatedMap = _rawNotifications.value.toMutableMap()
+                            var changed = false
+                            val iterator = updatedMap.entries.iterator()
+                            while (iterator.hasNext()) {
+                                val entry = iterator.next()
+                                // Items posted after the snapshot are legitimately missing from it.
+                                if (!entry.value.isRemote && !activeKeys.contains(entry.key) && entry.value.postTime <= snapshotTime) {
+                                    iterator.remove()
+                                    changed = true
+                                }
                             }
-                        }
-                        if (changed) {
-                            _rawNotifications.value = updatedMap
-                            val unseen = _unseenKeys.value.toMutableSet()
-                            unseen.retainAll(updatedMap.keys)
-                            _unseenKeys.value = unseen
+                            if (changed) {
+                                _rawNotifications.value = updatedMap
+                                val unseen = _unseenKeys.value.toMutableSet()
+                                unseen.retainAll(updatedMap.keys)
+                                _unseenKeys.value = unseen
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -214,7 +220,7 @@ class NotificationOverlayManager(private val context: Context) {
                     }
                 }
             }
-        } else {
+        } else synchronized(this) {
             val updatedMap = _rawNotifications.value.toMutableMap()
             var changed = false
             val iterator = updatedMap.entries.iterator()
@@ -231,6 +237,16 @@ class NotificationOverlayManager(private val context: Context) {
                 unseen.retainAll(updatedMap.keys)
                 _unseenKeys.value = unseen
             }
+        }
+    }
+
+    /** Items are built outside the lock; only this commit step takes it. */
+    private fun commitItem(key: String, item: OverlayNotificationItem) {
+        synchronized(this) {
+            val updatedMap = _rawNotifications.value.toMutableMap()
+            updatedMap[key] = item
+            _rawNotifications.value = updatedMap
+            handleIncomingNotificationKey(key)
         }
     }
 
@@ -326,7 +342,6 @@ class NotificationOverlayManager(private val context: Context) {
         return result.distinctBy { "${if (it.isFromUser) "user" else (it.sender ?: "")}_${it.text.trim()}_${it.timestamp}" }
     }
 
-    @Synchronized
     fun onLocalNotificationPosted(sbn: StatusBarNotification) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
         if (isFromShowNotificationsFeature(sbn)) return
@@ -417,11 +432,7 @@ class NotificationOverlayManager(private val context: Context) {
             remoteState = null
         )
 
-        val updatedMap = _rawNotifications.value.toMutableMap()
-        updatedMap[key] = item
-        _rawNotifications.value = updatedMap
-
-        handleIncomingNotificationKey(key)
+        commitItem(key, item)
     }
 
     @Synchronized
@@ -434,7 +445,6 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
-    @Synchronized
     fun onRemoteNotificationUpdated(state: NotificationsContainer.NotificationState) {
         val key = "remote_${state.branding.pkgName}_${state.id}"
         val extras: Bundle = state.props.getProp(NotificationProperty.EXTRAS) ?: Bundle()
@@ -532,11 +542,7 @@ class NotificationOverlayManager(private val context: Context) {
             remoteState = state
         )
 
-        val updatedMap = _rawNotifications.value.toMutableMap()
-        updatedMap[key] = item
-        _rawNotifications.value = updatedMap
-
-        handleIncomingNotificationKey(key)
+        commitItem(key, item)
     }
 
     @Synchronized
@@ -557,7 +563,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
-    @Synchronized
+    // Not @Synchronized: the cancel calls below are binder calls and this runs on Main.
     fun dismissNotification(item: OverlayNotificationItem) {
         removeKey(item.key)
 
@@ -565,10 +571,11 @@ class NotificationOverlayManager(private val context: Context) {
             return
         }
 
+        val service = syncService
         if (!item.isRemote && item.sbn != null) {
             try {
-                if (syncService != null) {
-                    syncService?.cancelNotification(item.sbn.key)
+                if (service != null) {
+                    service.cancelNotification(item.sbn.key)
                 } else {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.cancel(item.sbn.tag, item.sbn.id)
@@ -577,17 +584,17 @@ class NotificationOverlayManager(private val context: Context) {
                 Log.e("NotificationOverlayManager", "Failed to cancel local notification", e)
             }
         } else if (item.isRemote) {
-            if (syncService != null && item.remoteState != null) {
+            if (service != null && item.remoteState != null) {
                 try {
-                    syncService?.renderer?.cancel(item.remoteState.id)
-                    syncService?.notificationManager?.cancel(item.remoteState.id)
+                    service.renderer.cancel(item.remoteState.branding.pkgName, item.remoteState.id)
                 } catch (_: Exception) {}
             }
+            // The peer resolves this "remote_<pkg>_<id>" key against its active notifications
+            // (see MessengerSyncService.handleSwipeRequest).
             app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest(item.key))
         }
     }
 
-    @Synchronized
     fun clearAllNotifications() {
         val currentFiltered = filteredNotifications.value
         currentFiltered.forEach { dismissNotification(it) }

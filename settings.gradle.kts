@@ -23,6 +23,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "My Application"
+rootProject.name = "InsaneNotifSync"
 include(":app")
 include(":hidden-api")

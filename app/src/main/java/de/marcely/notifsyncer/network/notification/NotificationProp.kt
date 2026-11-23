@@ -5,11 +5,7 @@ import android.app.NotificationHidden
 import android.content.Context
 import android.os.Build
 import android.service.notification.StatusBarNotification
-import androidx.annotation.RequiresApi
 import dev.rikka.tools.refine.Refine
-import kotlin.reflect.full.isSubtypeOf
-import kotlin.reflect.full.memberProperties
-import kotlin.reflect.typeOf
 
 private typealias VT = ValueType.Companion
 
@@ -130,7 +126,6 @@ class NotificationProperty<T>(
             { builder, value, context -> value?.forEach { action -> builder.addAction(action.build(context)) } }
         )
 
-        @RequiresApi(Build.VERSION_CODES.O)
         val BADGE_ICON_TYPE = from(
             11,
             VT.INT,
@@ -138,7 +133,6 @@ class NotificationProperty<T>(
             { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setBadgeIconType(value) }
         )
 
-        @RequiresApi(Build.VERSION_CODES.O)
         val SETTINGS_TEXT = from(
             12,
             VT.STRING,
@@ -146,7 +140,6 @@ class NotificationProperty<T>(
             { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setSettingsText(value) }
         )
 
-        @RequiresApi(Build.VERSION_CODES.O)
         val GROUP_ALERT_BEHAVIOR = from(
             13,
             VT.INT,
@@ -154,7 +147,6 @@ class NotificationProperty<T>(
             { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setGroupAlertBehavior(value) }
         )
 
-        @RequiresApi(Build.VERSION_CODES.O)
         val TIMEOUT = from(
             14,
             VT.LONG,
@@ -162,7 +154,6 @@ class NotificationProperty<T>(
             { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setTimeoutAfter(value) }
         )
 
-        @RequiresApi(Build.VERSION_CODES.Q)
         val ALLOW_SYSTEM_GENERATED_CONTEXTUAL_ACTIONS = from(
             15,
             VT.BOOLEAN,
@@ -170,7 +161,6 @@ class NotificationProperty<T>(
             { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setAllowSystemGeneratedContextualActions(value) }
         )
 
-        @RequiresApi(Build.VERSION_CODES.Q)
         val BUBBLE_METADATA = from(
             16,
             VT.BUBBLE_METADATA,
@@ -185,13 +175,27 @@ class NotificationProperty<T>(
         )
 
 
+        // Explicit list instead of kotlin-reflect: keep this in sync when adding a property above.
         private val NAME_BY_ALL: Map<NotificationProperty<*>, String> by lazy {
-            Companion::class.memberProperties
-                .filter { it.returnType.isSubtypeOf(typeOf<NotificationProperty<*>>()) }
-                .associate { property ->
-                    val value = property.getter.call(Companion) as NotificationProperty<*>
-                    value to property.name
-                }
+            linkedMapOf(
+                POST_TIME to "POST_TIME",
+                PRIORITY to "PRIORITY",
+                VISIBILITY to "VISIBILITY",
+                CATEGORY to "CATEGORY",
+                COLOR to "COLOR",
+                NUMBER to "NUMBER",
+                FLAGS to "FLAGS",
+                EXTRAS to "EXTRAS",
+                SMALL_ICON to "SMALL_ICON",
+                LARGE_ICON to "LARGE_ICON",
+                ACTIONS to "ACTIONS",
+                BADGE_ICON_TYPE to "BADGE_ICON_TYPE",
+                SETTINGS_TEXT to "SETTINGS_TEXT",
+                GROUP_ALERT_BEHAVIOR to "GROUP_ALERT_BEHAVIOR",
+                TIMEOUT to "TIMEOUT",
+                ALLOW_SYSTEM_GENERATED_CONTEXTUAL_ACTIONS to "ALLOW_SYSTEM_GENERATED_CONTEXTUAL_ACTIONS",
+                BUBBLE_METADATA to "BUBBLE_METADATA",
+            )
         }
         val ALL by lazy { NAME_BY_ALL.keys }
         private val ALL_MAP_BY_ID by lazy { ALL.associateBy { it.id } }

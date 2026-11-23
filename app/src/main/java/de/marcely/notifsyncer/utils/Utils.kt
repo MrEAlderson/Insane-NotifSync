@@ -17,6 +17,9 @@ import android.service.notification.StatusBarNotification
 
 object Utils {
 
+    /** Raw icon bytes above this are re-encoded via the scaled (<=256px) WebP path instead of sent as-is. */
+    private const val MAX_RAW_ICON_BYTES = 512 * 1024
+
     @JvmStatic
     fun getNotificationUniqueId(sbn: StatusBarNotification): Int {
         val tag = sbn.tag
@@ -40,10 +43,12 @@ object Utils {
                     val offset = iconHidden.dataOffset
                     val length = iconHidden.dataLength
 
-                    return if (offset == 0 && length == bytes.size)
-                        bytes
-                    else
-                        bytes.copyOfRange(offset, offset + length)
+                    if (length <= MAX_RAW_ICON_BYTES) {
+                        return if (offset == 0 && length == bytes.size)
+                            bytes
+                        else
+                            bytes.copyOfRange(offset, offset + length)
+                    }
                 }
 
                 // read uri
@@ -55,7 +60,7 @@ object Utils {
                                 // Only read the header to validate the image instead of decoding all pixels
                                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                                if (bounds.outWidth > 0 && bounds.outHeight > 0 && bytes.size <= MAX_RAW_ICON_BYTES) {
                                     return bytes
                                 }
                             }
@@ -73,7 +78,9 @@ object Utils {
     }
 
     fun loadDrawableSafely(icon: Icon, context: Context): Drawable? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        // Icon.getType/getResPackage/getResId are public only from API 28; on 24-27 they throw
+        // NoSuchMethodError, so older devices go straight to loadDrawable() below.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             if (icon.type == Icon.TYPE_RESOURCE) {
                 val pkg = icon.resPackage
                 val resId = icon.resId

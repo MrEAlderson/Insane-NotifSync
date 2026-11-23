@@ -32,7 +32,6 @@ class HookContextImpl(init: XposedInit, hookClass: Class<*>) : AbstractXposedHoo
     }
 
     private fun createApplicationContext(chain: Chain): Any? {
-        logMsg(Log.INFO, "ContextImpl#createApplicationContext")
 
         val appInfo = chain.args[0] as? ApplicationInfo
         val spoof = if (appInfo != null) init.spoofedPackages[appInfo.packageName] else null
