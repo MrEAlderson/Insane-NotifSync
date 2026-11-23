@@ -134,40 +134,40 @@ class NotificationProperty<T>(
         val BADGE_ICON_TYPE = from(
             11,
             VT.INT,
-            { it.notification.badgeIconType },
-            { builder, value, _ -> builder.setBadgeIconType(value) }
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) it.notification.badgeIconType else null },
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setBadgeIconType(value) }
         )
 
         @RequiresApi(Build.VERSION_CODES.O)
         val SETTINGS_TEXT = from(
             12,
             VT.STRING,
-            { it.notification.settingsText as String? },
-            { builder, value, _ -> builder.setSettingsText(value) }
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) it.notification.settingsText as String? else null },
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setSettingsText(value) }
         )
 
         @RequiresApi(Build.VERSION_CODES.O)
         val GROUP_ALERT_BEHAVIOR = from(
             13,
             VT.INT,
-            { it.notification.groupAlertBehavior },
-            { builder, value, _ -> builder.setGroupAlertBehavior(value) }
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) it.notification.groupAlertBehavior else null },
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setGroupAlertBehavior(value) }
         )
 
         @RequiresApi(Build.VERSION_CODES.O)
         val TIMEOUT = from(
             14,
             VT.LONG,
-            { it.notification.timeoutAfter },
-            { builder, value, _ -> builder.setTimeoutAfter(value) }
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) it.notification.timeoutAfter else null },
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setTimeoutAfter(value) }
         )
 
         @RequiresApi(Build.VERSION_CODES.Q)
         val ALLOW_SYSTEM_GENERATED_CONTEXTUAL_ACTIONS = from(
             15,
             VT.BOOLEAN,
-            { it.notification.allowSystemGeneratedContextualActions },
-            { builder, value, _ -> builder.setAllowSystemGeneratedContextualActions(value) }
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) it.notification.allowSystemGeneratedContextualActions else null },
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setAllowSystemGeneratedContextualActions(value) }
         )
 
         @RequiresApi(Build.VERSION_CODES.Q)
@@ -175,11 +175,13 @@ class NotificationProperty<T>(
             16,
             VT.BUBBLE_METADATA,
             {
-                it.notification.bubbleMetadata?.let { bubble ->
-                    SerializedBubbleMetadata.from(bubble)
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    it.notification.bubbleMetadata?.let { bubble ->
+                        SerializedBubbleMetadata.from(bubble)
+                    }
+                } else null
             },
-            { builder, value, _ -> builder.setBubbleMetadata(value.build()) }
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setBubbleMetadata(value.build()) }
         )
 
 

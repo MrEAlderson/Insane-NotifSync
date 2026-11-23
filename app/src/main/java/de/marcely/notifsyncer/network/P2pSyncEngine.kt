@@ -50,6 +50,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         scope.launch(Dispatchers.IO) {
             try {
                 isIntentionalDisconnect = false
+                stopped = false
                 val ss = bindServerSocket()
                 serverSocket = ss
 
@@ -61,11 +62,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 Log.d("P2pSyncEngine", "P2P listening on port $port")
 
                 launch(Dispatchers.IO) {
-                    while (scope.isActive && !isIntentionalDisconnect) {
+                    while (scope.isActive && !stopped) {
                         val clientSocket = try {
                             ss.accept()
                         } catch (e: Exception) {
-                            if (scope.isActive && !isIntentionalDisconnect) {
+                            if (scope.isActive && !stopped) {
                                 delay(1000)
                                 continue
                             } else break
@@ -77,7 +78,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 startDiscoveryLoop()
 
             } catch (e: Exception) {
-                if (!isIntentionalDisconnect) {
+                if (!stopped) {
                     Log.e("P2pSyncEngine", "P2P engine error", e)
                     updateStatus(ConnectionStatus.Error(e.message ?: "Unknown error"))
                 }
@@ -100,22 +101,19 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     override fun stop() {
+        stopped = true
         isIntentionalDisconnect = true
         discoveryJob?.cancel()
         pairingProbeJob?.cancel()
         searchJob?.cancel()
         app.nsdManagerHelper.release()
-        scope.launch(Dispatchers.IO) {
-            try {
-                serverSocket?.close()
-                serverSocket = null
-                disconnect()
-            } catch (e: Exception) {
-                Log.e("P2pSyncEngine", "Stop error", e)
-            } finally {
-                try { selectorManager.close() } catch (_: Exception) {}
-            }
-        }
+        // Close synchronously: callers (ConnectionManager.stop) cancel the scope right after this
+        // returns, which would otherwise prevent the sockets from ever being closed.
+        try { disconnect() } catch (e: Exception) { Log.e("P2pSyncEngine", "Stop error", e) }
+        try { serverSocket?.close() } catch (_: Exception) {}
+        serverSocket = null
+        try { clientSocket?.close() } catch (_: Exception) {}
+        try { selectorManager.close() } catch (_: Exception) {}
     }
 
     fun startPairingDiscovery() {
@@ -241,7 +239,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         discoveryJob?.cancel()
         discoveryJob = scope.launch {
             var retryDelaySeconds = 15L
-            while (scope.isActive && !isIntentionalDisconnect) {
+            while (scope.isActive && !stopped) {
                 if (app.securityManager.getAuthorizedDevices().isNotEmpty() && !areAllDevicesConnected()) {
                     if (searchJob?.isActive != true) {
                         searchJob = scope.launch {
@@ -274,7 +272,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             scope.launch(Dispatchers.IO) {
                 for (p in 0..4) {
                     if (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId) break
-                    tryConnectDirectly(host, DEFAULT_PORT + p, targetDeviceId = targetDeviceId, timeoutMs = 800)
+                    if (tryConnectDirectly(host, DEFAULT_PORT + p, targetDeviceId = targetDeviceId, timeoutMs = 800)) break
                 }
             }
         }
@@ -301,7 +299,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             val startTime = System.currentTimeMillis()
             val maxDurationMs = app.settingsManager.automationMaxSearchSeconds * 1000L
 
-            while (scope.isActive && !isIntentionalDisconnect && (System.currentTimeMillis() - startTime < maxDurationMs)) {
+            while (scope.isActive && !stopped && (System.currentTimeMillis() - startTime < maxDurationMs)) {
                 if (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId) {
                     Log.d("P2pSyncEngine", "Target peer $targetDeviceId connected!")
                     break
@@ -335,7 +333,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             scope.launch(Dispatchers.IO) {
                 for (p in 0..4) {
                     if (areAllDevicesConnected()) break
-                    tryConnectDirectly(host, DEFAULT_PORT + p, timeoutMs = 800)
+                    if (tryConnectDirectly(host, DEFAULT_PORT + p, timeoutMs = 800)) break
                 }
             }
         }
@@ -369,7 +367,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             val startTime = System.currentTimeMillis()
             val maxDurationMs = maxSeconds * 1000L
 
-            while (scope.isActive && !isIntentionalDisconnect && (System.currentTimeMillis() - startTime < maxDurationMs)) {
+            while (scope.isActive && !stopped && (System.currentTimeMillis() - startTime < maxDurationMs)) {
                 if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) {
                     Log.d("P2pSyncEngine", "Stopping search early (all connected or devices removed).")
                     break
@@ -393,21 +391,27 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         return authorized.all { connected.contains(it.id) }
     }
 
-    private suspend fun tryConnectDirectly(host: String, port: Int, targetDeviceId: String? = null, timeoutMs: Int = 1200) {
-        if (targetDeviceId != null && (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId)) return
-        if (targetDeviceId == null && (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || connectedPeers.value.isNotEmpty() || currentPeerId != null || connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Handshaking)) return
+    /** Returns true if a socket was established and handed off to its own connection coroutine. */
+    private suspend fun tryConnectDirectly(host: String, port: Int, targetDeviceId: String? = null, timeoutMs: Int = 1200): Boolean {
+        if (targetDeviceId != null && (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId)) return false
+        if (targetDeviceId == null && (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || connectedPeers.value.isNotEmpty() || currentPeerId != null || connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Handshaking)) return false
 
-        withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             val socket = try {
                 withTimeout(timeoutMs.toLong()) {
                     aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
                 }
             } catch (_: Exception) {
-                return@withContext
+                return@withContext false
             }
             Log.d("P2pSyncEngine", "Direct probe connected to $host:$port")
             failedConnections.remove("$host:$port")
-            handleConnection(socket, isIncoming = false, targetDeviceId = targetDeviceId)
+            // Run the long-lived read loop on the engine scope so cancelling the probe jobs
+            // when the search ends doesn't tear down the live connection.
+            scope.launch(Dispatchers.IO) {
+                handleConnection(socket, isIncoming = false, targetDeviceId = targetDeviceId)
+            }
+            true
         }
     }
 

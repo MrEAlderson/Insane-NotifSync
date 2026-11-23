@@ -20,7 +20,9 @@ class SyncController(private val context: Context) {
 
     private val _networkVersion = MutableStateFlow(0)
     val networkVersion: StateFlow<Int> = _networkVersion.asStateFlow()
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, t ->
+        Log.e("SyncController", "Uncaught coroutine error", t)
+    })
     
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -62,6 +64,21 @@ class SyncController(private val context: Context) {
             Log.e("SyncController", "Failed to register network callback", e)
         }
         startSync()
+        manageWifiLock()
+    }
+
+    /** Hold the Wi-Fi lock only while searching, handshaking or connected. */
+    private fun manageWifiLock() {
+        app.connectionManager.connectionStatus.onEach { status ->
+            when (status) {
+                is ConnectionStatus.Scanning,
+                is ConnectionStatus.Connecting,
+                is ConnectionStatus.Handshaking,
+                is ConnectionStatus.PairingRequested,
+                is ConnectionStatus.Connected -> acquireWifiLock()
+                else -> releaseWifiLock()
+            }
+        }.launchIn(scope)
     }
 
     fun onNetworkChanged() {
@@ -114,12 +131,10 @@ class SyncController(private val context: Context) {
 
     private fun startSync() {
         Log.d("SyncController", "Auto-starting sync and connect all")
-        acquireWifiLock()
         app.connectionManager.connectAll()
     }
 
     fun startManualDiscovery() {
-        acquireWifiLock()
         app.connectionManager.connectAll()
     }
 
@@ -141,7 +156,11 @@ class SyncController(private val context: Context) {
     }
 
     fun releaseWifiLock() {
-        if (wifiLock?.isHeld == true) wifiLock?.release()
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (e: Exception) {
+            Log.e("SyncController", "Failed to release WiFi lock", e)
+        }
     }
 
     fun acquireMulticastLock() {

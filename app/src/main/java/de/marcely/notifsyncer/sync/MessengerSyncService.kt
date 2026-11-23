@@ -24,7 +24,9 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
 class MessengerSyncService : NotificationListenerService() {
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, t ->
+        Log.e("SyncService", "Uncaught coroutine error", t)
+    })
     private lateinit var app: MessengerApp
     private lateinit var sendProcessor: NotificationSendProcessor
     lateinit var receiveProcessor: NotificationReceiveProcessor
@@ -338,6 +340,15 @@ class MessengerSyncService : NotificationListenerService() {
                 Log.e("SyncService", "Failed to start NotificationOverlayService", e)
             }
         }
+    }
+
+    // Android 15+: dataSync foreground services have a cumulative time limit. Drop foreground state
+    // within the grace period; the listener stays alive through its system binding and the status
+    // notification is kept as a plain ongoing notification via the fallback in updateStatusNotification.
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w("SyncService", "Foreground service timeout (type=$fgsType), leaving foreground")
+        try { stopForeground(STOP_FOREGROUND_DETACH) } catch (_: Exception) {}
+        try { stopSelf(startId) } catch (_: Exception) {}
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

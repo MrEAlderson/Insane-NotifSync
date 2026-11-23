@@ -52,7 +52,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         private const val MAX_FRAME_SIZE = 10 * 1024 * 1024
     }
 
-    protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, t ->
+        Log.e("SyncEngine", "Uncaught coroutine error", t)
+    })
     protected open val effectiveDeviceId: String get() = app.testDeviceId ?: app.deviceId
     
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
@@ -89,6 +91,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     @Volatile protected var isIntentionalDisconnect = false
+    /** Set only when the whole engine is stopped; unlike [isIntentionalDisconnect] it is never reset by a per-connection cooldown. */
+    @Volatile protected var stopped = false
     private var keepAliveJob: Job? = null
 
     protected val protobuf = ProtoBuf {
@@ -617,27 +621,37 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         isPairingUserInitiated = false
         sentNonce = null
         keepAliveJob?.cancel()
+
+        // Snapshot the connection being torn down now, synchronously, so that if a newer
+        // connection replaces clientSocket/currentPeerId before this coroutine's finally
+        // block runs, we don't wipe the newer connection's state out from under it.
+        val socketToClose = clientSocket
+        val writeToClose = writeChannel
+        val readToClose = readChannel
+        val peerToClear = currentPeerId
+
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    try { writeChannel?.close() } catch (_: Exception) {}
-                    try { readChannel?.cancel(null) } catch (_: Exception) {}
-                    clientSocket?.close()
+                    try { writeToClose?.close() } catch (_: Exception) {}
+                    try { readToClose?.cancel(null) } catch (_: Exception) {}
+                    socketToClose?.close()
                 }
             } catch (_: Exception) {
             } finally {
-                writeChannel = null
-                readChannel = null
-                clientSocket = null
-                val oldPeer = currentPeerId
-                if (oldPeer != null) {
-                    _connectedPeers.update { it - oldPeer }
+                if (clientSocket === socketToClose) {
+                    writeChannel = null
+                    readChannel = null
+                    clientSocket = null
+                    if (peerToClear != null) {
+                        _connectedPeers.update { it - peerToClear }
+                    }
+                    currentPeerId = null
+                    currentPeerKey = null
+                    isPeerVerified = false
+                    isMeVerified = false
+                    onDisconnected()
                 }
-                currentPeerId = null
-                currentPeerKey = null
-                isPeerVerified = false
-                isMeVerified = false
-                onDisconnected()
                 delay(500.milliseconds)
                 isIntentionalDisconnect = false
             }

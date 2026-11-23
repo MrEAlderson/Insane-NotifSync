@@ -49,6 +49,7 @@ class SecurityManager(context: Context) {
                     Log.e("SecurityManager", "Failed to create EncryptedSharedPreferences, resetting...", e)
                     try {
                         appContext.deleteSharedPreferences("secure_messenger_prefs")
+                        devicesCache = null // the on-disk prefs were wiped, so the in-memory cache is now stale
                         createEncryptedPrefs()
                     } catch (e2: Exception) {
                         Log.e("SecurityManager", "Failed to recreate EncryptedSharedPreferences after reset", e2)
@@ -81,8 +82,21 @@ class SecurityManager(context: Context) {
         return prefs?.contains("key_$deviceId") == true
     }
 
+    @Volatile private var devicesCache: List<DeviceInfo>? = null
+
+    private fun editPrefs(block: android.content.SharedPreferences.Editor.() -> Unit) {
+        prefs?.edit(action = block)
+        devicesCache = null // invalidate after the write so a concurrent reader can't re-cache stale data
+    }
+
+    /** Decrypting every pref entry is expensive and this is polled often, so cache until the next write. */
     fun getAuthorizedDevices(): List<DeviceInfo> {
+        devicesCache?.let { return it }
         val p = prefs ?: return emptyList()
+        return loadAuthorizedDevices(p).also { devicesCache = it }
+    }
+
+    private fun loadAuthorizedDevices(p: android.content.SharedPreferences): List<DeviceInfo> {
         return p.all.keys
             .asSequence()
             .filter { it.startsWith("key_") }
@@ -97,7 +111,7 @@ class SecurityManager(context: Context) {
     }
 
     fun removeDevice(deviceId: String) {
-        prefs?.edit {
+        editPrefs {
             remove("key_$deviceId")
             remove("name_$deviceId")
             remove("sync_enabled_$deviceId")
@@ -106,27 +120,27 @@ class SecurityManager(context: Context) {
     }
 
     fun clearAllDevices() {
-        prefs?.edit {
+        editPrefs {
             clear()
         }
     }
 
     fun saveDeviceKey(deviceId: String, deviceName: String, key: ByteArray) {
         val keyStr = Base64.encodeToString(key, Base64.NO_WRAP)
-        prefs?.edit {
+        editPrefs {
             putString("key_$deviceId", keyStr)
             putString("name_$deviceId", deviceName)
         }
     }
 
     fun setDeviceSyncEnabled(deviceId: String, enabled: Boolean) {
-        prefs?.edit {
+        editPrefs {
             putBoolean("sync_enabled_$deviceId", enabled)
         }
     }
 
     fun setPeerSyncEnabled(deviceId: String, enabled: Boolean) {
-        prefs?.edit {
+        editPrefs {
             putBoolean("peer_sync_enabled_$deviceId", enabled)
         }
     }
