@@ -2,16 +2,9 @@ package de.marcely.notifsyncer.overlay.ui
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -20,7 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import de.marcely.notifsyncer.MessengerApp
-import java.util.Locale
+import de.marcely.notifsyncer.overlay.SpeechEngineType
+import de.marcely.notifsyncer.overlay.stt.GoogleSpeechEngine
+import de.marcely.notifsyncer.overlay.stt.ListenRequest
+import de.marcely.notifsyncer.overlay.stt.LocalSpeechEngine
+import de.marcely.notifsyncer.overlay.stt.SpeechCallbacks
+import de.marcely.notifsyncer.overlay.stt.SpeechEngine
+import de.marcely.notifsyncer.overlay.stt.SpeechError
+import de.marcely.notifsyncer.overlay.stt.SpeechModel
 
 /**
  * Hands-free reply flow modeled on Android Auto:
@@ -29,10 +29,9 @@ import java.util.Locale
  * 2. dictation of the message
  * 3. "Send to <recipient>: <message>?" — answered by voice ("yes" / "no" / "change")
  *
- * Built to cope with a noisy car and a weak microphone: the audio is cleaned up and boosted
- * before recognition (see [EnhancedMicSource]), all of the recognizer's guesses are considered
- * for yes/no answers, the expected words are hinted to the recognizer, and a step that wasn't
- * understood is asked again once instead of giving up.
+ * The recognizer is chosen in the settings (see [SpeechEngine]): Google's service, or Whisper /
+ * Parakeet on the device. All of the recognizer's guesses are considered for yes/no answers, and
+ * a step that wasn't understood is asked again once instead of giving up.
  *
  * Every step can also be driven by the buttons of the listening sheet. All recognizer work runs
  * on the main thread; TTS callbacks are posted there.
@@ -55,6 +54,9 @@ class VoiceReplyController(
     /** Input level 0..1 for the mic animation. */
     var level by mutableFloatStateOf(0f)
         private set
+    /** Speech ended and the text is being worked out (on-device recognizers take a moment). */
+    var isTranscribing by mutableStateOf(false)
+        private set
 
     val isActive: Boolean get() = phase != Phase.IDLE
 
@@ -65,8 +67,9 @@ class VoiceReplyController(
     var onFinished: (sent: Boolean) -> Unit = {}
 
     private val main = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var enhancedMic: EnhancedMicSource? = null
+    private var engine: SpeechEngine? = null
+    /** The current [engine] holds the microphone foreground service. */
+    private var holdsMicForeground = false
     /** Bumped on every step so callbacks of an earlier step (TTS, recognizer) are ignored. */
     private var session = 0
     /** One more try per step when nothing was understood. */
@@ -76,13 +79,9 @@ class VoiceReplyController(
     companion object {
         private const val TAG = "VoiceReply"
 
-        /**
-         * Set once the enhanced microphone turned out not to work on this device (recording
-         * blocked, or the recognizer ignores the provided audio); then the recognizer records
-         * itself, as before.
-         */
+        /** The "model not downloaded, using Google" hint is shown once per app start. */
         @Volatile
-        private var enhancedMicUnavailable = false
+        private var missingModelHintShown = false
     }
 
     /** After a message was read aloud completely: ask whether to reply. */
@@ -118,6 +117,12 @@ class VoiceReplyController(
     /** "Done" while dictating: stop listening and go to the confirmation. */
     fun finishDictation() {
         if (phase != Phase.DICTATING) return
+        val current = engine
+        if (current != null && micActive) {
+            // Let the recognizer finish what was said so far; its result leads to the confirmation.
+            current.finishNow()
+            return
+        }
         if (transcript.isBlank()) cancel() else confirm(transcript)
     }
 
@@ -191,13 +196,28 @@ class VoiceReplyController(
         return true
     }
 
+    private val app: MessengerApp get() = context.applicationContext as MessengerApp
+
+    /** The on-device model to use, or null for Google's recognizer. */
+    private fun localModel(showHints: Boolean): SpeechModel? {
+        val settings = app.settingsManager
+        val model = SpeechModel.forEngine(settings.overlaySpeechEngine, settings.overlayWhisperModel) ?: return null
+        if (app.speechModelManager.isUsable(model)) return model
+        if (showHints && !missingModelHintShown) {
+            missingModelHintShown = true
+            val name = if (settings.overlaySpeechEngine == SpeechEngineType.PARAKEET) "Parakeet" else "Whisper"
+            Toast.makeText(context, "$name model not downloaded yet, using Google. Download it in the overlay settings.", Toast.LENGTH_LONG).show()
+        }
+        return null
+    }
+
     private fun canListen(showHints: Boolean): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if (showHints) Toast.makeText(context, "Please grant Microphone permission for voice replies", Toast.LENGTH_LONG).show()
             return false
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            if (showHints) Toast.makeText(context, "Speech recognition not available on this device", Toast.LENGTH_SHORT).show()
+        if (localModel(showHints) == null && !GoogleSpeechEngine.isAvailable(context)) {
+            if (showHints) Toast.makeText(context, "Speech recognition not available on this device. Download an on-device model in the overlay settings.", Toast.LENGTH_LONG).show()
             return false
         }
         return true
@@ -239,31 +259,19 @@ class VoiceReplyController(
         }
     }
 
-    private fun handleError(s: Int, error: Int) {
+    private fun handleError(s: Int, error: SpeechError, detail: String?) {
         if (session != s) return
-        val usedEnhanced = enhancedMic
-        val heardSpeech = (usedEnhanced?.speechFrames ?: 0) > 15
         stopRecognizer()
+        Log.w(TAG, "Recognition error $error ($detail) in $phase")
 
-        // Our recording heard speech but the recognizer got nothing (or failed on the audio):
-        // it doesn't use the provided audio on this device. Fall back to its own microphone.
-        if (usedEnhanced != null && (
-                error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_CLIENT ||
-                ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && heardSpeech)
-            )) {
-            Log.w(TAG, "Enhanced microphone not usable here (error $error), using the recognizer's own microphone")
-            enhancedMicUnavailable = true
-            listen(yesNo = phase != Phase.DICTATING, s = s)
-            return
+        when (error) {
+            SpeechError.LANGUAGE_UNAVAILABLE -> Toast.makeText(context, "Language pack not installed. Please download it in Google App -> Voice -> Languages, or use an on-device model.", Toast.LENGTH_LONG).show()
+            SpeechError.MIC_BLOCKED -> Toast.makeText(context, "Android blocked the microphone for the overlay.", Toast.LENGTH_LONG).show()
+            SpeechError.FAILED -> if (phase == Phase.DICTATING) Toast.makeText(context, "Voice recognition error" + (detail?.let { " ($it)" } ?: "") + ".", Toast.LENGTH_SHORT).show()
+            SpeechError.NOT_UNDERSTOOD -> {}
         }
 
-        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-            Toast.makeText(context, "Language pack not installed. Please download it in Google App -> Voice -> Languages.", Toast.LENGTH_LONG).show()
-        } else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && phase == Phase.DICTATING) {
-            Toast.makeText(context, "Voice recognition error ($error).", Toast.LENGTH_SHORT).show()
-        }
-
-        val notUnderstood = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+        val notUnderstood = error == SpeechError.NOT_UNDERSTOOD
         when (phase) {
             Phase.ASKING_REPLY -> if (!(notUnderstood && askAgain(s, yesNo = true))) finish(sent = false)
             Phase.DICTATING -> when {
@@ -277,131 +285,66 @@ class VoiceReplyController(
         }
     }
 
-    private fun isEnhancedMicEnabled(): Boolean = try {
-        MessengerApp.instance.settingsManager.overlayEnhancedMic
-    } catch (_: Exception) {
-        true
-    }
-
-    /**
-     * Starts our own cleaned-up recording and attaches it to [intent]. Returns false if it isn't
-     * available, in which case the recognizer records itself.
-     */
-    private fun attachEnhancedMic(intent: Intent, s: Int): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || enhancedMicUnavailable || !isEnhancedMicEnabled()) return false
-        // Recording from the overlay needs a (short) microphone foreground service.
-        if (!OverlayMicHost.enter()) return false
-        val source = EnhancedMicSource(
-            onLevel = { value -> main.post { if (session == s) level = value } },
-            onBlocked = {
-                main.post {
-                    if (session != s || enhancedMic == null) return@post
-                    Log.w(TAG, "Recording is blocked, using the recognizer's own microphone")
-                    enhancedMicUnavailable = true
-                    stopRecognizer()
-                    listen(yesNo = phase != Phase.DICTATING, s = s)
-                }
-            }
-        )
-        val pipe = source.start()
-        if (pipe == null) {
-            OverlayMicHost.exit()
-            return false
-        }
-        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe)
-        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-        intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, EnhancedMicSource.SAMPLE_RATE)
-        enhancedMic = source
-        return true
-    }
-
     private fun listen(yesNo: Boolean, s: Int) {
         stopRecognizer()
-        val created = try {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            finish(sent = false)
-            return
+        val model = localModel(showHints = false)
+        val created: SpeechEngine = if (model != null) {
+            LocalSpeechEngine(app.speechModelManager, model)
+        } else {
+            GoogleSpeechEngine(context)
         }
-        created.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                if (session == s) micActive = true
-            }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {
-                // With the enhanced microphone the level comes from our own recording.
-                if (session == s && enhancedMic == null) level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-            }
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {
-                if (session == s) micActive = false
-            }
-            override fun onError(error: Int) = handleError(s, error)
-            override fun onResults(results: Bundle?) {
-                val alternatives = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-                handleResult(s, alternatives)
-            }
-            override fun onPartialResults(results: Bundle?) {
-                if (session != s || phase != Phase.DICTATING) return
-                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { transcript = replaceSpokenEmojis(it) }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
+        engine = created
 
-        val primaryLang = languages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
-        val langCode = primaryLang.replace('_', '-')
-        val altLangCode = primaryLang.replace('-', '_')
-        val baseLang = primaryLang.substringBefore('-').substringBefore('_')
-        val allLangs = (languages + listOf(langCode, altLangCode, baseLang)).filter { it.isNotBlank() }.distinct().joinToString(",")
-        val silenceMs = if (yesNo) 1_500L else 10_000L
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, allLangs)
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !yesNo)
-            // Several guesses: a yes/no answer is often only the second or third guess in noise.
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            // The server models cope with noise far better than the offline ones.
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
-            if (yesNo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // Nudge the recognizer towards the answers we expect.
-                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(OverlayVoiceTranslations.answerWords))
-            }
-        }
-
-        recognizer = created
         // Pause other audio so the recognizer doesn't hear it.
         OverlayAudioFocus.acquire(context, focusHolder, OverlayAudioFocus.Mode.EXCLUSIVE)
-        attachEnhancedMic(intent, s)
+        // Recording from the overlay needs a (short) microphone foreground service. Google's
+        // recognizer records on the app's behalf, so it needs it just as much.
+        holdsMicForeground = OverlayMicHost.enter()
         playSound(SoundType.BLINK)
-        try {
-            created.startListening(intent)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            handleError(s, SpeechRecognizer.ERROR_CLIENT)
-        }
+
+        val request = ListenRequest(
+            yesNo = yesNo,
+            languages = languages.toList(),
+            expectedWords = if (yesNo) OverlayVoiceTranslations.answerWords else emptyList()
+        )
+        created.start(request, object : SpeechCallbacks {
+            override fun onListening() {
+                if (session == s) micActive = true
+            }
+            override fun onLevel(level: Float) {
+                if (session == s) this@VoiceReplyController.level = level
+            }
+            override fun onSpeechEnded() {
+                if (session != s) return
+                micActive = false
+                level = 0f
+                isTranscribing = true
+            }
+            override fun onPartial(text: String) {
+                if (session == s && phase == Phase.DICTATING) transcript = replaceSpokenEmojis(text)
+            }
+            override fun onResults(alternatives: List<String>) {
+                if (session == s) isTranscribing = false
+                handleResult(s, alternatives)
+            }
+            override fun onError(error: SpeechError, detail: String?) {
+                if (session == s) isTranscribing = false
+                handleError(s, error, detail)
+            }
+        })
     }
 
     private fun stopRecognizer() {
-        enhancedMic?.let {
-            enhancedMic = null
-            it.stop()
-            OverlayMicHost.exit()
-        }
-        val current = recognizer ?: return
-        recognizer = null
+        isTranscribing = false
+        val current = engine ?: return
+        engine = null
         micActive = false
         level = 0f
-        try { current.destroy() } catch (_: Exception) {}
+        current.stop()
+        if (holdsMicForeground) {
+            holdsMicForeground = false
+            OverlayMicHost.exit()
+        }
         playSound(SoundType.INVERTED_BLINK)
         OverlayAudioFocus.release(context, focusHolder)
     }

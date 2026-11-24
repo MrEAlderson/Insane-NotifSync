@@ -128,6 +128,7 @@ class NotificationOverlayService : Service() {
     override fun onDestroy() {
         OverlayMicHost.host = null
         exitMicForeground()
+        app.speechModelManager.releaseRecognizer()
         removeViews()
         lifecycleOwner.onDestroy()
         scope.cancel()
@@ -135,20 +136,23 @@ class NotificationOverlayService : Service() {
     }
 
     private fun setupViews() {
+        // Added first so it sits below the other overlay windows.
+        setupInsetsTracker()
+
         // Setup Floating Icon View
-        val iconSizeDp = app.settingsManager.overlayIconSizeDp
-        val iconSizePx = (iconSizeDp * resources.displayMetrics.density).toInt() + 32
+        val iconSizePx = floatingWindowSizePx()
+        val (displayWidth, displayHeight) = displaySize()
 
         val initialX = if (app.settingsManager.overlayIconX != -1) {
             app.settingsManager.overlayIconX
         } else {
-            resources.displayMetrics.widthPixels - iconSizePx - 32
+            displayWidth - iconSizePx + floatingEdgeOverhangPx()
         }
 
         val initialY = if (app.settingsManager.overlayIconY != -1) {
             app.settingsManager.overlayIconY
         } else {
-            resources.displayMetrics.heightPixels / 2 - iconSizePx / 2
+            displayHeight / 2 - iconSizePx / 2
         }
 
         floatingParams = WindowManager.LayoutParams(
@@ -160,13 +164,21 @@ class NotificationOverlayService : Service() {
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE
             },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            // NO_LIMITS: Android would otherwise keep the whole window (including the transparent
+            // padding around the icon) inside the screen, so the icon couldn't reach the edge.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
             x = initialX
             y = initialY
         }
+        clampFloatingPosition(floatingParams)
 
         floatingComposeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -182,6 +194,7 @@ class NotificationOverlayService : Service() {
                 val unseenCountState = app.overlayManager.unseenCount.collectAsStateWithLifecycle()
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
+                val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
                 FloatingIconView(
                     iconSizeDp = iconSize,
@@ -189,6 +202,7 @@ class NotificationOverlayService : Service() {
                     bgColorHex = bgColorHex,
                     opacity = opacity,
                     isConnected = isConnected,
+                    hasLocalNetwork = hasLocalNetwork,
                     includeLocalDevice = includeLocalDevice,
                     form = form,
                     isDragging = isIconDragging
@@ -240,6 +254,7 @@ class NotificationOverlayService : Service() {
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
+                val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
                 // Re-checked whenever the panel opens/closes, so granting access in Settings is
                 // picked up without restarting the overlay.
@@ -260,9 +275,10 @@ class NotificationOverlayService : Service() {
                     onReplyRequestHandled = { app.overlayManager.consumeReplyRequest(it) },
                     expandRequestKey = expandRequest,
                     onExpandRequestHandled = { app.overlayManager.consumeExpandRequest(it) },
-                    pendingDismissCount = pendingDismissals.size,
+                    pendingDismissCount = pendingDismissals.distinctBy { it.getConversationKey() }.size,
                     onUndoDismiss = { app.overlayManager.undoDismiss() },
                     isConnected = isConnected,
+                    hasLocalNetwork = hasLocalNetwork,
                     includeLocalDevice = includeLocalDevice,
                     swipeToCloseEnabled = swipeToClose,
                     simpleNotificationCenter = simpleNotificationCenter,
@@ -435,11 +451,124 @@ class NotificationOverlayService : Service() {
     }
 
     /**
-     * Width and height an overlay window can actually use. The window is laid out inside the system
-     * bars (status bar, navigation bar, cutout), so the raw display size would push the panel's
-     * bottom off screen.
+     * An invisible, untouchable full-screen window. It isn't fitted to the system bars, so its
+     * insets tell which bars are visible right now: in a fullscreen app (bars hidden) they are 0
+     * and the panel can use the whole height.
+     */
+    private var insetsTrackerView: View? = null
+    /** Currently visible system bar / cutout insets as seen by [insetsTrackerView]. */
+    private var visibleInsets: android.graphics.Rect? = null
+
+    private fun setupInsetsTracker() {
+        val view = View(this)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            // Fully transparent, so Android 12+ lets touches pass through to the app below.
+            alpha = 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            title = "NotifOverlayInsetsTracker"
+        }
+
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            val rect = readVisibleInsets(insets)
+            if (rect != visibleInsets) {
+                visibleInsets = rect
+                v.post { onScreenAreaChanged() }
+            }
+            insets
+        }
+        view.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            // Rotation or a display size change.
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) v.post { onScreenAreaChanged() }
+        }
+
+        try {
+            windowManager.addView(view, params)
+            insetsTrackerView = view
+        } catch (e: Exception) {
+            Log.w("NotificationOverlayService", "Failed to add insets tracker, using the stable screen size", e)
+        }
+    }
+
+    private fun readVisibleInsets(insets: android.view.WindowInsets): android.graphics.Rect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val i = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            return android.graphics.Rect(i.left, i.top, i.right, i.bottom)
+        }
+        @Suppress("DEPRECATION")
+        val rect = android.graphics.Rect(
+            insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+            insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            insets.displayCutout?.let { cutout ->
+                rect.left = maxOf(rect.left, cutout.safeInsetLeft)
+                rect.top = maxOf(rect.top, cutout.safeInsetTop)
+                rect.right = maxOf(rect.right, cutout.safeInsetRight)
+                rect.bottom = maxOf(rect.bottom, cutout.safeInsetBottom)
+            }
+        }
+        return rect
+    }
+
+    /** System bars appeared/disappeared or the screen rotated: fit the open panel to the new area. */
+    private fun onScreenAreaChanged() {
+        // After a rotation the icon must still be on screen.
+        floatingComposeView?.let { icon ->
+            if (::floatingParams.isInitialized) {
+                val oldX = floatingParams.x
+                val oldY = floatingParams.y
+                clampFloatingPosition(floatingParams)
+                if (floatingParams.x != oldX || floatingParams.y != oldY) {
+                    try { windowManager.updateViewLayout(icon, floatingParams) } catch (_: Exception) {}
+                }
+            }
+        }
+        if (!isPanelAdded || panelComposeView == null) return
+        val oldWidth = panelParams.width
+        val oldHeight = panelParams.height
+        setupPanelParams()
+        if (panelParams.width == oldWidth && panelParams.height == oldHeight) return
+        try {
+            windowManager.updateViewLayout(panelComposeView, panelParams)
+        } catch (e: Exception) {
+            Log.w("NotificationOverlayService", "Failed to resize panel", e)
+        }
+    }
+
+    /**
+     * Width and height an overlay window can actually use. The window is laid out inside the
+     * visible system bars (status bar, navigation bar, cutout), so the raw display size would push
+     * the panel's bottom off screen, while bars hidden by a fullscreen app leave room to use.
      */
     private fun usableScreenSize(): Pair<Int, Int> {
+        val tracker = insetsTrackerView
+        val insets = visibleInsets
+        if (tracker != null && insets != null && tracker.width > 0 && tracker.height > 0) {
+            return Pair(
+                tracker.width - insets.left - insets.right,
+                tracker.height - insets.top - insets.bottom
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
             val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
@@ -486,6 +615,13 @@ class NotificationOverlayService : Service() {
             OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
         }
 
+        // Keep the focus mode of an ongoing typed reply when the panel is only resized.
+        val flags = if (::panelParams.isInitialized && isPanelAdded) {
+            panelParams.flags
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
+
         panelParams = WindowManager.LayoutParams(
             widthPx,
             heightPx,
@@ -495,7 +631,7 @@ class NotificationOverlayService : Service() {
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE
             },
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = gravityFlags
@@ -583,10 +719,10 @@ class NotificationOverlayService : Service() {
     }
 
     private fun updateViews() {
-        val iconSizeDp = app.settingsManager.overlayIconSizeDp
-        val iconSizePx = (iconSizeDp * resources.displayMetrics.density).toInt() + 32
+        val iconSizePx = floatingWindowSizePx()
         floatingParams.width = iconSizePx
         floatingParams.height = iconSizePx
+        clampFloatingPosition(floatingParams)
         try {
             windowManager.updateViewLayout(floatingComposeView, floatingParams)
         } catch (_: Exception) {}
@@ -599,6 +735,39 @@ class NotificationOverlayService : Service() {
                 e.printStackTrace()
             }
         }
+    }
+
+    /** Exactly the size of [FloatingIconView]: the icon plus its 4 dp padding on each side. */
+    private fun floatingWindowSizePx(): Int {
+        val iconDp = app.settingsManager.overlayIconSizeDp.coerceIn(36, 200) + 8
+        return (iconDp * resources.displayMetrics.density).toInt()
+    }
+
+    /**
+     * How far the floating window may stick out of the screen: its transparent padding, so the icon
+     * itself can sit right at the edge but never leaves the screen.
+     */
+    private fun floatingEdgeOverhangPx(): Int = (4 * resources.displayMetrics.density).toInt()
+
+    /** Full display size (the floating window ignores the system bars). */
+    private fun displaySize(): Pair<Int, Int> {
+        insetsTrackerView?.takeIf { it.width > 0 && it.height > 0 }?.let { return Pair(it.width, it.height) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            return Pair(bounds.width(), bounds.height())
+        }
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return Pair(metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private fun clampFloatingPosition(params: WindowManager.LayoutParams) {
+        val (width, height) = displaySize()
+        val overhang = floatingEdgeOverhangPx()
+        val size = params.width
+        params.x = params.x.coerceIn(-overhang, (width - size + overhang).coerceAtLeast(-overhang))
+        params.y = params.y.coerceIn(-overhang, (height - size + overhang).coerceAtLeast(-overhang))
     }
 
     /**
@@ -659,6 +828,7 @@ class NotificationOverlayService : Service() {
                     if (dragMode) {
                         params.x = initialX + (event.rawX - initialTouchX).toInt()
                         params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        clampFloatingPosition(params)
                         try {
                             windowManager.updateViewLayout(view, params)
                         } catch (e: Exception) {
@@ -700,6 +870,12 @@ class NotificationOverlayService : Service() {
     }
 
     private fun removeViews() {
+        insetsTrackerView?.let { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {}
+        }
+        insetsTrackerView = null
         if (floatingComposeView != null) {
             try {
                 windowManager.removeView(floatingComposeView)

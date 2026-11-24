@@ -21,6 +21,13 @@ class SyncController(private val context: Context) {
 
     private val _networkVersion = MutableStateFlow(0)
     val networkVersion: StateFlow<Int> = _networkVersion.asStateFlow()
+
+    /**
+     * Whether there is a local network the other device could be reached on: connected to a Wi-Fi
+     * (or Ethernet) network, or the hotspot is on. Optimistic until the first check.
+     */
+    private val _hasLocalNetwork = MutableStateFlow(true)
+    val hasLocalNetwork: StateFlow<Boolean> = _hasLocalNetwork.asStateFlow()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, t ->
         Log.e("SyncController", "Uncaught coroutine error", t)
     })
@@ -99,8 +106,11 @@ class SyncController(private val context: Context) {
      */
     fun onNetworkChanged() {
         scope.launch {
-            val (ssid, isApEnabled) = withContext(Dispatchers.IO) { getCurrentSsid() to isHotspotEnabled() }
-            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled"
+            val (ssid, isApEnabled, isWifiConnected) = withContext(Dispatchers.IO) {
+                Triple(getCurrentSsid(), isHotspotEnabled(), isWifiConnected())
+            }
+            _hasLocalNetwork.value = isWifiConnected || isApEnabled
+            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"
 
             if (newState == lastNetworkState) return@launch
             lastNetworkState = newState
@@ -131,6 +141,23 @@ class SyncController(private val context: Context) {
         if (info == null || info.bssid == null) return null
         val ssid = info.ssid?.removeSurrounding("\"") ?: ""
         return if (ssid == "<unknown ssid>" || ssid.isEmpty()) null else ssid
+    }
+
+    /**
+     * Connected to a Wi-Fi or Ethernet network, with or without internet. The SSID can't tell
+     * (it's hidden without the location permission), so this asks the connectivity service.
+     */
+    private fun isWifiConnected(): Boolean {
+        return try {
+            @Suppress("DEPRECATION")
+            connectivityManager.allNetworks.any { network ->
+                val caps = connectivityManager.getNetworkCapabilities(network) ?: return@any false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            }
+        } catch (e: Exception) {
+            Log.w("SyncController", "Failed to read network state", e)
+            true
+        }
     }
 
     private fun isHotspotEnabled(): Boolean {

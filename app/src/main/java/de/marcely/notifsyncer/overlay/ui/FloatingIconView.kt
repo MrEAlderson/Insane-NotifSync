@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +47,8 @@ fun FloatingIconView(
     bgColorHex: String = "#1C1E26",
     opacity: Float = 1.0f,
     isConnected: Boolean = true,
+    /** Connected to a Wi-Fi network or the hotspot is on; without either no device can be reached. */
+    hasLocalNetwork: Boolean = true,
     includeLocalDevice: Boolean = false,
     form: FloatingIconForm = FloatingIconForm.CIRCLE,
     isDragging: Boolean = false,
@@ -72,8 +75,9 @@ fun FloatingIconView(
     val luminance = 0.299f * surfaceColor.red + 0.587f * surfaceColor.green + 0.114f * surfaceColor.blue
     val contentColor = if (luminance > 0.6f) Color.Black else Color(0xFFE2E2E8)
 
+    // No Wi-Fi and no hotspot is shown even with local notifications included: syncing can't work.
+    val showNoNetworkWarning = !isConnected && !hasLocalNetwork
     val showNoDeviceWarning = !isConnected && !includeLocalDevice
-    val showBell = !showNoDeviceWarning
 
     var lastNonZeroCount by remember { mutableIntStateOf(unseenCount) }
     if (unseenCount > 0) {
@@ -99,8 +103,16 @@ fun FloatingIconView(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (showBell) Icons.Default.Notifications else Icons.Default.CloudOff,
-                contentDescription = if (showBell) "Notifications" else "Disconnected",
+                imageVector = when {
+                    showNoNetworkWarning -> Icons.Default.WifiOff
+                    showNoDeviceWarning -> Icons.Default.CloudOff
+                    else -> Icons.Default.Notifications
+                },
+                contentDescription = when {
+                    showNoNetworkWarning -> "No Wi-Fi or hotspot"
+                    showNoDeviceWarning -> "Disconnected"
+                    else -> "Notifications"
+                },
                 tint = contentColor,
                 modifier = Modifier.size((sizeDp.value * 0.52f).dp)
             )

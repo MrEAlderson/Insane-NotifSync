@@ -115,7 +115,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayMaxConversationMessages = app.settingsManager.overlayMaxConversationMessagesFlow.asStateFlow()
     val overlayCollapsedConversationMessages = app.settingsManager.overlayCollapsedConversationMessagesFlow.asStateFlow()
     val overlayTapToExpand = app.settingsManager.overlayTapToExpandFlow.asStateFlow()
-    val overlayEnhancedMic = app.settingsManager.overlayEnhancedMicFlow.asStateFlow()
+    val overlaySpeechEngine = app.settingsManager.overlaySpeechEngineFlow.asStateFlow()
+    val overlayWhisperModel = app.settingsManager.overlayWhisperModelFlow.asStateFlow()
+    /** Download state of each on-device speech model. */
+    val speechModelStates = app.speechModelManager.states
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
     val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
 
@@ -429,8 +432,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayTapToExpand = enabled
     }
 
-    fun setOverlayEnhancedMic(enabled: Boolean) {
-        app.settingsManager.overlayEnhancedMic = enabled
+    fun setOverlaySpeechEngine(engine: de.marcely.notifsyncer.overlay.SpeechEngineType) {
+        app.settingsManager.overlaySpeechEngine = engine
+        // A loaded on-device model holds hundreds of MB; another engine doesn't need it.
+        app.speechModelManager.releaseRecognizer()
+    }
+
+    fun setOverlayWhisperModel(size: de.marcely.notifsyncer.overlay.WhisperModelSize) {
+        app.settingsManager.overlayWhisperModel = size
+        app.speechModelManager.releaseRecognizer()
+    }
+
+    fun downloadSpeechModel(model: de.marcely.notifsyncer.overlay.stt.SpeechModel) {
+        app.speechModelManager.download(model)
+    }
+
+    fun cancelSpeechModelDownload(model: de.marcely.notifsyncer.overlay.stt.SpeechModel) {
+        app.speechModelManager.cancelDownload(model)
+    }
+
+    fun deleteSpeechModel(model: de.marcely.notifsyncer.overlay.stt.SpeechModel) {
+        app.speechModelManager.delete(model)
     }
 
     fun setOverlayHeaderReversed(enabled: Boolean) {

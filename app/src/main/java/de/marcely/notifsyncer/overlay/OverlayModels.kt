@@ -38,6 +38,22 @@ enum class OverlayOtherAudioMode {
     PAUSE
 }
 
+/** Which speech recognizer voice replies use. */
+enum class SpeechEngineType {
+    /** Android's (Google's) recognizer service: no download, needs internet for best results. */
+    GOOGLE,
+    /** OpenAI Whisper, on the device (sherpa-onnx). */
+    WHISPER,
+    /** NVIDIA Parakeet TDT v3, on the device (sherpa-onnx). */
+    PARAKEET
+}
+
+/** Size of the on-device Whisper model. */
+enum class WhisperModelSize {
+    BASE,
+    SMALL
+}
+
 enum class FloatingIconForm {
     CIRCLE,
     SQUARE

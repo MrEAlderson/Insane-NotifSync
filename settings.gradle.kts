@@ -20,6 +20,11 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven { url = uri("https://api.xposed.info/") }
+        // sherpa-onnx (offline speech recognition for voice replies) is only published there.
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroupByRegex("com\\.github\\.k2-fsa.*") }
+        }
     }
 }
 

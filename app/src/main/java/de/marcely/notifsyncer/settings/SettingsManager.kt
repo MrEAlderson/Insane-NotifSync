@@ -10,6 +10,8 @@ import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
+import de.marcely.notifsyncer.overlay.SpeechEngineType
+import de.marcely.notifsyncer.overlay.WhisperModelSize
 
 class SettingsManager(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -249,18 +251,26 @@ class SettingsManager(private val context: Context) {
     val overlayMaxConversationMessagesFlow = MutableStateFlow(overlayMaxConversationMessages)
     val overlayCollapsedConversationMessagesFlow = MutableStateFlow(overlayCollapsedConversationMessages)
     val overlayTapToExpandFlow = MutableStateFlow(overlayTapToExpand)
-    val overlayEnhancedMicFlow = MutableStateFlow(overlayEnhancedMic)
+    val overlaySpeechEngineFlow = MutableStateFlow(overlaySpeechEngine)
+    val overlayWhisperModelFlow = MutableStateFlow(overlayWhisperModel)
 
-    /**
-     * Voice replies record the microphone themselves with noise suppression and a boost for quiet
-     * microphones (Android 13+), instead of leaving the recording to the speech recognizer.
-     */
-    var overlayEnhancedMic: Boolean
-        get() = prefs.getBoolean("overlay_enhanced_mic", true)
+    /** Speech recognizer for voice replies. */
+    var overlaySpeechEngine: SpeechEngineType
+        get() = enumOrDefault(prefs.getString("overlay_speech_engine", null), SpeechEngineType.GOOGLE)
         set(value) {
-            if (value == overlayEnhancedMic) return
-            prefs.edit().putBoolean("overlay_enhanced_mic", value).apply()
-            overlayEnhancedMicFlow.value = value
+            if (value == overlaySpeechEngine) return
+            prefs.edit().putString("overlay_speech_engine", value.name).apply()
+            overlaySpeechEngineFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Model size used when [overlaySpeechEngine] is Whisper. */
+    var overlayWhisperModel: WhisperModelSize
+        get() = enumOrDefault(prefs.getString("overlay_whisper_model", null), WhisperModelSize.BASE)
+        set(value) {
+            if (value == overlayWhisperModel) return
+            prefs.edit().putString("overlay_whisper_model", value.name).apply()
+            overlayWhisperModelFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
 

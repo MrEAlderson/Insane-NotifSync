@@ -10,3 +10,6 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+# sherpa-onnx (on-device speech recognition): its JNI code reads the Kotlin config classes'
+# fields by name, so they must keep their names.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

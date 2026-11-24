@@ -16,6 +16,7 @@ ktor = "3.1.1"
 coroutines = "1.11.0"
 refine = "4.4.0"
 annotation = "1.9.1"
+sherpaOnnx = "2.0.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -40,6 +41,7 @@ androidx-security-crypto = { group = "androidx.security", name = "security-crypt
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposed" }
 jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
 ktor-network = { group = "io.ktor", name = "ktor-network", version.ref = "ktor" }
+sherpa-onnx = { group = "com.github.k2-fsa.sherpa-onnx", name = "sherpa-onnx", version.ref = "sherpaOnnx" }
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 refine-runtime = { group = "dev.rikka.tools.refine", name = "runtime", version.ref = "refine" }

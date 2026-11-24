@@ -112,7 +112,6 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayMaxConversationMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
     val overlayCollapsedConversationMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
     val overlayTapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
-    val overlayEnhancedMic by viewModel.overlayEnhancedMic.collectAsStateWithLifecycle()
     val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
@@ -522,14 +521,9 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
         )
 
-        SettingsSwitchItem(
-            title = "Noise-Robust Microphone",
-            description = "Records voice replies with noise suppression and boosts quiet microphones, for noisy cars (Android 13+). Shows a \"Listening\" notification while you dictate",
-            icon = Icons.Default.GraphicEq,
-            checked = overlayEnhancedMic,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayEnhancedMic(it) }
-        )
+        if (overlayReplaceTextWithVoice) {
+            SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
+        }
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Other Audio While Speaking", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)

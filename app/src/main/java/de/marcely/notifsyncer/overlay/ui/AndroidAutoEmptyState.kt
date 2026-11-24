@@ -1,8 +1,13 @@
 package de.marcely.notifsyncer.overlay.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -12,11 +17,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -26,12 +33,14 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun AndroidAutoEmptyState(
     isConnected: Boolean,
+    hasLocalNetwork: Boolean = true,
     includeLocalDevice: Boolean,
     isNotificationAccessGranted: Boolean,
     onOpenNotificationSettings: () -> Unit
 ) {
     val colors = AutoColors
     val showPermissionWarning = includeLocalDevice && !isNotificationAccessGranted
+    val showNoNetwork = !isConnected && !hasLocalNetwork
     val showNoDevice = !isConnected && !includeLocalDevice
 
     Box(
@@ -47,6 +56,7 @@ fun AndroidAutoEmptyState(
             Icon(
                 imageVector = when {
                     showPermissionWarning -> Icons.Default.NotificationsOff
+                    showNoNetwork -> Icons.Default.WifiOff
                     showNoDevice -> Icons.Default.CloudOff
                     else -> Icons.Default.NotificationsNone
                 },
@@ -58,6 +68,7 @@ fun AndroidAutoEmptyState(
             Text(
                 text = when {
                     showPermissionWarning -> "Notification access needed"
+                    showNoNetwork -> "No Wi-Fi or hotspot"
                     showNoDevice -> "No device connected"
                     else -> "No new notifications"
                 },
@@ -66,6 +77,15 @@ fun AndroidAutoEmptyState(
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
+            if (showNoNetwork && !showPermissionWarning) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Connect to a Wi-Fi network or turn on the hotspot to reach your other device",
+                    color = colors.TextSecondary,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (showPermissionWarning) {
                 Spacer(modifier = Modifier.height(20.dp))
                 AutoActionButton(
@@ -77,5 +97,32 @@ fun AndroidAutoEmptyState(
                 )
             }
         }
+    }
+}
+
+/** Shown above the notifications while there is neither a Wi-Fi network nor an active hotspot. */
+@Composable
+fun AndroidAutoNoNetworkBanner(modifier: Modifier = Modifier) {
+    val colors = AutoColors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.ButtonBg)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.WifiOff,
+            contentDescription = null,
+            tint = colors.Danger,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "No Wi-Fi or hotspot: your other device can't be reached",
+            color = colors.TextPrimary,
+            fontSize = 14.sp
+        )
     }
 }

@@ -877,7 +877,11 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
                 Text(
                     text = when (voice.phase) {
                         VoiceReplyController.Phase.ASKING_REPLY -> "Reply to $recipient?"
-                        VoiceReplyController.Phase.DICTATING -> if (voice.micActive) "Listening…" else "Speak your message"
+                        VoiceReplyController.Phase.DICTATING -> when {
+                            voice.isTranscribing -> "Transcribing…"
+                            voice.micActive -> "Listening…"
+                            else -> "Speak your message"
+                        }
                         VoiceReplyController.Phase.CONFIRMING -> "Send to $recipient?"
                         VoiceReplyController.Phase.IDLE -> ""
                     },

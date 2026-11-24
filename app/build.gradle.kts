@@ -24,6 +24,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // One APK per processor family: the speech engine's native libraries are large, so a device
+    // only gets its own. "arm" is for phones and headunits, "x86" for the emulator.
+    flavorDimensions += "abi"
+    productFlavors {
+        create("arm") {
+            dimension = "abi"
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+        create("x86") {
+            dimension = "abi"
+            ndk { abiFilters += listOf("x86_64", "x86") }
+        }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = false
     }
@@ -70,6 +84,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.jmdns)
     implementation(libs.ktor.network)
+    implementation(libs.sherpa.onnx)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)

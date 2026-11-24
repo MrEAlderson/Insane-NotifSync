@@ -79,6 +79,7 @@ fun AndroidAutoOverlayView(
     tapToExpand: Boolean = false,
     onUndoDismiss: () -> Unit = {},
     isConnected: Boolean = true,
+    hasLocalNetwork: Boolean = true,
     includeLocalDevice: Boolean = false,
     swipeToCloseEnabled: Boolean = true,
     simpleNotificationCenter: Boolean = false,
@@ -223,11 +224,17 @@ fun AndroidAutoOverlayView(
                     if (notifications.isEmpty()) {
                         AndroidAutoEmptyState(
                             isConnected = isConnected,
+                            hasLocalNetwork = hasLocalNetwork,
                             includeLocalDevice = includeLocalDevice,
                             isNotificationAccessGranted = isNotificationAccessGranted,
                             onOpenNotificationSettings = onOpenNotificationSettings
                         )
                     } else {
+                        if (!isConnected && !hasLocalNetwork) {
+                            AndroidAutoNoNetworkBanner(
+                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                            )
+                        }
                         CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
                             LazyColumn(
                                 state = listState,

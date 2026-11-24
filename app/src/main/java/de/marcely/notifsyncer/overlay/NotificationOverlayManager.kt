@@ -83,8 +83,18 @@ class NotificationOverlayManager(private val context: Context) {
     /** When you last replied to a conversation (conversation key -> time). */
     private val lastReplyAt = ConcurrentHashMap<String, Long>()
 
-    /** How long a conversation you replied to stays, even if the app removes its notification. */
+    /** How long replies sent from the overlay are kept in a conversation's history. */
     private val replyRetentionMs = 30 * 60_000L
+
+    /**
+     * When the overlay last acted on a conversation in the source app (reply or mark-as-read),
+     * conversation key -> time. Messengers clear their notification in response; such a removal
+     * was caused by us, not by the user, so the card stays.
+     */
+    private val lastOverlayActionAt = ConcurrentHashMap<String, Long>()
+
+    /** A removal this soon after the overlay acted on the conversation counts as caused by it. */
+    private val selfCausedRemovalWindowMs = 60_000L
 
     /** Conversation currently shown as a heads-up banner, or null. */
     private val _headsUp = MutableStateFlow<OverlayNotificationItem?>(null)
@@ -345,6 +355,11 @@ class NotificationOverlayManager(private val context: Context) {
             val existing = _rawNotifications.value[key]
             val updatedMap = _rawNotifications.value.toMutableMap()
             updatedMap[key] = item
+            // A live copy of a conversation supersedes the copies kept after their removal.
+            if (item.isConversation) {
+                val conversationKey = item.getConversationKey()
+                updatedMap.entries.removeAll { (k, v) -> k != key && v.isRetained && v.getConversationKey() == conversationKey }
+            }
             _rawNotifications.value = updatedMap
             // Consistency checks and remote deltas re-commit items the user already knows about.
             // Only genuinely new content may affect the unseen state or pop up a heads-up.
@@ -482,10 +497,13 @@ class NotificationOverlayManager(private val context: Context) {
         val conversationKey = item.getConversationKey()
         val now = System.currentTimeMillis()
         lastReplyAt[conversationKey] = now
+        lastOverlayActionAt[conversationKey] = now
         synchronized(this) {
             val current = _sentReplies.value
             val cutoff = now - replyRetentionMs
-            val updated = current.filterKeys { (lastReplyAt[it] ?: 0L) >= cutoff }.toMutableMap()
+            // Replies stay while their conversation is still shown, otherwise for a while.
+            val shown = _rawNotifications.value.values.mapTo(HashSet()) { it.getConversationKey() }
+            val updated = current.filterKeys { it in shown || (lastReplyAt[it] ?: 0L) >= cutoff }.toMutableMap()
             updated[conversationKey] = (current[conversationKey].orEmpty() + OverlayConversationMessage(
                 sender = "You",
                 text = text,
@@ -497,18 +515,21 @@ class NotificationOverlayManager(private val context: Context) {
         markAsRead(item, notifySource = false)
     }
 
-    private fun wasRepliedRecently(item: OverlayNotificationItem): Boolean =
+    /** The overlay just replied to or marked this conversation read in the source app. */
+    private fun wasActedOnRecently(item: OverlayNotificationItem): Boolean =
         item.isConversation &&
-            (lastReplyAt[item.getConversationKey()] ?: 0L) >= System.currentTimeMillis() - replyRetentionMs
+            (lastOverlayActionAt[item.getConversationKey()] ?: 0L) >= System.currentTimeMillis() - selfCausedRemovalWindowMs
 
     /**
-     * The app removed a notification: drop it, unless it's a conversation you just replied to.
-     * Then it stays (marked as retained) so your reply remains visible.
+     * The app removed a notification: drop it, unless the removal was caused by the overlay itself
+     * (it replied to the conversation or marked it read, and the messenger cleared its notification
+     * in response). Then it stays, marked as retained, until the user swipes it away or a newer
+     * notification of the conversation replaces it.
      */
     @Synchronized
     private fun removeOrRetain(key: String) {
         val item = _rawNotifications.value[key] ?: return
-        if (!item.isRetained && wasRepliedRecently(item)) {
+        if (!item.isRetained && wasActedOnRecently(item)) {
             val updatedMap = _rawNotifications.value.toMutableMap()
             updatedMap[key] = item.copy(isRetained = true)
             _rawNotifications.value = updatedMap
@@ -517,13 +538,6 @@ class NotificationOverlayManager(private val context: Context) {
             return
         }
         removeKey(key)
-    }
-
-    /** Retained conversations disappear once their retention time is over. */
-    @Synchronized
-    private fun pruneRetained() {
-        val expired = _rawNotifications.value.filterValues { it.isRetained && !wasRepliedRecently(it) }.keys
-        expired.forEach { removeKey(it) }
     }
 
     /**
@@ -544,8 +558,11 @@ class NotificationOverlayManager(private val context: Context) {
             }
         }
         if (notifySource) {
+            val markAsRead = item.actions.firstOrNull { it.isMarkAsRead } ?: return
+            // The messenger usually clears its notification now; the card must stay (see removeOrRetain).
+            lastOverlayActionAt[item.getConversationKey()] = System.currentTimeMillis()
             try {
-                item.actions.firstOrNull { it.isMarkAsRead }?.onPerform(null)
+                markAsRead.onPerform(null)
             } catch (e: Exception) {
                 Log.e("NotificationOverlayManager", "Failed to perform mark-as-read action", e)
             }
@@ -566,7 +583,6 @@ class NotificationOverlayManager(private val context: Context) {
             // Snapshot before the counter is reset below: what wasn't seen yet keeps its dot for
             // this open session. With a delayed reset, things closed too early are still unseen
             // and so get the dot again next time.
-            pruneRetained()
             val raw = _rawNotifications.value
             _notSeenConversations.value = _unseenKeys.value.mapNotNullTo(HashSet()) { raw[it]?.getConversationKey() }
 
@@ -989,7 +1005,14 @@ class NotificationOverlayManager(private val context: Context) {
         if (items.isEmpty()) return
         // A newer dismissal ends the previous undo window.
         commitPendingDismissals()
-        _pendingDismissals.value = items
+        // Kept copies of the same conversation (see removeOrRetain) go with the card, or one of
+        // them would take its place.
+        val conversationKeys = items.mapTo(HashSet()) { it.getConversationKey() }
+        val keys = items.mapTo(HashSet()) { it.key }
+        val retainedCopies = _rawNotifications.value.values.filter {
+            it.isRetained && it.key !in keys && it.getConversationKey() in conversationKeys
+        }
+        _pendingDismissals.value = items + retainedCopies
         if (_headsUp.value?.let { h -> items.any { it.key == h.key } } == true) _headsUp.value = null
         pendingDismissJob = scope.launch(Dispatchers.Main) {
             delay(undoWindowMs)

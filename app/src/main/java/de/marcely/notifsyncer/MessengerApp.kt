@@ -24,6 +24,8 @@ class MessengerApp : Application() {
     val connectionManagerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
+    /** On-device speech models (download, storage, loaded recognizer). */
+    val speechModelManager by lazy { de.marcely.notifsyncer.overlay.stt.SpeechModelManager(this) }
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
     lateinit var nsdManagerHelper: NsdManagerHelper
     lateinit var securityManager: SecurityManager
