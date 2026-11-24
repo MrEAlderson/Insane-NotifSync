@@ -200,6 +200,37 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    val overlayHeaderReversedFlow = MutableStateFlow(overlayHeaderReversed)
+
+    /** Mirrors the notification center header: close button on the left, title on the right. */
+    var overlayHeaderReversed: Boolean
+        get() = prefs.getBoolean("overlay_header_reversed", false)
+        set(value) {
+            prefs.edit().putBoolean("overlay_header_reversed", value).apply()
+            overlayHeaderReversedFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    val overlayDelayedCounterResetFlow = MutableStateFlow(overlayDelayedCounterReset)
+    val overlayCounterResetDelaySecFlow = MutableStateFlow(overlayCounterResetDelaySec)
+
+    /** When true, unseen notifications are only counted as seen once the overlay stayed open for [overlayCounterResetDelaySec]. */
+    var overlayDelayedCounterReset: Boolean
+        get() = prefs.getBoolean("overlay_delayed_counter_reset", false)
+        set(value) {
+            prefs.edit().putBoolean("overlay_delayed_counter_reset", value).apply()
+            overlayDelayedCounterResetFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    var overlayCounterResetDelaySec: Int
+        get() = prefs.getInt("overlay_counter_reset_delay_sec", 2)
+        set(value) {
+            prefs.edit().putInt("overlay_counter_reset_delay_sec", value).apply()
+            overlayCounterResetDelaySecFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var overlayIconSizeDp: Int
         get() = prefs.getInt("overlay_icon_size", 56)
         set(value) {

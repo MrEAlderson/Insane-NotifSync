@@ -43,7 +43,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
@@ -103,6 +106,9 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
     val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsStateWithLifecycle()
     val overlayAutoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
+    val overlayHeaderReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
+    val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
+    val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
     var showSpeechLanguagesDialog by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
@@ -353,6 +359,15 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
         }
 
         SettingsSwitchItem(
+            title = "Reverse Header Order",
+            description = "Mirror the top bar of the notification center: close button on the left, title on the right",
+            icon = Icons.Default.SwapHoriz,
+            checked = overlayHeaderReversed,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayHeaderReversed(it) }
+        )
+
+        SettingsSwitchItem(
             title = "Swipe to Close Notification Center",
             description = "Swipe in any direction to close the notification center",
             icon = Icons.Default.Swipe,
@@ -369,6 +384,36 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlayDismissOnlyInOverlay(it) }
         )
+
+        SettingsSwitchItem(
+            title = "Delayed Counter Reset",
+            description = "Only clear the unseen counter after the notification center stayed open for a while, so a quick accidental open doesn't mark everything as seen",
+            icon = Icons.Default.Timer,
+            checked = overlayDelayedCounterReset,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayDelayedCounterReset(it) }
+        )
+
+        if (overlayDelayedCounterReset) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Counter Reset Delay", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                    Text("$overlayCounterResetDelaySec s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = overlayCounterResetDelaySec.toFloat(),
+                    enabled = enabled,
+                    onValueChange = { if (enabled) viewModel.setOverlayCounterResetDelaySec(it.roundToInt()) },
+                    valueRange = 1f..15f,
+                    steps = 13,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 

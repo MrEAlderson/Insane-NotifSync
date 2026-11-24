@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +60,7 @@ fun AndroidAutoOverlayView(
     includeLocalDevice: Boolean = false,
     swipeToCloseEnabled: Boolean = true,
     simpleNotificationCenter: Boolean = false,
+    headerReversed: Boolean = false,
     replaceTextWithVoice: Boolean = false,
     speechLanguages: Set<String> = emptySet(),
     ttsVolume: Float = 1.5f,
@@ -129,10 +129,10 @@ fun AndroidAutoOverlayView(
                 .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
                 .alpha(dragAlpha)
                 .size(width = widthDp, height = heightDp)
-                .shadow(elevation = 16.dp, shape = RoundedCornerShape(20.dp))
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF121318))
-                .border(width = 1.5.dp, color = Color(0xFF2B2E3D), shape = RoundedCornerShape(20.dp))
+                .shadow(elevation = 20.dp, shape = RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(AutoColors.PanelBg)
+                .border(width = 1.dp, color = AutoColors.PanelBorder, shape = RoundedCornerShape(28.dp))
                 .let {
                     if (swipeToCloseEnabled && !isDismissing) {
                         it.pointerInput(panelPosition) {
@@ -187,6 +187,7 @@ fun AndroidAutoOverlayView(
                 AndroidAutoHeader(
                     notificationCount = notifications.size,
                     simpleNotificationCenter = simpleNotificationCenter,
+                    reversed = headerReversed,
                     onClearAllClick = onClearAllClick,
                     onCloseClick = onCloseClick
                 )
@@ -202,10 +203,11 @@ fun AndroidAutoOverlayView(
                     CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(notifications, key = { it.key }) { item ->
+                            Box(modifier = Modifier.animateItem()) {
                             AndroidAutoNotificationCard(
                                 item = item,
                                 simpleNotificationCenter = simpleNotificationCenter,
@@ -215,6 +217,7 @@ fun AndroidAutoOverlayView(
                                 onDismiss = { onDismissItem(item) },
                                 onInputFocusChanged = onInputFocusChanged
                             )
+                            }
                         }
                     }
                     }

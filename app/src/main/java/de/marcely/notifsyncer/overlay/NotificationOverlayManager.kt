@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -90,8 +89,11 @@ class NotificationOverlayManager(private val context: Context) {
         typeFilter: OverlayTypeFilter,
         hideNonConvos: Boolean
     ): List<OverlayNotificationItem> {
-        val list = items.filter { item ->
-            if (!item.isRemote && !includeLocal) {
+        val visible = items.filter { item -> item.isRemote || includeLocal }
+        val conversations = visible.filter { it.isConversation }
+
+        val list = visible.filter { item ->
+            if (!item.isConversation && isCoveredByConversation(item, visible, conversations)) {
                 return@filter false
             }
             if (hideNonConvos && !item.isConversation) {
@@ -109,6 +111,9 @@ class NotificationOverlayManager(private val context: Context) {
             val existing = deduplicated[dedupeKey]
             if (existing == null) {
                 deduplicated[dedupeKey] = item
+            } else if (item.isConversation != existing.isConversation) {
+                // Same notification classified differently (e.g. local vs. remote copy): keep the conversation.
+                if (item.isConversation) deduplicated[dedupeKey] = item
             } else {
                 if (item.isRemote && !existing.isRemote) {
                     deduplicated[dedupeKey] = item
@@ -124,6 +129,45 @@ class NotificationOverlayManager(private val context: Context) {
 
         return deduplicated.values.sortedByDescending { it.postTime }
     }
+
+    /**
+     * A regular (non-conversation) notification is redundant when a conversation already shows its
+     * content: the app's group summary ("3 new messages") next to its conversation children, or a
+     * plain copy of a message that a conversation item of the same app already contains.
+     */
+    private fun isCoveredByConversation(
+        item: OverlayNotificationItem,
+        visible: List<OverlayNotificationItem>,
+        conversations: List<OverlayNotificationItem>
+    ): Boolean {
+        val sameApp = conversations.filter { it.packageName == item.packageName }
+        if (sameApp.isEmpty()) return false
+
+        if (item.isGroupSummary &&
+            visible.any { it !== item && it.packageName == item.packageName && it.isRemote == item.isRemote }) {
+            return true
+        }
+
+        val text = item.text.normalizedForMatch()
+        val title = item.title.normalizedForMatch()
+        if (text.isEmpty()) return false
+
+        return sameApp.any { convo ->
+            val convoTitle = convo.title.normalizedForMatch()
+            val messageTexts = convo.messages.map { it.text.normalizedForMatch() }.ifEmpty {
+                listOf(convo.text.normalizedForMatch())
+            }.filter { it.isNotEmpty() }
+
+            messageTexts.any { msg ->
+                text == msg ||
+                    text.endsWith(": $msg") ||
+                    ((title == convoTitle || convo.messages.any { m -> m.sender?.normalizedForMatch() == title }) &&
+                        text.contains(msg))
+            }
+        }
+    }
+
+    private fun String.normalizedForMatch(): String = trim().lowercase().replace(Regex("\\s+"), " ")
 
     fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == context.packageName) return true
@@ -243,38 +287,71 @@ class NotificationOverlayManager(private val context: Context) {
     /** Items are built outside the lock; only this commit step takes it. */
     private fun commitItem(key: String, item: OverlayNotificationItem) {
         synchronized(this) {
+            val existing = _rawNotifications.value[key]
             val updatedMap = _rawNotifications.value.toMutableMap()
             updatedMap[key] = item
             _rawNotifications.value = updatedMap
-            handleIncomingNotificationKey(key)
+            // Consistency checks and remote deltas re-commit items the user already knows about.
+            // Only genuinely new content may affect the unseen state.
+            if (existing == null || hasNewContent(existing, item)) {
+                handleIncomingNotificationKey(key)
+            }
         }
     }
+
+    private fun hasNewContent(old: OverlayNotificationItem, new: OverlayNotificationItem): Boolean {
+        if (new.postTime < old.postTime) return false
+        if (new.title != old.title || new.text != old.text) return true
+        val oldLatest = old.messages.lastOrNull()
+        val newLatest = new.messages.lastOrNull()
+        return newLatest != null && (oldLatest == null ||
+                newLatest.timestamp != oldLatest.timestamp || newLatest.text != oldLatest.text)
+    }
+
+    /** Incremented on every open/close so delayed "mark as seen" jobs from a previous open session do nothing. */
+    private var openSession = 0L
+
+    private val counterResetDelayMs: Long
+        get() = app.settingsManager.overlayCounterResetDelaySec.coerceAtLeast(1) * 1000L
 
     @Synchronized
     fun setOverlayOpen(open: Boolean) {
         if (open) {
             _isOverlayOpen.value = true
-            markAllAsSeen()
+            val session = ++openSession
+
+            if (!app.settingsManager.overlayDelayedCounterReset) {
+                markAllAsSeen()
+                return
+            }
+
+            // Delayed reset: only what was unseen at open time is cleared, and only if the overlay
+            // is still open (same session) once the delay has passed.
+            val keysAtOpen = _unseenKeys.value
+            if (keysAtOpen.isEmpty()) return
+            scope.launch {
+                kotlinx.coroutines.delay(counterResetDelayMs)
+                markKeysSeenIfStillOpen(session, keysAtOpen)
+            }
         } else {
-            val closeTime = System.currentTimeMillis()
             _isOverlayOpen.value = false
-
-            val keysToMarkUnseen = mutableListOf<String>()
-            val iterator = pendingOpenReceipts.entries.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                val timeReceived = entry.value
-                if (closeTime - timeReceived < 2000L) {
-                    keysToMarkUnseen.add(entry.key)
-                }
-                iterator.remove()
-            }
-
-            if (keysToMarkUnseen.isNotEmpty()) {
+            openSession++
+            // Anything that arrived while open and wasn't visible long enough stays unseen.
+            if (pendingOpenReceipts.isNotEmpty()) {
                 val unseen = _unseenKeys.value.toMutableSet()
-                unseen.addAll(keysToMarkUnseen)
+                unseen.addAll(pendingOpenReceipts.keys.filter { _rawNotifications.value.containsKey(it) })
                 _unseenKeys.value = unseen
+                pendingOpenReceipts.clear()
             }
+        }
+    }
+
+    @Synchronized
+    private fun markKeysSeenIfStillOpen(session: Long, keys: Set<String>) {
+        if (!_isOverlayOpen.value || openSession != session) return
+        val unseen = _unseenKeys.value.toMutableSet()
+        if (unseen.removeAll(keys)) {
+            _unseenKeys.value = unseen
         }
     }
 
@@ -286,17 +363,25 @@ class NotificationOverlayManager(private val context: Context) {
 
     @Synchronized
     private fun handleIncomingNotificationKey(key: String) {
-        val now = System.currentTimeMillis()
         if (!_isOverlayOpen.value) {
             pendingOpenReceipts.remove(key)
             val unseen = _unseenKeys.value.toMutableSet()
             unseen.add(key)
             _unseenKeys.value = unseen
-        } else {
-            pendingOpenReceipts[key] = now
-            scope.launch {
-                kotlinx.coroutines.delay(2000L)
-                if (_isOverlayOpen.value && pendingOpenReceipts[key] == now) {
+            return
+        }
+
+        // Overlay is open, so the user can see the notification right away.
+        if (!app.settingsManager.overlayDelayedCounterReset) return
+
+        // Delayed reset: it only counts as seen once it was visible for the configured delay.
+        val now = System.currentTimeMillis()
+        val session = openSession
+        pendingOpenReceipts[key] = now
+        scope.launch {
+            kotlinx.coroutines.delay(counterResetDelayMs)
+            synchronized(this@NotificationOverlayManager) {
+                if (openSession == session && _isOverlayOpen.value && pendingOpenReceipts[key] == now) {
                     pendingOpenReceipts.remove(key)
                 }
             }
@@ -405,9 +490,7 @@ class NotificationOverlayManager(private val context: Context) {
             category = sbn.notification.category,
             flags = flags,
             extras = extras,
-            actions = actions,
-            title = title,
-            text = text
+            actions = actions
         )
 
         val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
@@ -426,8 +509,9 @@ class NotificationOverlayManager(private val context: Context) {
             remoteDeviceName = null,
             isSocialMedia = isSocial,
             isConversation = isConversation,
+            isGroupSummary = isGroupSummary(flags),
             actions = actions,
-            messages = messages,
+            messages = if (isConversation) messages else emptyList(),
             sbn = sbn,
             remoteState = null
         )
@@ -493,9 +577,7 @@ class NotificationOverlayManager(private val context: Context) {
             category = category,
             flags = flags,
             extras = extras,
-            actions = actions,
-            title = title,
-            text = text
+            actions = actions
         )
 
         val appIcon: Drawable? = try {
@@ -536,8 +618,9 @@ class NotificationOverlayManager(private val context: Context) {
             remoteDeviceName = peerName,
             isSocialMedia = isSocial,
             isConversation = isConversation,
+            isGroupSummary = isGroupSummary(flags),
             actions = actions,
-            messages = messages,
+            messages = if (isConversation) messages else emptyList(),
             sbn = null,
             remoteState = state
         )
@@ -627,32 +710,48 @@ class NotificationOverlayManager(private val context: Context) {
         category: String?,
         flags: Int,
         extras: Bundle,
-        actions: List<OverlayNotificationAction>,
-        title: String,
-        text: String
+        actions: List<OverlayNotificationAction>
     ): Boolean {
         if (isGroupSummary(flags)) {
             return false
         }
 
-        val hasMessagingStyle = extras.containsKey(Notification.EXTRA_MESSAGES) ||
-                extras.containsKey("android.messagingStyleUser") ||
-                extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && extras.containsKey(Notification.EXTRA_HISTORIC_MESSAGES))
+        // MessagingStyle is the canonical marker for a conversation (it's also what Android Auto relies on).
+        val template = extras.getString(Notification.EXTRA_TEMPLATE)
+        if (template != null && template.endsWith("\$MessagingStyle")) return true
 
-        if (hasMessagingStyle) return true
-
-        val hasReplyAction = actions.any { it.isReply }
-        if (hasReplyAction) return true
+        val messages = extras.get(Notification.EXTRA_MESSAGES)
+        val hasMessages = when (messages) {
+            is Array<*> -> messages.isNotEmpty()
+            is Collection<*> -> messages.isNotEmpty()
+            else -> false
+        }
+        if (hasMessages || extras.containsKey("android.messagingStyleUser")) return true
 
         if (category == Notification.CATEGORY_MESSAGE) return true
 
-        if (isSocialMediaApp(packageName, category, extras) && title.isNotBlank() && text.isNotBlank()) {
-            return true
-        }
-
-        return false
+        // Without MessagingStyle or the message category, only a reply action from a known messenger
+        // counts. A reply action alone (mail, calendar, ...) or a social app's likes/follows/posts
+        // are regular notifications, not conversations.
+        val hasReplyAction = actions.any { it.isReply }
+        return hasReplyAction && isMessengerPackage(packageName)
     }
+
+    private fun isMessengerPackage(packageName: String): Boolean =
+        messengerPackages.contains(packageName.lowercase())
+
+    private val messengerPackages = setOf(
+        "com.whatsapp", "com.whatsapp.w4b",
+        "org.telegram.messenger", "org.telegram.plus", "org.thunderdog.challegram",
+        "com.facebook.orca", "com.facebook.mlite",
+        "com.discord",
+        "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+        "com.viber.voip", "com.skype.raider",
+        "org.thoughtcrime.securesms", "com.signal.app",
+        "com.tencent.mm", "jp.naver.line.android", "com.kakao.talk",
+        "im.vector.app", "chat.schildi.android", "com.Slack", "com.microsoft.teams",
+        "ch.threema.app", "com.wire"
+    )
 
     private fun isSocialMediaApp(packageName: String, category: String?, extras: Bundle): Boolean {
         if (category == Notification.CATEGORY_MESSAGE || category == Notification.CATEGORY_SOCIAL) {

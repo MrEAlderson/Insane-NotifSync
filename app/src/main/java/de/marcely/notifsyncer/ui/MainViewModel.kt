@@ -110,6 +110,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _overlayDismissOnlyInOverlay = MutableStateFlow(app.settingsManager.overlayDismissOnlyInOverlay)
     val overlayDismissOnlyInOverlay = _overlayDismissOnlyInOverlay.asStateFlow()
 
+    val overlayHeaderReversed = app.settingsManager.overlayHeaderReversedFlow.asStateFlow()
+    val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
+    val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
+
     private val _overlaySimpleNotificationCenter = MutableStateFlow(app.settingsManager.overlaySimpleNotificationCenter)
     val overlaySimpleNotificationCenter = _overlaySimpleNotificationCenter.asStateFlow()
 
@@ -393,6 +397,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOverlayDismissOnlyInOverlay(enabled: Boolean) {
         app.settingsManager.overlayDismissOnlyInOverlay = enabled
         _overlayDismissOnlyInOverlay.value = enabled
+    }
+
+    fun setOverlayHeaderReversed(enabled: Boolean) {
+        app.settingsManager.overlayHeaderReversed = enabled
+    }
+
+    fun setOverlayDelayedCounterReset(enabled: Boolean) {
+        app.settingsManager.overlayDelayedCounterReset = enabled
+    }
+
+    fun setOverlayCounterResetDelaySec(seconds: Int) {
+        app.settingsManager.overlayCounterResetDelaySec = seconds
     }
 
     fun setOverlaySimpleNotificationCenter(enabled: Boolean) {

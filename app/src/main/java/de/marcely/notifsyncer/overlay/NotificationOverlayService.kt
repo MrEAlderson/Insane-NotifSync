@@ -200,6 +200,7 @@ class NotificationOverlayService : Service() {
                 val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
                 val simpleNotificationCenter by app.settingsManager.overlaySimpleNotificationCenterFlow.collectAsStateWithLifecycle()
+                val headerReversed by app.settingsManager.overlayHeaderReversedFlow.collectAsStateWithLifecycle()
                 val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
                 val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
@@ -221,6 +222,7 @@ class NotificationOverlayService : Service() {
                     includeLocalDevice = includeLocalDevice,
                     swipeToCloseEnabled = swipeToClose,
                     simpleNotificationCenter = simpleNotificationCenter,
+                    headerReversed = headerReversed,
                     replaceTextWithVoice = replaceTextWithVoice,
                     speechLanguages = speechLanguages,
                     ttsVolume = ttsVolume,
