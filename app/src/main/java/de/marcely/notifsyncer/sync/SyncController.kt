@@ -2,6 +2,7 @@ package de.marcely.notifsyncer.sync
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -28,6 +29,10 @@ class SyncController(private val context: Context) {
      */
     private val _hasLocalNetwork = MutableStateFlow(true)
     val hasLocalNetwork: StateFlow<Boolean> = _hasLocalNetwork.asStateFlow()
+
+    /** This device's local IP address(es), or "127.0.0.1" while it has none. */
+    private val _localIpAddress = MutableStateFlow(app.nsdManagerHelper.getLocalIpAddress())
+    val localIpAddress: StateFlow<String> = _localIpAddress.asStateFlow()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, t ->
         Log.e("SyncController", "Uncaught coroutine error", t)
     })
@@ -50,7 +55,14 @@ class SyncController(private val context: Context) {
             debounceNetworkChange()
         }
 
-        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {}
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            debounceNetworkChange()
+        }
+
+        // The IP address is often assigned only after onAvailable (DHCP); this is when it arrives.
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            debounceNetworkChange()
+        }
     }
 
     private var networkChangeJob: Job? = null
@@ -109,9 +121,17 @@ class SyncController(private val context: Context) {
             val (ssid, isApEnabled, isWifiConnected) = withContext(Dispatchers.IO) {
                 Triple(getCurrentSsid(), isHotspotEnabled(), isWifiConnected())
             }
-            _hasLocalNetwork.value = isWifiConnected || isApEnabled
-            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"
+            val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
+            val hasLocalNetwork = isWifiConnected || isApEnabled
+            // Any change here counts for the UI, including an IP address that only arrived now.
+            if (hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value) {
+                _hasLocalNetwork.value = hasLocalNetwork
+                _localIpAddress.value = ip
+                _networkVersion.update { it + 1 }
+            }
 
+            // Auto-start only reacts to a different network, not to address or signal updates.
+            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"
             if (newState == lastNetworkState) return@launch
             lastNetworkState = newState
             _networkVersion.update { it + 1 }

@@ -60,7 +60,7 @@ class VoiceReplyController(
 
     val isActive: Boolean get() = phase != Phase.IDLE
 
-    var languages: Set<String> = emptySet()
+    var languages: List<String> = emptyList()
     var recipient: String = ""
     var onSend: (String) -> Unit = {}
     /** The flow ended; [sent] tells whether a reply went out. */
@@ -82,6 +82,10 @@ class VoiceReplyController(
         /** The "model not downloaded, using Google" hint is shown once per app start. */
         @Volatile
         private var missingModelHintShown = false
+
+        /** Same for "Parakeet doesn't support this language, using Google". */
+        @Volatile
+        private var unsupportedLanguageHintShown = false
     }
 
     /** After a message was read aloud completely: ask whether to reply. */
@@ -202,6 +206,18 @@ class VoiceReplyController(
     private fun localModel(showHints: Boolean): SpeechModel? {
         val settings = app.settingsManager
         val model = SpeechModel.forEngine(settings.overlaySpeechEngine, settings.overlayWhisperModel) ?: return null
+        if (settings.overlaySpeechEngine == SpeechEngineType.PARAKEET) {
+            // Parakeet only knows 25 European languages and can't be told which one to expect: for
+            // any other primary language it would produce nonsense, so Google does that one.
+            val primary = languages.firstOrNull { it.isNotBlank() } ?: java.util.Locale.getDefault().toLanguageTag()
+            if (LocalSpeechEngine.baseLanguage(primary) !in LocalSpeechEngine.parakeetLanguages) {
+                if (showHints && !unsupportedLanguageHintShown) {
+                    unsupportedLanguageHintShown = true
+                    Toast.makeText(context, "Parakeet doesn't support this language, using Google.", Toast.LENGTH_LONG).show()
+                }
+                return null
+            }
+        }
         if (app.speechModelManager.isUsable(model)) return model
         if (showHints && !missingModelHintShown) {
             missingModelHintShown = true

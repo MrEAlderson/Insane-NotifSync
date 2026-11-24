@@ -27,13 +27,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val incomingEvents = app.connectionManager.incomingEvents
     val discoveredPairingPeers = app.connectionManager.discoveredPairingPeers
 
-    val localIpAddress: StateFlow<String> = app.syncController.networkVersion
-        .map { app.nsdManagerHelper.getLocalIpAddress() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, app.nsdManagerHelper.getLocalIpAddress())
+    val localIpAddress: StateFlow<String> = app.syncController.localIpAddress
 
-    val isNetworkConnected: StateFlow<Boolean> = localIpAddress
-        .map { it != "127.0.0.1" }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, app.nsdManagerHelper.getLocalIpAddress() != "127.0.0.1")
+    /** Same signal as the overlay's network warning (Wi-Fi/Ethernet or hotspot), so both agree. */
+    val isNetworkConnected: StateFlow<Boolean> = app.syncController.hasLocalNetwork
 
     private val _isPairingDialogOpen = MutableStateFlow(false)
     val isPairingDialogOpen = _isPairingDialogOpen.asStateFlow()
@@ -147,7 +144,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isLocationPermissionGranted = _isLocationPermissionGranted.asStateFlow()
 
     private val _refreshingDeviceIds = MutableStateFlow<Set<String>>(emptySet())
-    val refreshingDeviceIds = _refreshingDeviceIds.asStateFlow()
+
+    /** Devices being connected right now: by a tap here, or by the automatic search. */
+    val refreshingDeviceIds: StateFlow<Set<String>> = combine(
+        _refreshingDeviceIds,
+        app.connectionManager.searchTargets,
+        app.connectionManager.connectedPeers
+    ) { tapped, searched, connected -> (tapped + searched.orEmpty()) - connected }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** A search for devices is running (automatic or requested). */
+    val isSearchingDevices: StateFlow<Boolean> = app.connectionManager.searchTargets
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isStealthModeActive = MutableStateFlow(app.settingsManager.stealthModeEnabled)
     val isStealthModeActive = _isStealthModeActive.asStateFlow()
@@ -242,6 +251,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!connectedPeers.value.contains(device.id) && !refreshingDeviceIds.value.contains(device.id)) {
                 refreshConnection(device.id)
             }
+        }
+    }
+
+    /** Stops the running search; automatic retries pause until the network changes or the user connects. */
+    fun cancelConnecting() {
+        app.connectionManager.cancelSearch()
+        refreshJobs.values.forEach { it.cancel() }
+        refreshJobs.clear()
+        _refreshingDeviceIds.value = emptySet()
+        viewModelScope.launch {
+            _uiFeedback.emit("Automatic connecting paused until the network changes.")
         }
     }
 
@@ -479,9 +499,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _overlayReplaceTextWithVoice.value = enabled
     }
 
-    fun setOverlaySpeechLanguages(languages: Set<String>) {
+    fun setOverlaySpeechLanguages(languages: List<String>) {
         app.settingsManager.overlaySpeechLanguages = languages
-        _overlaySpeechLanguages.value = languages
+        _overlaySpeechLanguages.value = app.settingsManager.overlaySpeechLanguages
     }
 
     fun setOverlayTtsVolume(volume: Float) {
@@ -498,23 +518,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshConnection(deviceId: String) {
         refreshJobs[deviceId]?.cancel()
-        val job = viewModelScope.launch {
-            _refreshingDeviceIds.update { it + deviceId }
+        lateinit var job: Job
+        job = viewModelScope.launch {
+            try {
+                _refreshingDeviceIds.update { it + deviceId }
 
-            app.connectionManager.connectToDevice(deviceId)
+                app.connectionManager.connectToDevice(deviceId)
 
-            val result = withTimeoutOrNull(12.seconds) {
-                connectedPeers.first { it.contains(deviceId) }
+                var connected = withTimeoutOrNull(12.seconds) {
+                    connectedPeers.first { it.contains(deviceId) }
+                } != null
+
+                // A search that was already running took this request over (the engine runs one
+                // at a time): wait for it to finish instead of reporting a timeout too early.
+                if (!connected && app.connectionManager.searchTargets.value?.contains(deviceId) == true) {
+                    connected = withTimeoutOrNull((app.settingsManager.automationMaxSearchSeconds + 5).seconds) {
+                        combine(connectedPeers, app.connectionManager.searchTargets) { peers, targets ->
+                            peers.contains(deviceId) || targets?.contains(deviceId) != true
+                        }.first { it }
+                        connectedPeers.value.contains(deviceId)
+                    } == true
+                }
+
+                if (connected) {
+                    _uiFeedback.emit("Successfully reconnected!")
+                } else {
+                    _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
+                }
+            } finally {
+                // Not if a newer attempt for the same device replaced this one.
+                if (refreshJobs[deviceId] === job) {
+                    _refreshingDeviceIds.update { it - deviceId }
+                    refreshJobs.remove(deviceId)
+                }
             }
-
-            if (result != null) {
-                _uiFeedback.emit("Successfully reconnected!")
-            } else {
-                _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
-            }
-
-            _refreshingDeviceIds.update { it - deviceId }
-            refreshJobs.remove(deviceId)
         }
         refreshJobs[deviceId] = job
     }

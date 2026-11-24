@@ -85,7 +85,7 @@ fun AndroidAutoOverlayView(
     simpleNotificationCenter: Boolean = false,
     headerReversed: Boolean = false,
     replaceTextWithVoice: Boolean = false,
-    speechLanguages: Set<String> = emptySet(),
+    speechLanguages: List<String> = emptyList(),
     ttsVolume: Float = 1.5f,
     isNotificationAccessGranted: Boolean = true,
     onCloseClick: () -> Unit,

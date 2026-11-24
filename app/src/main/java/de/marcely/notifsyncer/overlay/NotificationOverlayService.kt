@@ -252,7 +252,7 @@ class NotificationOverlayService : Service() {
                 val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
                 val chosenSpeechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
                 // The language choice belongs to the voice assistant: with it off, use the device default.
-                val speechLanguages = if (replaceTextWithVoice) chosenSpeechLanguages else emptySet()
+                val speechLanguages = if (replaceTextWithVoice) chosenSpeechLanguages else emptyList()
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
                 val isConnected = connectionStatus is ConnectionStatus.Connected
@@ -317,7 +317,7 @@ class NotificationOverlayService : Service() {
                 val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
                 val chosenSpeechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
                 // The language choice belongs to the voice assistant: with it off, use the device default.
-                val speechLanguages = if (replaceTextWithVoice) chosenSpeechLanguages else emptySet()
+                val speechLanguages = if (replaceTextWithVoice) chosenSpeechLanguages else emptyList()
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
                 val headsUpTapToExpand by app.settingsManager.overlayTapToExpandFlow.collectAsStateWithLifecycle()
 

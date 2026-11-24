@@ -173,17 +173,26 @@ class SettingsManager(private val context: Context) {
 
     val overlaySpeechLanguagesFlow = MutableStateFlow(overlaySpeechLanguages)
 
-    var overlaySpeechLanguages: Set<String>
+    /**
+     * Speech languages (BCP-47 tags), primary first; empty means the device language. Stored as an
+     * ordered string: a StringSet would lose which language is the primary one.
+     */
+    var overlaySpeechLanguages: List<String>
         get() {
+            prefs.getString("overlay_speech_languages_ordered", null)?.let { stored ->
+                return stored.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            }
+            // Older versions: an unordered set (its iteration order was the effective one), or one language.
             val set = prefs.getStringSet("overlay_speech_languages", null)
-            if (set != null) return set
+            if (set != null) return set.filter { it.isNotBlank() }.distinct()
             val single = prefs.getString("overlay_speech_language", "") ?: ""
-            return if (single.isNotBlank()) setOf(single) else emptySet()
+            return if (single.isNotBlank()) listOf(single) else emptyList()
         }
         set(value) {
-            if (value == overlaySpeechLanguages) return
-            prefs.edit().putStringSet("overlay_speech_languages", value).apply()
-            overlaySpeechLanguagesFlow.value = value
+            val cleaned = value.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (cleaned == overlaySpeechLanguages && prefs.contains("overlay_speech_languages_ordered")) return
+            prefs.edit().putString("overlay_speech_languages_ordered", cleaned.joinToString(",")).apply()
+            overlaySpeechLanguagesFlow.value = cleaned
             _settingsChanged.tryEmit(Unit)
         }
 

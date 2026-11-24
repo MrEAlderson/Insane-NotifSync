@@ -26,6 +26,7 @@ import de.marcely.notifsyncer.ui.MainViewModel
 @Composable
 fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set<String>, viewModel: MainViewModel) {
     val refreshingDeviceIds by viewModel.refreshingDeviceIds.collectAsStateWithLifecycle()
+    val isSearchingDevices by viewModel.isSearchingDevices.collectAsStateWithLifecycle()
     val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsStateWithLifecycle()
     val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsStateWithLifecycle()
     val connectionStatus by viewModel.connectionStatus.collectAsStateWithLifecycle()
@@ -68,7 +69,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         if (devices.isNotEmpty() && !allConnected) {
             Button(
                 onClick = { viewModel.connectAll() },
-                enabled = !allConnectingOrConnected,
+                enabled = !allConnectingOrConnected && !isSearchingDevices,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -76,9 +77,17 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
                 ),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
             ) {
-                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (isSearchingDevices) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Connect All", style = MaterialTheme.typography.labelLarge)
+                Text(if (isSearchingDevices) "Connecting…" else "Connect All", style = MaterialTheme.typography.labelLarge)
+            }
+            if (isSearchingDevices) {
+                Spacer(modifier = Modifier.height(6.dp))
+                SearchingHint(onCancel = { viewModel.cancelConnecting() })
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
@@ -190,6 +199,38 @@ private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Retry / Restart Network")
+            }
+        }
+    }
+}
+
+/** Shown while devices are being searched for, with a way to stop it. */
+@Composable
+private fun SearchingHint(onCancel: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.WifiFind,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Searching for your devices…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onCancel) {
+                Text("Cancel")
             }
         }
     }

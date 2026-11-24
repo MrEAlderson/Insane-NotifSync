@@ -36,7 +36,7 @@ private const val HEADS_UP_TIMEOUT_MS = 8_000L
 fun AndroidAutoHeadsUp(
     item: OverlayNotificationItem?,
     replaceTextWithVoice: Boolean,
-    speechLanguages: Set<String>,
+    speechLanguages: List<String>,
     ttsVolume: Float,
     tapToExpand: Boolean = false,
     onHide: () -> Unit,

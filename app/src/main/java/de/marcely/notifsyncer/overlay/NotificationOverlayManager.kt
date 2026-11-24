@@ -979,6 +979,23 @@ class NotificationOverlayManager(private val context: Context) {
         removeOrRetain(key)
     }
 
+    /**
+     * The remote device is gone: drop every remote card at once, including the ones kept after a
+     * reply (see [removeOrRetain]). Those exist for an app that cleared its notification, not for
+     * a device that can no longer be reached.
+     */
+    @Synchronized
+    fun clearRemoteNotifications() {
+        val current = _rawNotifications.value
+        val remoteKeys = current.filterValues { it.isRemote }.keys
+        if (remoteKeys.isEmpty()) return
+        remoteKeys.forEach { pendingOpenReceipts.remove(it) }
+        val updatedMap = current - remoteKeys
+        _rawNotifications.value = updatedMap
+        _unseenKeys.value = _unseenKeys.value - remoteKeys
+        dropHeadsUpIfGone(updatedMap)
+    }
+
     @Synchronized
     private fun removeKey(key: String) {
         pendingOpenReceipts.remove(key)

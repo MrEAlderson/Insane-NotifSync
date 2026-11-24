@@ -118,14 +118,14 @@ fun isPhoneNumber(text: String): Boolean {
 
 object OverlayVoiceTranslations {
     @Suppress("DEPRECATION")
-    private fun getLang(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    private fun getLang(tts: TextToSpeech?, speechLanguages: List<String>): String {
         val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
         val ttsLocale = tts?.voice?.locale ?: tts?.language
         val langTag = primaryLang ?: ttsLocale?.toLanguageTag() ?: Locale.getDefault().toLanguageTag()
         return Locale.forLanguageTag(langTag).language.lowercase(Locale.ROOT)
     }
 
-    fun getSays(sender: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getSays(sender: String, tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "$sender schrieb"
             "fr" -> "$sender a dit"
@@ -134,7 +134,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getYourMessageText(text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getYourMessageText(text: String, tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Deine Nachricht: $text"
             "fr" -> "Votre message : $text"
@@ -143,7 +143,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: List<String>): String {
         val isPhone = isPhoneNumber(displayName)
         return when (getLang(tts, speechLanguages)) {
             "de" -> if (isPhone) "An die Person senden: $text?" else "An $displayName senden: $text?"
@@ -153,7 +153,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getOkSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getOkSentText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Gesendet"
             "fr" -> "Envoyé"
@@ -162,7 +162,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getTryAgainText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getTryAgainText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Nochmal"
             "fr" -> "Encore"
@@ -171,7 +171,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getReplyPrompt(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getReplyPrompt(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Möchtest du antworten?"
             "fr" -> "Voulez-vous répondre ?"
@@ -180,7 +180,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getDictatePrompt(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getDictatePrompt(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Was möchtest du sagen?"
             "fr" -> "Que voulez-vous dire ?"
@@ -189,7 +189,7 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getDidntCatchText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getDidntCatchText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Entschuldigung, das habe ich nicht verstanden"
             "fr" -> "Désolé, je n'ai pas compris"
@@ -235,7 +235,7 @@ object OverlayVoiceTranslations {
         return Answer.UNKNOWN
     }
 
-    fun getNothingSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+    fun getNothingSentText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Abgebrochen"
             "fr" -> "Annulé"

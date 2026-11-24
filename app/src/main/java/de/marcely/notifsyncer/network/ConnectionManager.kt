@@ -26,6 +26,16 @@ class ConnectionManager(private val app: MessengerApp) {
 
     val currentPeerId: String? get() = _engine.value?.currentPeerId
 
+    /** Devices the running search is looking for, or null while no search runs. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val searchTargets: StateFlow<Set<String>?> = _engine.flatMapLatest { it?.searchTargets ?: flowOf(null) }
+        .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, null)
+
+    /** Stops the running search; automatic retries pause until the next trigger. */
+    fun cancelSearch() {
+        _engine.value?.cancelSearch()
+    }
+
     companion object {
         const val PROTOCOL_MAGIC = 0x494E534E // "INSN"
         const val PROTOCOL_VERSION = 1

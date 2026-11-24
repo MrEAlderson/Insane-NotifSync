@@ -1,13 +1,17 @@
 package de.marcely.notifsyncer.overlay.ui
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.log10
 
 /**
  * One TextToSpeech engine shared by every overlay card. It is created on the first [speak] and
@@ -23,7 +27,14 @@ class OverlayTts(private val context: Context) {
     @Volatile private var isInitialized = false
     private var pending: Triple<String, Int, Bundle>? = null
 
-    @Volatile var languages: Set<String> = emptySet()
+    /** Speech languages, primary first. A change applies right away, not only to a new engine. */
+    @Volatile var languages: List<String> = emptyList()
+        set(value) {
+            if (value == field) return
+            val primaryChanged = value.firstOrNull() != field.firstOrNull()
+            field = value
+            if (primaryChanged && isInitialized) engine?.let { applyLanguage(it) }
+        }
     @Volatile var volume: Float = 1.5f
 
     /** Key of the card whose speech was started last; used so a card only stops its own speech. */
@@ -48,8 +59,7 @@ class OverlayTts(private val context: Context) {
                 return@TextToSpeech
             }
             isInitialized = true
-            val primaryLang = languages.firstOrNull()?.takeIf { it.isNotBlank() }
-            created.language = if (primaryLang != null) Locale.forLanguageTag(primaryLang) else Locale.getDefault()
+            applyLanguage(created)
             created.setSpeechRate(1.2f)
             try {
                 created.setAudioAttributes(
@@ -77,6 +87,48 @@ class OverlayTts(private val context: Context) {
         return created
     }
 
+    private fun applyLanguage(tts: TextToSpeech) {
+        val primaryLang = languages.firstOrNull()?.takeIf { it.isNotBlank() }
+        try {
+            tts.language = if (primaryLang != null) Locale.forLanguageTag(primaryLang) else Locale.getDefault()
+        } catch (_: Exception) {}
+    }
+
+    /** Audio session of all speech, so the boost can be attached to it; 0 if there is none. */
+    private val audioSessionId: Int by lazy {
+        try {
+            (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+                .takeIf { it > 0 } ?: 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+    private var enhancer: LoudnessEnhancer? = null
+
+    /**
+     * Volumes above 100 % raise the loudness of the speech's audio session: +6 dB at 200 %,
+     * +9.5 dB at 300 %. Some audio stacks ignore effects; there the speech stays at 100 %.
+     */
+    private fun applyBoost(params: Bundle) {
+        val session = audioSessionId
+        if (session == 0) return
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
+        val gainMb = if (volume > 1f) (2000.0 * log10(volume.toDouble())).toInt() else 0
+        try {
+            val current = enhancer ?: if (gainMb > 0) LoudnessEnhancer(session).also { enhancer = it } else null
+            current?.setTargetGain(gainMb)
+            current?.enabled = gainMb > 0
+        } catch (e: Exception) {
+            Log.w(TAG, "Loudness boost unavailable", e)
+            releaseEnhancer()
+        }
+    }
+
+    private fun releaseEnhancer() {
+        try { enhancer?.release() } catch (_: Exception) {}
+        enhancer = null
+    }
+
     private fun finished(utteranceId: String?, completed: Boolean = false) {
         if (utteranceId == null) return
         active.remove(utteranceId)
@@ -99,7 +151,9 @@ class OverlayTts(private val context: Context) {
         val tts = getOrCreate()
         val finalParams = params ?: Bundle()
         if (!finalParams.containsKey(TextToSpeech.Engine.KEY_PARAM_VOLUME)) {
-            finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
+            // Android caps this at 1.0; anything above is applied by the loudness boost instead.
+            finalParams.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0f, 1f))
+            applyBoost(finalParams)
         }
         val utteranceId = finalParams.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID)
             ?: "overlay_${idCounter.incrementAndGet()}".also {
@@ -146,9 +200,12 @@ class OverlayTts(private val context: Context) {
         callbacks.clear()
         try { engine?.shutdown() } catch (_: Exception) {}
         engine = null
+        releaseEnhancer()
         isInitialized = false
     }
 }
 
 /** Provided by the overlay view; null outside it (cards then fall back to their own instance). */
+private const val TAG = "OverlayTts"
+
 val LocalOverlayTts = staticCompositionLocalOf<OverlayTts?> { null }

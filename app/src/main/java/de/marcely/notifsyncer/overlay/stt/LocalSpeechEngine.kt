@@ -264,7 +264,7 @@ class LocalSpeechEngine(
         }
 
         /** Languages Whisper knows (ISO 639-1); anything else is left to its own detection. */
-        private val whisperLanguages = setOf(
+        val whisperLanguages = setOf(
             "en", "de", "fr", "es", "it", "nl", "pt", "pl", "tr", "ru", "uk", "cs", "sk", "sl", "hr", "sr",
             "bs", "bg", "ro", "hu", "el", "sv", "da", "no", "nn", "fi", "et", "lv", "lt", "is", "ga", "cy",
             "sq", "mk", "ca", "eu", "gl", "ar", "he", "fa", "ur", "hi", "bn", "ta", "te", "ml", "kn", "mr",
@@ -272,14 +272,31 @@ class LocalSpeechEngine(
             "ka", "mn", "ne", "si", "km", "lo", "my", "yo", "so", "am", "lb", "mt", "be", "tg", "ps", "sd"
         )
 
+        /** The 25 languages Parakeet TDT v3 recognizes (ISO 639-1); it detects which one by itself. */
+        val parakeetLanguages = setOf(
+            "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv",
+            "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"
+        )
+
+        /** "de-DE" / "de_DE" -> "de". */
+        fun baseLanguage(tag: String): String = tag.substringBefore('-').substringBefore('_').lowercase()
+
         /**
-         * The language Whisper should expect: the one chosen in the settings (or the device's),
-         * fixed rather than detected, since detection on a few noisy words often guesses wrong.
+         * The language Whisper should expect, or "" to let it detect the language.
+         *
+         * With one language (or none: the device's), it is fixed rather than detected, since
+         * detection on a few noisy words often guesses wrong. With several, it is detected:
+         * otherwise speaking the second language gets transcribed as, or translated into, the
+         * first. (Not per turn: each language switch reloads the model, which takes seconds.)
          */
         fun whisperLanguage(languages: List<String>): String {
-            val primary = languages.firstOrNull { it.isNotBlank() } ?: java.util.Locale.getDefault().toLanguageTag()
-            val code = primary.substringBefore('-').substringBefore('_').lowercase()
-            return if (code in whisperLanguages) code else ""
+            val chosen = languages.filter { it.isNotBlank() }
+                .map { baseLanguage(it) }
+                .filter { it in whisperLanguages }
+                .distinct()
+            if (chosen.size > 1) return ""
+            val primary = chosen.firstOrNull() ?: baseLanguage(java.util.Locale.getDefault().toLanguageTag())
+            return if (primary in whisperLanguages) primary else ""
         }
 
         /**

@@ -146,7 +146,7 @@ fun AndroidAutoNotificationCard(
     item: OverlayNotificationItem,
     simpleNotificationCenter: Boolean,
     replaceTextWithVoice: Boolean,
-    speechLanguages: Set<String>,
+    speechLanguages: List<String>,
     ttsVolume: Float = 1.5f,
     isUnread: Boolean = true,
     /** Shows the "not seen" dot next to the name while [isUnread]. */

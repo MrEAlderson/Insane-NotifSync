@@ -82,6 +82,10 @@ import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlayTypeFilter
+import de.marcely.notifsyncer.overlay.SpeechEngineType
+import de.marcely.notifsyncer.overlay.stt.LocalSpeechEngine
+import de.marcely.notifsyncer.overlay.stt.ModelState
+import de.marcely.notifsyncer.overlay.stt.SpeechModel
 import de.marcely.notifsyncer.ui.MainViewModel
 import java.util.Locale
 
@@ -114,6 +118,18 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayTapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
     val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
+
+    val speechEngine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
+    val whisperModelSize by viewModel.overlayWhisperModel.collectAsStateWithLifecycle()
+    val speechModelStates by viewModel.speechModelStates.collectAsStateWithLifecycle()
+    // The recognizer actually used: an on-device engine only once its model is downloaded.
+    val effectiveSpeechEngine = remember(speechEngine, whisperModelSize, speechModelStates) {
+        val model = SpeechModel.forEngine(speechEngine, whisperModelSize)
+        val usable = model != null &&
+            speechModelStates[model] == ModelState.Ready &&
+            speechModelStates[SpeechModel.SILERO_VAD] == ModelState.Ready
+        if (usable) speechEngine else SpeechEngineType.GOOGLE
+    }
 
     var showSpeechLanguagesDialog by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
@@ -564,7 +580,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 Text("${(overlayTtsVolume * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
             }
             Spacer(modifier = Modifier.height(2.dp))
-            Text("Control speech synthesis volume (can be boosted up to 300% for extra loudness)", style = MaterialTheme.typography.bodySmall, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
+            Text("Volume of messages read aloud. Above 100% boosts the loudness further. Android's navigation volume applies on top.", style = MaterialTheme.typography.bodySmall, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
             Slider(
                 value = overlayTtsVolume,
                 enabled = enabled,
@@ -576,8 +592,13 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         if (overlayReplaceTextWithVoice) {
             val selectedLangSummary = remember(overlaySpeechLanguages) {
-                if (overlaySpeechLanguages.isEmpty()) "Device Default (Auto)"
-                else speechLanguages.filter { overlaySpeechLanguages.contains(it.second) && it.second.isNotEmpty() }.joinToString(", ") { it.first }
+                if (overlaySpeechLanguages.isEmpty()) {
+                    "Device language (${Locale.getDefault().displayName})"
+                } else {
+                    val labels = overlaySpeechLanguages.map { code -> speechLanguageLabel(code) }
+                    if (labels.size > 1) labels.first() + " (primary), " + labels.drop(1).joinToString(", ")
+                    else labels.first()
+                }
             }
 
             ListItem(
@@ -591,6 +612,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         if (showSpeechLanguagesDialog && enabled) {
             SpeechLanguagesDialog(
+                engine = effectiveSpeechEngine,
                 selectedLanguages = overlaySpeechLanguages,
                 onLanguagesChanged = { viewModel.setOverlaySpeechLanguages(it) },
                 onDismiss = { showSpeechLanguagesDialog = false }
@@ -599,22 +621,45 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     }
 }
 
+/**
+ * Picks the speech languages, in order: the first one is the primary language (used for the
+ * spoken prompts, the read-aloud voice and, where an engine needs one, recognition). What the
+ * dialog explains depends on [engine], the recognizer that is actually used.
+ */
 @Composable
 private fun SpeechLanguagesDialog(
-    selectedLanguages: Set<String>,
-    onLanguagesChanged: (Set<String>) -> Unit,
+    engine: SpeechEngineType,
+    selectedLanguages: List<String>,
+    onLanguagesChanged: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    // Downloaded on-device speech packs; null while checking or when Android can't tell.
+    // Downloaded Google speech packs; null while checking or when Android can't tell.
     var installedLanguages by remember { mutableStateOf<Set<String>?>(null) }
     var installedCheckDone by remember { mutableStateOf(false) }
 
-    LaunchedEffect(context) {
-        checkInstalledSpeechLanguages(context) { set ->
-            installedLanguages = set
-            installedCheckDone = true
+    if (engine == SpeechEngineType.GOOGLE) {
+        LaunchedEffect(context) {
+            checkInstalledSpeechLanguages(context) { set ->
+                installedLanguages = set
+                installedCheckDone = true
+            }
         }
+    }
+
+    // Unknown tags (set by an older version) stay listed so they can be removed.
+    val rows = remember(selectedLanguages) {
+        speechLanguages + selectedLanguages.filter { code -> speechLanguages.none { it.second == code } }
+            .map { speechLanguageLabel(it) to it }
+    }
+
+    val infoText = when (engine) {
+        SpeechEngineType.GOOGLE ->
+            "If recognition fails or falls back to text, make sure the offline speech pack is downloaded in your device settings (Google App -> Voice -> Languages)."
+        SpeechEngineType.WHISPER ->
+            "Whisper works offline, no language pack needed. With one language it listens for exactly that one; with several it detects which one you speak."
+        SpeechEngineType.PARAKEET ->
+            "Parakeet works offline and detects the language by itself, among 25 European languages. For other primary languages, Google is used."
     }
 
     AlertDialog(
@@ -624,7 +669,7 @@ private fun SpeechLanguagesDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 400.dp)
+                    .heightIn(max = 420.dp)
             ) {
                 item {
                     Card(
@@ -632,21 +677,27 @@ private fun SpeechLanguagesDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 8.dp)
                     ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "If recognition fails or falls back to text, ensure the corresponding offline speech pack is downloaded in your device settings (Google App -> Voice -> Languages).",
-                                color = Color(0xFFFFCC80),
-                                fontSize = 11.sp
-                            )
+                            Text(text = infoText, color = Color(0xFFFFCC80), fontSize = 11.sp)
                         }
                     }
                 }
 
-                if (installedCheckDone && installedLanguages == null) {
+                item {
+                    Text(
+                        text = if (selectedLanguages.isEmpty()) "Nothing selected: your device language (${Locale.getDefault().displayName}) is used."
+                        else "The first language is the primary one: prompts and the read-aloud voice use it.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+
+                if (engine == SpeechEngineType.GOOGLE && installedCheckDone && installedLanguages == null) {
                     item {
                         Text(
                             text = "Downloaded speech packs can only be checked on Android 13 and newer with Google's speech recognition.",
@@ -657,41 +708,56 @@ private fun SpeechLanguagesDialog(
                     }
                 }
 
-                items(speechLanguages) { (label, code) ->
-                    val isSelected = selectedLanguages.contains(code)
+                items(rows, key = { it.second }) { (label, code) ->
+                    val index = selectedLanguages.indexOf(code)
+                    val isSelected = index >= 0
+                    val isPrimary = index == 0
                     // null: unknown, so no icon instead of a guess.
-                    val isInstalled: Boolean? = if (code.isEmpty()) null else installedLanguages?.let { isSpeechPackInstalled(code, it) }
+                    val isInstalled: Boolean? =
+                        if (engine != SpeechEngineType.GOOGLE) null
+                        else installedLanguages?.let { isSpeechPackInstalled(code, it) }
+                    val unsupported = when (engine) {
+                        SpeechEngineType.PARAKEET -> LocalSpeechEngine.baseLanguage(code) !in LocalSpeechEngine.parakeetLanguages
+                        SpeechEngineType.WHISPER -> LocalSpeechEngine.baseLanguage(code) !in LocalSpeechEngine.whisperLanguages
+                        SpeechEngineType.GOOGLE -> false
+                    }
+
+                    fun toggle(checked: Boolean) {
+                        onLanguagesChanged(if (checked) selectedLanguages + code else selectedLanguages - code)
+                    }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val updated = selectedLanguages.toMutableSet()
-                                if (isSelected) updated.remove(code) else updated.add(code)
-                                onLanguagesChanged(updated)
-                            }
-                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                            .clickable { toggle(!isSelected) }
+                            .padding(vertical = 2.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    val updated = selectedLanguages.toMutableSet()
-                                    if (checked) updated.add(code) else updated.remove(code)
-                                    onLanguagesChanged(updated)
-                                }
-                            )
+                            Checkbox(checked = isSelected, onCheckedChange = { toggle(it) })
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                if (isInstalled == false) {
-                                    Text("Not Installed", color = Color(0xFF8D99AE), fontSize = 10.sp)
+                                val notes = buildList {
+                                    if (isPrimary && selectedLanguages.size > 1) add("Primary")
+                                    if (unsupported) add(if (engine == SpeechEngineType.PARAKEET) "Not supported by Parakeet" else "Not supported by Whisper")
+                                    if (isInstalled == false) add("Not installed")
+                                }
+                                if (notes.isNotEmpty()) {
+                                    Text(
+                                        notes.joinToString(" · "),
+                                        color = if (unsupported) MaterialTheme.colorScheme.error else Color(0xFF8D99AE),
+                                        fontSize = 10.sp
+                                    )
                                 }
                             }
                         }
-                        if (isInstalled == true) {
+                        if (isSelected && !isPrimary) {
+                            TextButton(onClick = { onLanguagesChanged(listOf(code) + (selectedLanguages - code)) }) {
+                                Text("Make primary", fontSize = 11.sp)
+                            }
+                        } else if (isInstalled == true) {
                             Icon(
                                 imageVector = Icons.Default.DownloadDone,
                                 contentDescription = "Installed",
@@ -707,24 +773,39 @@ private fun SpeechLanguagesDialog(
             Button(onClick = onDismiss) {
                 Text("Done")
             }
+        },
+        dismissButton = {
+            if (selectedLanguages.isNotEmpty()) {
+                TextButton(onClick = { onLanguagesChanged(emptyList()) }) {
+                    Text("Use device language")
+                }
+            }
         }
     )
 }
 
 private val speechLanguages = listOf(
-    Pair("Device Default (Auto)", ""),
     Pair("English (US)", "en-US"),
     Pair("English (UK)", "en-GB"),
     Pair("German (DE)", "de-DE"),
     Pair("French (FR)", "fr-FR"),
     Pair("Spanish (ES)", "es-ES"),
     Pair("Italian (IT)", "it-IT"),
-    Pair("Portuguese (PT)", "pt-BR"),
+    Pair("Portuguese (PT)", "pt-PT"),
+    Pair("Portuguese (BR)", "pt-BR"),
     Pair("Dutch (NL)", "nl-NL"),
+    Pair("Polish (PL)", "pl-PL"),
     Pair("Russian (RU)", "ru-RU"),
+    Pair("Ukrainian (UA)", "uk-UA"),
+    Pair("Turkish (TR)", "tr-TR"),
     Pair("Chinese (Simplified)", "zh-CN"),
     Pair("Japanese (JP)", "ja-JP")
 )
+
+/** The list's label for [code], or the system's name for a tag that isn't listed. */
+private fun speechLanguageLabel(code: String): String =
+    speechLanguages.firstOrNull { it.second == code }?.first
+        ?: Locale.forLanguageTag(code).displayName.ifBlank { code }
 
 @Composable
 fun FullColorPickerDialog(

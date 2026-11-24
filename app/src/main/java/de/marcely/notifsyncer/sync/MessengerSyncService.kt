@@ -84,6 +84,19 @@ class MessengerSyncService : NotificationListenerService() {
             updateStatusNotification(status)
         }.launchIn(scope + pipeline)
 
+        // A device left (also when another one takes its place): drop what it mirrored. The status
+        // alone can't tell: a normal disconnect goes back to ServerListening, and a search for
+        // another device shows Scanning while this one is still connected.
+        var previousPeers = app.connectionManager.connectedPeers.value
+        app.connectionManager.connectedPeers.onEach { peers ->
+            val left = previousPeers - peers
+            previousPeers = peers
+            if (left.isNotEmpty()) {
+                Log.d("SyncService", "Peer(s) $left disconnected, clearing their notifications")
+                clearMirroredNotifications()
+            }
+        }.launchIn(scope + pipeline)
+
         app.connectionManager.incomingEvents.onEach { event ->
             when (event) {
                 is NetPacket.NotificationAbsolute -> handleIncomingAbsolute(event)
@@ -559,6 +572,8 @@ class MessengerSyncService : NotificationListenerService() {
     private fun clearMirroredNotifications(updateStatus: Boolean = true) {
         sendProcessor.reset()
         receiveProcessor.removeAll()
+        // Also the overlay's kept cards, which removeAll() leaves in place on purpose.
+        app.overlayManager.clearRemoteNotifications()
         cancelOrphanedMirrors()
         if (updateStatus) updateStatusNotification(app.connectionManager.connectionStatus.value)
         MemoryImageProvider.clear()
