@@ -32,6 +32,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.ConnectionStatus
+import de.marcely.notifsyncer.overlay.ui.AndroidAutoHeadsUp
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
 import de.marcely.notifsyncer.overlay.ui.FloatingIconView
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,9 @@ class NotificationOverlayService : Service() {
 
     private var floatingComposeView: ComposeView? = null
     private var panelComposeView: ComposeView? = null
+    private var headsUpComposeView: ComposeView? = null
+    private var isHeadsUpAdded = false
+    private var headsUpRemoveJob: kotlinx.coroutines.Job? = null
 
     private lateinit var floatingParams: WindowManager.LayoutParams
     private lateinit var panelParams: WindowManager.LayoutParams
@@ -85,6 +89,11 @@ class NotificationOverlayService : Service() {
         }
 
         app.overlayManager.checkConsistency()
+
+        // Heads-up banner: its window exists only while a banner is (or was just) shown.
+        app.overlayManager.headsUp.onEach { item ->
+            if (item != null) showHeadsUpWindow() else scheduleHeadsUpWindowRemoval()
+        }.launchIn(scope)
 
         app.settingsManager.overlayEnabledFlow.onEach { enabled ->
             if (!enabled) {
@@ -196,6 +205,9 @@ class NotificationOverlayService : Service() {
 
             setContent {
                 val notifications by app.overlayManager.filteredNotifications.collectAsStateWithLifecycle()
+                val readMarks by app.overlayManager.readMarks.collectAsStateWithLifecycle()
+                val replyRequest by app.overlayManager.replyRequest.collectAsStateWithLifecycle()
+                val pendingDismissals by app.overlayManager.pendingDismissals.collectAsStateWithLifecycle()
                 val panelPosition by app.settingsManager.overlayPanelPositionFlow.collectAsStateWithLifecycle()
                 val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
@@ -215,9 +227,14 @@ class NotificationOverlayService : Service() {
 
                 AndroidAutoOverlayView(
                     isVisible = isPanelExpanded,
-                    panelSize = OverlayPanelSize.MEDIUM,
                     panelPosition = panelPosition,
                     notifications = notifications,
+                    readMarks = readMarks,
+                    isUnread = { item, marks -> app.overlayManager.isUnread(item, marks) },
+                    replyRequestKey = replyRequest,
+                    onReplyRequestHandled = { app.overlayManager.consumeReplyRequest(it) },
+                    pendingDismissCount = pendingDismissals.size,
+                    onUndoDismiss = { app.overlayManager.undoDismiss() },
                     isConnected = isConnected,
                     includeLocalDevice = includeLocalDevice,
                     swipeToCloseEnabled = swipeToClose,
@@ -244,6 +261,89 @@ class NotificationOverlayService : Service() {
                 )
             }
         }
+
+        headsUpComposeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeViewModelStoreOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+
+            setContent {
+                val headsUp by app.overlayManager.headsUp.collectAsStateWithLifecycle()
+                val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
+                val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
+                val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
+
+                AndroidAutoHeadsUp(
+                    item = headsUp,
+                    replaceTextWithVoice = replaceTextWithVoice,
+                    speechLanguages = speechLanguages,
+                    ttsVolume = ttsVolume,
+                    onHide = { app.overlayManager.dismissHeadsUp() },
+                    onOpen = {
+                        app.overlayManager.dismissHeadsUp()
+                        togglePanel(true)
+                    },
+                    onTypedReply = { item ->
+                        // The banner can't take keyboard input: continue the reply in the panel.
+                        app.overlayManager.requestReply(item)
+                        app.overlayManager.dismissHeadsUp()
+                        togglePanel(true)
+                    },
+                    onBusyChanged = { app.overlayManager.isHeadsUpBusy = it }
+                )
+            }
+        }
+    }
+
+    private fun buildHeadsUpParams(): WindowManager.LayoutParams {
+        val density = resources.displayMetrics.density
+        val screenWidth = resources.displayMetrics.widthPixels
+        val marginPx = (app.settingsManager.overlayPanelMarginDp * density).toInt()
+        val widthPx = (screenWidth - 2 * marginPx).coerceAtMost((480 * density).toInt())
+
+        return WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = marginPx + (8 * density).toInt()
+        }
+    }
+
+    private fun showHeadsUpWindow() {
+        headsUpRemoveJob?.cancel()
+        headsUpRemoveJob = null
+        val view = headsUpComposeView ?: return
+        if (isHeadsUpAdded || !Settings.canDrawOverlays(this)) return
+        try {
+            windowManager.addView(view, buildHeadsUpParams())
+            isHeadsUpAdded = true
+        } catch (e: Exception) {
+            Log.e("NotificationOverlayService", "Failed to add heads-up view", e)
+        }
+    }
+
+    /** Removes the banner window once its exit animation has played. */
+    private fun scheduleHeadsUpWindowRemoval() {
+        if (!isHeadsUpAdded) return
+        headsUpRemoveJob?.cancel()
+        headsUpRemoveJob = scope.launch {
+            delay(400)
+            if (app.overlayManager.headsUp.value == null && isHeadsUpAdded) {
+                try {
+                    windowManager.removeView(headsUpComposeView)
+                } catch (_: Exception) {}
+                isHeadsUpAdded = false
+            }
+        }
     }
 
     private fun setupPanelParams() {
@@ -258,15 +358,18 @@ class NotificationOverlayService : Service() {
         val maxWidthPx = screenWidth - (2 * marginPx)
         val maxHeightPx = screenHeight - (2 * marginPx)
 
-        val widthPx = (screenWidth * percent).toInt().coerceIn(200, maxWidthPx.coerceAtLeast(200))
-        val heightPx = (screenHeight * percent).toInt().coerceIn(250, maxHeightPx.coerceAtLeast(250))
+        // Android Auto style rail: full screen height at the left or right edge. The size setting
+        // sets the width (as a share of the screen), capped so cards keep a readable width.
+        val maxRailWidthPx = (520 * density).toInt()
+        val widthPx = (screenWidth * percent).toInt()
+            .coerceAtMost(maxRailWidthPx)
+            .coerceIn(200, maxWidthPx.coerceAtLeast(200))
+        val heightPx = maxHeightPx.coerceAtLeast(250)
 
         val position = app.settingsManager.overlayPanelPosition
         val gravityFlags = when (position) {
-            OverlayPanelPosition.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
-            OverlayPanelPosition.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
-            OverlayPanelPosition.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
-            OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            OverlayPanelPosition.BOTTOM_RIGHT, OverlayPanelPosition.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            OverlayPanelPosition.BOTTOM_LEFT, OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
         }
 
         panelParams = WindowManager.LayoutParams(
@@ -443,6 +546,13 @@ class NotificationOverlayService : Service() {
             panelComposeView = null
             isPanelAdded = false
         }
+        if (isHeadsUpAdded && headsUpComposeView != null) {
+            try {
+                windowManager.removeView(headsUpComposeView)
+            } catch (_: Exception) {}
+            isHeadsUpAdded = false
+        }
+        headsUpComposeView = null
     }
 
     private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {

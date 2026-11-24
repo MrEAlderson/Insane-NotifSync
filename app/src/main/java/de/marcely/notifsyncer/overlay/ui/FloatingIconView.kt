@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,7 +95,7 @@ fun FloatingIconView(
             )
         }
 
-        // Small Red Circle Unseen Badge
+        // Unseen count chip, like the count on Android Auto's notification icon.
         AnimatedVisibility(
             visible = unseenCount > 0,
             enter = scaleIn() + fadeIn(),
@@ -102,20 +104,23 @@ fun FloatingIconView(
         ) {
             Box(
                 modifier = Modifier
-                    .size(badgeSizeDp)
+                    .height(badgeSizeDp)
+                    .widthIn(min = badgeSizeDp)
                     .offset(x = 2.dp, y = (-2).dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFE53935))
-                    .border(width = 1.dp, color = Color.White, shape = CircleShape),
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF8AB4F8))
+                    .border(width = 1.5.dp, color = surfaceColor, shape = RoundedCornerShape(50))
+                    .padding(horizontal = (badgeSizeDp.value * 0.22f).dp),
                 contentAlignment = Alignment.Center
             ) {
-                val badgeText = if (displayCount > 9) "9+" else displayCount.toString()
+                val badgeText = if (displayCount > 99) "99+" else displayCount.toString()
                 Text(
                     text = badgeText,
-                    color = Color.White,
-                    fontSize = (badgeSizeDp.value * 0.48f).sp,
+                    color = Color(0xFF0B0C0E),
+                    fontSize = (badgeSizeDp.value * 0.5f).sp,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
                 )
             }
         }

@@ -148,12 +148,32 @@ data class SerializedBundle(
             }
             if (keys != null) {
                 for (key in keys) {
-                    runCatching {
+                    val value = runCatching {
                         @Suppress("DEPRECATION")
                         bundle.get(key)
-                    }.getOrNull()?.let { set(key, it) }
+                    }.getOrNull() ?: continue
+                    set(key, value)
+
+                    // A Person is sent as its name (see wrap) so existing readers keep working.
+                    // Its full data (key, uri, avatar) travels in a sibling entry for the overlay.
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && value is android.app.Person) {
+                        set(key + PERSON_DATA_SUFFIX, personToBundle(value))
+                    }
                 }
             }
+        }
+
+        /** Suffix of the sibling entry that carries a [android.app.Person]'s full data. */
+        const val PERSON_DATA_SUFFIX = "_ns_person"
+
+        @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.P)
+        private fun personToBundle(person: android.app.Person): Bundle = Bundle().apply {
+            person.name?.let { putString("name", it.toString()) }
+            person.key?.let { putString("key", it) }
+            person.uri?.let { putString("uri", it) }
+            putBoolean("isBot", person.isBot)
+            // Icons are converted to PNG bytes by wrap().
+            person.icon?.let { putParcelable("icon", it) }
         }
     }
 }

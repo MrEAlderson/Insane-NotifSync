@@ -1,32 +1,20 @@
 package de.marcely.notifsyncer.overlay.ui
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
-import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +35,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,11 +47,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -74,22 +65,34 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.overlay.OverlayConversationMessage
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private fun getGroupAndSender(item: OverlayNotificationItem, msg: OverlayConversationMessage): Pair<String, String> {
     val rawTitle = item.title
+
+    // MessagingStyle tells us the conversation's name directly.
+    val conversationTitle = item.conversationTitle?.takeIf { it.isNotBlank() }
+    if (conversationTitle != null) {
+        val sender = if (msg.isFromUser) "You" else (msg.sender?.takeIf { it.isNotBlank() } ?: rawTitle)
+        return Pair(conversationTitle, sender)
+    }
 
     fun splitBoth(text: String): Pair<String, String>? {
         val delimiters = listOf(" - ", ": ", " | ")
@@ -106,36 +109,28 @@ private fun getGroupAndSender(item: OverlayNotificationItem, msg: OverlayConvers
         return null
     }
 
-    val splitFromTitle = splitBoth(rawTitle)
-    if (splitFromTitle != null) {
-        return splitFromTitle
-    }
+    // Fallback for apps without MessagingStyle metadata: "Group: Sender" style titles.
+    splitBoth(rawTitle)?.let { return it }
+    msg.sender?.let { sender -> splitBoth(sender)?.let { return it } }
 
-    if (msg.sender != null) {
-        val splitFromSender = splitBoth(msg.sender)
-        if (splitFromSender != null) {
-            return splitFromSender
-        }
-    }
-
-    val isGroup = item.isConversation && (
-        rawTitle.contains(" - ") ||
-        rawTitle.contains(": ") ||
-        (!item.subText.isNullOrBlank() && item.subText != item.title)
-    )
-
-    if (isGroup) {
+    if (item.isGroupConversation) {
         val groupName = item.subText?.takeIf { it.isNotBlank() && it != rawTitle } ?: rawTitle
         val senderName = msg.sender?.takeIf { it.isNotBlank() } ?: item.appName
         return Pair(groupName, senderName)
     }
 
     val grayText = if (item.isConversation && item.title.isNotBlank()) item.title else item.appName
-    val orangeText = if (msg.isFromUser) "You" else (msg.sender ?: item.title.ifBlank { item.appName })
-    return Pair(grayText, orangeText)
+    val senderText = if (msg.isFromUser) "You" else (msg.sender ?: item.title.ifBlank { item.appName })
+    return Pair(grayText, senderText)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One notification / conversation, styled after Android Auto.
+ *
+ * Tap plays it (reads it aloud), long-press expands it (or, in [compact] heads-up mode, opens the
+ * notification center via [onOpen]). Play and replies mark the conversation as read.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AndroidAutoNotificationCard(
     item: OverlayNotificationItem,
@@ -143,16 +138,21 @@ fun AndroidAutoNotificationCard(
     replaceTextWithVoice: Boolean,
     speechLanguages: Set<String>,
     ttsVolume: Float = 1.5f,
+    isUnread: Boolean = true,
+    compact: Boolean = false,
+    autoStartReply: Boolean = false,
+    onReplyStarted: () -> Unit = {},
     onDismiss: () -> Unit,
-    onInputFocusChanged: (Boolean) -> Unit
+    onInputFocusChanged: (Boolean) -> Unit,
+    /** Set where typing is impossible (heads-up window): a typed reply is handed to the panel. */
+    onTypedReplyElsewhere: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    onBusyChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
-    var isReplying by remember { mutableStateOf(false) }
-    var replyText by remember { mutableStateOf("") }
-    var replySentFeedback by remember { mutableStateOf(false) }
-    var voiceState by remember { mutableStateOf(VoiceState.IDLE) }
-    var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
-    var lastSpeechTime by remember { mutableStateOf(0L) }
+    val colors = AutoColors
+    val manager = remember(context) { (context.applicationContext as MessengerApp).overlayManager }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     // One TTS engine for the whole overlay (provided by AndroidAutoOverlayView). Outside the
     // overlay there is no provider, so the card falls back to its own instance and owns it.
@@ -162,33 +162,27 @@ fun AndroidAutoNotificationCard(
     overlayTts.languages = speechLanguages
     overlayTts.volume = ttsVolume
 
-    fun getOrCreateTts(): TextToSpeech = overlayTts.getOrCreate()
-
-    fun speakText(
-        text: String,
-        queueMode: Int = TextToSpeech.QUEUE_FLUSH,
-        params: Bundle? = null,
-        onFinished: (() -> Unit)? = null
-    ) {
-        overlayTts.speak(item.key, text, queueMode, params, onFinished)
-    }
-
-    DisposableEffect(context, overlayTts) {
-        onDispose {
-            try {
-                speechRecognizer?.destroy()
-            } catch (_: Exception) {}
-            // Only silence speech this card started; never shut down the shared engine here.
-            overlayTts.stopIfOwner(item.key)
-            ownTts?.shutdown()
-        }
-    }
-
     var isExpanded by remember(item.key) { mutableStateOf(false) }
+    var isTypingReply by remember { mutableStateOf(false) }
+    var replyText by remember { mutableStateOf("") }
+    var isPlaying by remember { mutableStateOf(false) }
+    /** The current voice flow was started by Play (so it ends by marking the message read). */
+    var voiceFromPlay by remember { mutableStateOf(false) }
+    val voice = remember(item.key, overlayTts) { VoiceReplyController(context, overlayTts, item.key) }
+
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(30_000L)
             value = System.currentTimeMillis()
+        }
+    }
+
+    DisposableEffect(voice, overlayTts) {
+        onDispose {
+            voice.dispose()
+            // Only silence speech this card started; never shut down the shared engine here.
+            overlayTts.stopIfOwner(item.key)
+            ownTts?.shutdown()
         }
     }
 
@@ -234,19 +228,9 @@ fun AndroidAutoNotificationCard(
     }
 
     // Like Android Auto: only the latest message by default, the recent history when expanded.
-    val displayMessages = remember(localMessages, isExpanded) {
-        localMessages.takeLast(if (isExpanded) 4 else 1)
+    val displayMessages = remember(localMessages, isExpanded, compact) {
+        localMessages.takeLast(if (isExpanded && !compact) 4 else 1)
     }
-
-    val latestMsg = remember(localMessages) { localMessages.maxByOrNull { it.timestamp } }
-    val isLatestFromUser = latestMsg?.isFromUser == true
-    val showListenButton = if (item.isConversation) {
-        localMessages.isNotEmpty() && !isLatestFromUser
-    } else {
-        item.title.isNotBlank() || item.text.isNotBlank()
-    }
-
-    var isListeningConvo by remember { mutableStateOf(false) }
 
     val lastUserMsgTime = remember(localMessages) {
         localMessages.filter { it.isFromUser }.maxOfOrNull { it.timestamp } ?: 0L
@@ -255,6 +239,142 @@ fun AndroidAutoNotificationCard(
         localMessages
             .filter { !it.isFromUser && it.timestamp > lastUserMsgTime }
             .sortedBy { it.timestamp }
+    }
+
+    val latestMsg = localMessages.lastOrNull()
+    val canPlay = if (item.isConversation) {
+        localMessages.any { !it.isFromUser } && latestMsg?.isFromUser != true
+    } else {
+        item.title.isNotBlank() || item.text.isNotBlank()
+    }
+
+    val latestForHeader = displayMessages.lastOrNull() ?: OverlayConversationMessage(text = item.text, timestamp = item.postTime)
+    val (conversationName, _) = remember(item, latestForHeader) { getGroupAndSender(item, latestForHeader) }
+    val headline = when {
+        item.isConversation && conversationName.isNotBlank() -> conversationName
+        item.title.isNotBlank() -> item.title
+        else -> item.appName
+    }
+    val isGroup = item.isConversation && (item.isGroupConversation || localMessages
+        .filter { !it.isFromUser }
+        .mapNotNull { it.senderKey ?: it.sender?.takeIf { s -> s.isNotBlank() } }
+        .distinct().size > 1)
+
+    val replyAction = if (item.isConversation) item.actions.find { it.isReply } else null
+
+    fun markRead() = manager.markAsRead(item)
+
+    voice.languages = speechLanguages
+    voice.recipient = headline
+    voice.onSend = { text ->
+        userReplies = userReplies + OverlayConversationMessage(
+            sender = "You",
+            text = text,
+            timestamp = System.currentTimeMillis(),
+            isFromUser = true
+        )
+        replyAction?.onPerform(text)
+    }
+    voice.onFinished = { sent ->
+        if (sent || voiceFromPlay) markRead()
+        voiceFromPlay = false
+    }
+
+    val busy = isPlaying || voice.isActive || isTypingReply
+    LaunchedEffect(busy) { onBusyChanged(busy) }
+
+    fun buildSpeech(tts: TextToSpeech): String {
+        return if (item.isConversation) {
+            val messagesToSpeak = unreadReceivedMessages.ifEmpty { localMessages.filter { !it.isFromUser } }
+            if (messagesToSpeak.isEmpty()) return ""
+            if (isGroup) {
+                // Group chats: name each sender, like Android Auto ("Anna says ... Ben says ...").
+                headline + ". " + messagesToSpeak.joinToString(". ") { msg ->
+                    val (_, sender) = getGroupAndSender(item, msg)
+                    OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " + msg.text
+                }
+            } else {
+                val sender = messagesToSpeak.first().sender?.takeIf { it.isNotBlank() && it != "You" } ?: headline
+                OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " +
+                        messagesToSpeak.joinToString(". ") { it.text }
+            }
+        } else {
+            listOf(item.appName, item.title, item.text)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(". ")
+        }
+    }
+
+    fun togglePlay() {
+        if (isPlaying) {
+            overlayTts.stop()
+            isPlaying = false
+            return
+        }
+        voice.cancel(spoken = false)
+        val textToSpeak = buildSpeech(overlayTts.getOrCreate())
+        if (textToSpeak.isBlank()) return
+        isPlaying = true
+        val params = Bundle().apply {
+            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}_${System.nanoTime()}")
+        }
+        // Also fires when the speech is interrupted, so the button can't stay stuck.
+        overlayTts.speak(item.key, textToSpeak, TextToSpeech.QUEUE_FLUSH, params) { completed ->
+            mainHandler.post {
+                isPlaying = false
+                if (!completed) return@post
+                if (replyAction != null && replaceTextWithVoice) {
+                    // Android Auto: after reading a message, offer to reply by voice.
+                    voiceFromPlay = true
+                    voice.offerReply()
+                } else {
+                    markRead()
+                }
+            }
+        }
+    }
+
+    fun startReply() {
+        if (replyAction == null) return
+        if (replaceTextWithVoice) {
+            if (voice.isActive) {
+                voice.cancel()
+            } else {
+                overlayTts.stop()
+                isPlaying = false
+                voiceFromPlay = false
+                voice.startDictation()
+            }
+            return
+        }
+        val elsewhere = onTypedReplyElsewhere
+        if (elsewhere != null) {
+            elsewhere()
+            return
+        }
+        isTypingReply = !isTypingReply
+        replyText = ""
+        onInputFocusChanged(isTypingReply)
+    }
+
+    fun sendTypedReply() {
+        val text = replyText
+        if (text.isBlank()) return
+        voice.onSend(text)
+        replyText = ""
+        isTypingReply = false
+        onInputFocusChanged(false)
+        markRead()
+    }
+
+    // A reply requested from outside (heads-up "Reply") starts as soon as the card is shown.
+    LaunchedEffect(autoStartReply) {
+        if (autoStartReply) {
+            onReplyStarted()
+            if (!isTypingReply && !voice.isActive) startReply()
+        }
     }
 
     val cardOffsetX = remember { Animatable(0f) }
@@ -310,33 +430,25 @@ fun AndroidAutoNotificationCard(
                     }
                 } else it
             },
-        colors = CardDefaults.cardColors(containerColor = AutoColors.Card),
+        colors = CardDefaults.cardColors(containerColor = colors.Card),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
             modifier = Modifier
-                .clickable { isExpanded = !isExpanded }
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .combinedClickable(
+                    onClick = { if (canPlay) togglePlay() else isExpanded = !isExpanded },
+                    onLongClick = { if (compact) onOpen?.invoke() else isExpanded = !isExpanded }
+                )
+                .animateContentSize()
+                .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 14.dp)
         ) {
-            val latestForHeader = displayMessages.lastOrNull() ?: OverlayConversationMessage(text = item.text, timestamp = item.postTime)
-            val (conversationName, _) = remember(item, latestForHeader) { getGroupAndSender(item, latestForHeader) }
-            val headline = when {
-                item.isConversation && conversationName.isNotBlank() -> conversationName
-                item.title.isNotBlank() -> item.title
-                else -> item.appName
-            }
-            val isGroupConversation = item.isConversation && localMessages
-                .filter { !it.isFromUser }
-                .mapNotNull { it.sender?.takeIf { s -> s.isNotBlank() } }
-                .let { senders -> senders.distinct().size > 1 || senders.any { it != headline } }
-
+            // ---- Header: avatar, name, app · time · device, dismiss ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val avatarBitmap = remember(item.avatarBitmap) {
-                    item.avatarBitmap?.asImageBitmap()
-                }
+                val avatarSize = if (compact) 44.dp else 48.dp
+                val avatarBitmap = remember(item.avatarBitmap) { item.avatarBitmap?.asImageBitmap() }
                 val appBitmap = remember(item.appIcon) {
                     try {
                         item.appIcon?.toBitmap(width = 64, height = 64)?.asImageBitmap()
@@ -345,45 +457,22 @@ fun AndroidAutoNotificationCard(
                     }
                 }
 
-                Box(modifier = Modifier.size(48.dp)) {
-                    when {
-                        avatarBitmap != null -> Image(
-                            bitmap = avatarBitmap,
-                            contentDescription = headline,
-                            contentScale = ContentScale.Crop,
+                Box(modifier = Modifier.size(avatarSize)) {
+                    if (avatarBitmap != null || item.isConversation || appBitmap == null) {
+                        // Contacts without a photo get a colored letter avatar.
+                        AutoAvatar(bitmap = avatarBitmap, name = headline, size = avatarSize)
+                    } else {
+                        Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(avatarSize)
                                 .clip(CircleShape)
-                        )
-                        appBitmap != null -> Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(AutoColors.ButtonBg),
+                                .background(colors.ButtonBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Image(
-                                bitmap = appBitmap,
-                                contentDescription = item.appName,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                        else -> Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(AutoColors.ButtonBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = headline.take(1).uppercase(),
-                                color = AutoColors.TextPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Image(bitmap = appBitmap, contentDescription = item.appName, modifier = Modifier.size(avatarSize * 0.62f))
                         }
                     }
-                    if (avatarBitmap != null && appBitmap != null) {
+                    if (appBitmap != null && (avatarBitmap != null || item.isConversation)) {
                         Image(
                             bitmap = appBitmap,
                             contentDescription = item.appName,
@@ -391,8 +480,8 @@ fun AndroidAutoNotificationCard(
                                 .size(20.dp)
                                 .align(Alignment.BottomEnd)
                                 .clip(CircleShape)
-                                .background(AutoColors.Card)
-                                .border(2.dp, AutoColors.Card, CircleShape)
+                                .background(colors.Card)
+                                .border(2.dp, colors.Card, CircleShape)
                         )
                     }
                 }
@@ -400,42 +489,51 @@ fun AndroidAutoNotificationCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headline,
-                        color = AutoColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (headline == item.appName) formatRelativeTime(item.postTime, now)
-                                   else "${item.appName} · ${formatRelativeTime(item.postTime, now)}",
-                            color = AutoColors.TextSecondary,
-                            fontSize = 13.sp,
+                            text = headline,
+                            color = colors.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = if (isUnread) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (!simpleNotificationCenter) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            PillTag(item)
+                        if (isUnread) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.Accent)
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val subtitle = buildList {
+                        if (headline != item.appName) add(item.appName)
+                        add(formatRelativeTime(item.postTime, now))
+                        if (item.isRemote) item.remoteDeviceName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    }.joinToString(" · ")
+                    Text(
+                        text = subtitle,
+                        color = colors.TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                if (!simpleNotificationCenter) {
+                if (compact || !simpleNotificationCenter) {
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Dismiss",
-                            tint = AutoColors.TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                            tint = colors.TextSecondary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -443,40 +541,59 @@ fun AndroidAutoNotificationCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // ---- Body ----
+            val bodyColor = if (isUnread) colors.TextBody else colors.TextSecondary
             if (item.isConversation && displayMessages.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     displayMessages.forEach { msg ->
                         val (_, senderName) = remember(item, msg) { getGroupAndSender(item, msg) }
-                        val showSender = msg.isFromUser || isGroupConversation
-                        Text(
-                            text = buildAnnotatedString {
-                                if (showSender) {
-                                    withStyle(SpanStyle(
-                                        color = if (msg.isFromUser) AutoColors.Accent else AutoColors.TextPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )) {
-                                        append(if (msg.isFromUser) "You" else senderName)
-                                        append(": ")
+                        val showSender = msg.isFromUser || isGroup
+                        Row(verticalAlignment = Alignment.Top) {
+                            if (isGroup && !msg.isFromUser) {
+                                // Group chats show who wrote each message.
+                                val senderBitmap = remember(msg.senderAvatar) { msg.senderAvatar?.asImageBitmap() }
+                                AutoAvatar(
+                                    bitmap = senderBitmap,
+                                    name = senderName,
+                                    size = 22.dp,
+                                    modifier = Modifier.padding(top = 1.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = buildAnnotatedString {
+                                    if (showSender) {
+                                        withStyle(SpanStyle(
+                                            color = if (msg.isFromUser) colors.Accent else colors.TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )) {
+                                            append(if (msg.isFromUser) "You" else senderName)
+                                            append(": ")
+                                        }
                                     }
-                                }
-                                append(msg.text)
-                            },
-                            color = if (msg.isFromUser) AutoColors.TextSecondary else AutoColors.TextBody,
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            maxLines = if (isExpanded) 6 else 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                                    append(msg.text)
+                                },
+                                color = if (msg.isFromUser) colors.TextSecondary else bodyColor,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
+                                maxLines = when {
+                                    compact -> 1
+                                    isExpanded -> 6
+                                    else -> 2
+                                },
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
                 val hiddenUnread = unreadReceivedMessages.size - displayMessages.count { !it.isFromUser && it.timestamp > lastUserMsgTime }
-                if (!isExpanded && localMessages.size > 1) {
+                if (!compact && !isExpanded && localMessages.size > 1) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (hiddenUnread > 0) "+$hiddenUnread more ${if (hiddenUnread == 1) "message" else "messages"}"
-                               else "Show conversation",
-                        color = AutoColors.Accent,
+                               else "Hold to show conversation",
+                        color = colors.Accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -486,10 +603,10 @@ fun AndroidAutoNotificationCard(
                 if (item.title.isNotBlank() && headline != item.title) {
                     Text(
                         text = item.title,
-                        color = AutoColors.TextPrimary,
+                        color = colors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 2,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -497,18 +614,22 @@ fun AndroidAutoNotificationCard(
                 if (item.text.isNotBlank()) {
                     Text(
                         text = item.text,
-                        color = AutoColors.TextBody,
+                        color = bodyColor,
                         fontSize = 15.sp,
                         lineHeight = 20.sp,
-                        maxLines = if (isExpanded) 10 else 3,
+                        maxLines = when {
+                            compact -> 1
+                            isExpanded -> 10
+                            else -> 2
+                        },
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (!item.subText.isNullOrBlank() && item.subText != item.appName) {
+                if (!compact && !item.subText.isNullOrBlank() && item.subText != item.appName) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = item.subText,
-                        color = AutoColors.TextSecondary,
+                        color = colors.TextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -516,223 +637,45 @@ fun AndroidAutoNotificationCard(
                 }
             }
 
-            val replyAction = if (item.isConversation) {
-                item.actions.find { it.isReply }
-            } else null
-
-            val onPerformReply: (String) -> Unit = { text ->
-                if (text.isNotBlank()) {
-                    val newMsg = OverlayConversationMessage(
-                        sender = "You",
-                        text = text,
-                        timestamp = System.currentTimeMillis(),
-                        isFromUser = true
-                    )
-                    userReplies = userReplies + newMsg
-                    replySentFeedback = false
-                    replyAction?.onPerform(text)
-                }
-            }
-
-            val onReplyClick: () -> Unit = {
-                if (isReplying) {
-                    try {
-                        speechRecognizer?.destroy()
-                    } catch (_: Exception) {}
-                    speechRecognizer = null
-                    playSound(SoundType.INVERTED_BLINK)
-                    voiceState = VoiceState.IDLE
-                    replyText = ""
-                    isReplying = false
-                    onInputFocusChanged(false)
-                } else {
-                    isReplying = true
-                    replyText = ""
-                    onInputFocusChanged(true)
-
-                    if (replaceTextWithVoice) {
-                        if (isListeningConvo) {
-                            overlayTts.stop()
-                            isListeningConvo = false
-                        }
-
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            Toast.makeText(context, "Please grant Microphone permission for voice replies", Toast.LENGTH_LONG).show()
-                            voiceState = VoiceState.IDLE
-                        } else if (SpeechRecognizer.isRecognitionAvailable(context)) {
-                            playSound(SoundType.BLINK)
-                            voiceState = VoiceState.LISTENING
-                            lastSpeechTime = System.currentTimeMillis()
-
-                            try {
-                                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-                                recognizer.setRecognitionListener(object : RecognitionListener {
-                                    override fun onReadyForSpeech(params: Bundle?) {}
-                                    override fun onBeginningOfSpeech() {}
-                                    override fun onRmsChanged(rmsdB: Float) {}
-                                    override fun onBufferReceived(buffer: ByteArray?) {}
-                                    override fun onEndOfSpeech() {
-                                        // Audio input ended; speech recognition results arrive in onResults / onError
-                                    }
-                                    override fun onError(error: Int) {
-                                        if (voiceState == VoiceState.CONFIRMING) return
-                                        playSound(SoundType.INVERTED_BLINK)
-                                        try {
-                                            recognizer.destroy()
-                                        } catch (_: Exception) {}
-                                        speechRecognizer = null
-
-                                        if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                                            Toast.makeText(context, "Language pack not installed. Please download it in Google App -> Voice -> Languages.", Toast.LENGTH_LONG).show()
-                                        } else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                                            Toast.makeText(context, "Voice recognition error ($error).", Toast.LENGTH_SHORT).show()
-                                        }
-
-                                        if (replyText.isBlank()) {
-                                            val activeTts = getOrCreateTts()
-                                            speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                            voiceState = VoiceState.IDLE
-                                            isReplying = false
-                                            onInputFocusChanged(false)
-                                        }
-                                    }
-                                    override fun onResults(results: Bundle?) {
-                                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                        val textResult = matches?.firstOrNull()?.let { replaceSpokenEmojis(it) }
-                                        if (!textResult.isNullOrBlank()) {
-                                            replyText = textResult
-                                            lastSpeechTime = System.currentTimeMillis()
-                                            playSound(SoundType.INVERTED_BLINK)
-                                            try { recognizer.destroy() } catch (_: Exception) {}
-                                            speechRecognizer = null
-
-                                            val activeTts = getOrCreateTts()
-                                            voiceState = VoiceState.CONFIRMING
-                                            val prompt = OverlayVoiceTranslations.getYourMessageText(replyText, activeTts, speechLanguages)
-                                            speakText(prompt, TextToSpeech.QUEUE_FLUSH, null)
-                                        } else if (replyText.isBlank()) {
-                                            playSound(SoundType.INVERTED_BLINK)
-                                            try { recognizer.destroy() } catch (_: Exception) {}
-                                            speechRecognizer = null
-
-                                            val activeTts = getOrCreateTts()
-                                            speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                            voiceState = VoiceState.IDLE
-                                            replyText = ""
-                                            isReplying = false
-                                            onInputFocusChanged(false)
-                                        }
-                                    }
-                                    override fun onPartialResults(results: Bundle?) {
-                                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                        if (!matches.isNullOrEmpty()) {
-                                            replyText = replaceSpokenEmojis(matches[0])
-                                            lastSpeechTime = System.currentTimeMillis()
-                                        }
-                                    }
-                                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                                })
-                                val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
-                                val langCode = primaryLang.replace('_', '-')
-                                val altLangCode = primaryLang.replace('-', '_')
-                                val baseLang = if (primaryLang.contains("-")) primaryLang.substringBefore("-") else if (primaryLang.contains("_")) primaryLang.substringBefore("_") else primaryLang
-                                val allLangs = (speechLanguages + listOf(langCode, altLangCode, baseLang)).filter { it.isNotBlank() }.distinct().joinToString(",")
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, allLangs)
-                                    putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-                                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
-                                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
-                                }
-                                recognizer.startListening(intent)
-                                speechRecognizer = recognizer
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                                voiceState = VoiceState.IDLE
-                            }
-                        } else {
-                            Toast.makeText(context, "Speech recognition not available on this device", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-
-            val onListenClick: () -> Unit = {
-                if (isListeningConvo) {
-                    overlayTts.stop()
-                    isListeningConvo = false
-                } else {
-                    val activeTts = getOrCreateTts()
-                    val textToSpeak = if (item.isConversation) {
-                        val messagesToSpeak = if (unreadReceivedMessages.isNotEmpty()) unreadReceivedMessages else localMessages.filter { !it.isFromUser }
-                        if (messagesToSpeak.isEmpty()) {
-                            ""
-                        } else {
-                            val firstMsg = messagesToSpeak.first()
-                            val mainSender = firstMsg.sender?.takeIf { it.isNotBlank() && it != "You" }
-                                ?: item.title.takeIf { it.isNotBlank() }
-                                ?: item.appName
-                            val header = if (mainSender.isNotBlank()) OverlayVoiceTranslations.getSays(mainSender, activeTts, speechLanguages) else ""
-                            val body = messagesToSpeak.joinToString(". ") { it.text }
-                            if (header.isNotBlank()) "$header: $body" else body
-                        }
-                    } else {
-                        listOf(item.appName, item.title, item.text)
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(". ")
-                    }
-
-                    if (textToSpeak.isNotBlank()) {
-                        isListeningConvo = true
-                        val params = Bundle().apply {
-                            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}")
-                        }
-                        // Also fires when the speech is interrupted, so the button can't stay stuck.
-                        speakText(textToSpeak, TextToSpeech.QUEUE_FLUSH, params) { isListeningConvo = false }
-                    }
-                }
-            }
-
-            val showListen = showListenButton && !(replaceTextWithVoice && isReplying)
-            val extraActions = if (simpleNotificationCenter) emptyList() else item.actions.filter { !it.isReply }
-
-            if (showListen || replyAction != null) {
-                Spacer(modifier = Modifier.height(14.dp))
+            // ---- Play / Reply ----
+            val showPlay = canPlay && !voice.isActive
+            if (showPlay || replyAction != null) {
+                Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (showListen) {
+                    if (showPlay) {
                         AutoActionButton(
-                            text = if (isListeningConvo) "Stop" else "Play",
-                            icon = if (isListeningConvo) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            containerColor = if (isListeningConvo) AutoColors.Danger else AutoColors.AccentContainer,
-                            contentColor = if (isListeningConvo) Color.White else AutoColors.Accent,
-                            onClick = onListenClick,
+                            text = if (isPlaying) "Stop" else "Play",
+                            icon = if (isPlaying) null else Icons.Default.PlayArrow,
+                            leading = if (isPlaying) { { SpeakingWaveform(color = colors.OnAccent) } } else null,
+                            containerColor = if (isPlaying) colors.Accent else colors.AccentContainer,
+                            contentColor = if (isPlaying) colors.OnAccent else colors.Accent,
+                            onClick = { togglePlay() },
                             modifier = Modifier.weight(1f)
                         )
                     }
                     if (replyAction != null) {
+                        val replying = isTypingReply || voice.isActive
                         AutoActionButton(
-                            text = if (isReplying) "Cancel" else "Reply",
+                            text = if (replying) "Cancel" else "Reply",
                             icon = when {
-                                isReplying -> Icons.Default.Close
+                                replying -> Icons.Default.Close
                                 replaceTextWithVoice -> Icons.Default.Mic
                                 else -> Icons.AutoMirrored.Filled.Reply
                             },
-                            containerColor = if (isReplying) AutoColors.ButtonBgActive else AutoColors.ButtonBg,
-                            contentColor = AutoColors.TextPrimary,
-                            onClick = onReplyClick,
+                            containerColor = if (replying) colors.ButtonBgActive else colors.ButtonBg,
+                            contentColor = colors.TextPrimary,
+                            onClick = { startReply() },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
 
+            // ---- Other app actions ----
+            val extraActions = if (simpleNotificationCenter || compact) emptyList() else item.actions.filter { !it.isReply }
             if (extraActions.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
@@ -744,172 +687,132 @@ fun AndroidAutoNotificationCard(
                         Button(
                             onClick = { action.onPerform(null) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AutoColors.ButtonBg,
-                                contentColor = AutoColors.TextBody
+                                containerColor = colors.ButtonBg,
+                                contentColor = colors.TextBody
                             ),
-                            shape = RoundedCornerShape(20.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            modifier = Modifier.height(40.dp)
+                            shape = RoundedCornerShape(24.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Text(text = action.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(text = action.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
                     }
                 }
             }
 
-            if (isReplying) {
+            // ---- Voice reply sheet ----
+            if (voice.isActive) {
                 Spacer(modifier = Modifier.height(12.dp))
-                if (replaceTextWithVoice) {
-                    Column(
+                VoiceSheet(voice = voice, recipient = headline)
+            }
+
+            // ---- Typed reply ----
+            if (isTypingReply) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = replyText,
+                        onValueChange = { replyText = it },
+                        placeholder = { Text("Type a reply…", color = colors.TextSecondary, fontSize = 15.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.ButtonBg,
+                            unfocusedContainerColor = colors.ButtonBg,
+                            focusedBorderColor = colors.Accent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedTextColor = colors.TextPrimary,
+                            unfocusedTextColor = colors.TextPrimary
+                        ),
+                        shape = RoundedCornerShape(26.dp),
+                        textStyle = TextStyle(fontSize = 16.sp),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    IconButton(
+                        onClick = { sendTypedReply() },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(AutoColors.ButtonBg)
-                            .padding(16.dp)
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(colors.Accent)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Mic,
-                                    contentDescription = null,
-                                    tint = if (voiceState == VoiceState.LISTENING) Color(0xFFEF5350) else AutoColors.Accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = when (voiceState) {
-                                        VoiceState.LISTENING -> "Listening..."
-                                        VoiceState.CONFIRMING -> "Confirm Reply"
-                                        else -> "Voice Reply"
-                                    },
-                                    color = AutoColors.TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            if (voiceState == VoiceState.CONFIRMING) {
-                                TextButton(
-                                    onClick = {
-                                        val activeTts = getOrCreateTts()
-                                        speakText(OverlayVoiceTranslations.getTryAgainText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                        replyText = ""
-                                        voiceState = VoiceState.LISTENING
-                                    }
-                                ) {
-                                    Text("Try Again", color = AutoColors.Accent, fontSize = 14.sp)
-                                }
-                            }
-                        }
-
-                        if (replyText.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "\"$replyText\"",
-                                color = AutoColors.TextBody,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (replyText.isNotBlank()) {
-                                        val activeTts = getOrCreateTts()
-                                        speakText(OverlayVoiceTranslations.getOkSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                        try { speechRecognizer?.destroy() } catch (_: Exception) {}
-                                        speechRecognizer = null
-                                        onPerformReply(replyText)
-                                        replyText = ""
-                                        isReplying = false
-                                        onInputFocusChanged(false)
-                                    }
-                                },
-                                enabled = replyText.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(containerColor = AutoColors.Accent, contentColor = AutoColors.PanelBg),
-                                shape = RoundedCornerShape(24.dp),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("Send", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            }
-
-                            Button(
-                                onClick = {
-                                    try { speechRecognizer?.destroy() } catch (_: Exception) {}
-                                    speechRecognizer = null
-                                    val activeTts = getOrCreateTts()
-                                    speakText(OverlayVoiceTranslations.getNothingSentText(activeTts, speechLanguages), TextToSpeech.QUEUE_FLUSH, null)
-                                    replyText = ""
-                                    isReplying = false
-                                    onInputFocusChanged(false)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = AutoColors.ButtonBgActive, contentColor = AutoColors.TextPrimary),
-                                shape = RoundedCornerShape(24.dp),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("Cancel", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = replyText,
-                            onValueChange = { replyText = it },
-                            placeholder = { Text("Type a reply…", color = AutoColors.TextSecondary, fontSize = 15.sp) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = AutoColors.ButtonBg,
-                                unfocusedContainerColor = AutoColors.ButtonBg,
-                                focusedBorderColor = AutoColors.Accent,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(26.dp),
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send Reply",
+                            tint = colors.OnAccent,
+                            modifier = Modifier.size(22.dp)
                         )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
-                            onClick = {
-                                if (replyText.isNotBlank()) {
-                                    try { speechRecognizer?.destroy() } catch (_: Exception) {}
-                                    speechRecognizer = null
-                                    onPerformReply(replyText)
-                                    replyText = ""
-                                    isReplying = false
-                                    onInputFocusChanged(false)
-                                }
-                            },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                                .background(AutoColors.Accent)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send Reply",
-                                tint = AutoColors.PanelBg,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Full-width listening sheet with a large animated mic, like Android Auto's voice UI. */
+@Composable
+private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
+    val colors = AutoColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.ButtonBg)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ListeningMic(
+            active = voice.micActive,
+            level = voice.level,
+            icon = Icons.Default.Mic,
+            color = if (voice.micActive) colors.Accent else colors.ButtonBgActive,
+            onColor = if (voice.micActive) colors.OnAccent else colors.TextPrimary
+        )
+        Text(
+            text = when (voice.phase) {
+                VoiceReplyController.Phase.ASKING_REPLY -> "Reply to $recipient?"
+                VoiceReplyController.Phase.DICTATING -> if (voice.micActive) "Listening…" else "Speak your message"
+                VoiceReplyController.Phase.CONFIRMING -> "Send to $recipient?"
+                VoiceReplyController.Phase.IDLE -> ""
+            },
+            color = colors.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (voice.transcript.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "“${voice.transcript}”",
+                color = colors.TextBody,
+                fontSize = 17.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            when (voice.phase) {
+                VoiceReplyController.Phase.ASKING_REPLY -> {
+                    AutoActionButton("Reply", Icons.Default.Mic, colors.Accent, colors.OnAccent, { voice.startDictation(withPrompt = true) }, Modifier.weight(1f))
+                    AutoActionButton("No", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel(spoken = false) }, Modifier.weight(1f))
+                }
+                VoiceReplyController.Phase.DICTATING -> {
+                    if (voice.transcript.isNotBlank()) {
+                        AutoActionButton("Done", null, colors.Accent, colors.OnAccent, { voice.finishDictation() }, Modifier.weight(1f))
+                    }
+                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f))
+                }
+                VoiceReplyController.Phase.CONFIRMING -> {
+                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1f))
+                    AutoActionButton("Change", Icons.Default.Mic, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f))
+                }
+                VoiceReplyController.Phase.IDLE -> {}
             }
         }
     }

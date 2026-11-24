@@ -1,21 +1,46 @@
 package de.marcely.notifsyncer.overlay.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -23,30 +48,81 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** Dark, high-contrast palette modeled on the Android Auto notification/messaging surfaces. */
-internal object AutoColors {
-    val PanelBg = Color(0xFF0B0C0E)
-    val PanelBorder = Color(0xFF24262B)
-    val Card = Color(0xFF1C1D21)
-    val ButtonBg = Color(0xFF2E3035)
-    val ButtonBgActive = Color(0xFF3C3F46)
-    val Accent = Color(0xFF8AB4F8)
-    val AccentContainer = Color(0xFF243447)
-    val Danger = Color(0xFFC62828)
-    val TextPrimary = Color(0xFFF1F3F4)
-    val TextBody = Color(0xFFDADCE0)
-    val TextSecondary = Color(0xFF9AA0A6)
+/** Colors of the Android Auto style surfaces, in a night (dark) and a day (light) variant. */
+@Immutable
+internal data class AutoPalette(
+    val PanelBg: Color,
+    val PanelBorder: Color,
+    val Card: Color,
+    val ButtonBg: Color,
+    val ButtonBgActive: Color,
+    val Accent: Color,
+    val OnAccent: Color,
+    val AccentContainer: Color,
+    val Danger: Color,
+    val TextPrimary: Color,
+    val TextBody: Color,
+    val TextSecondary: Color,
+    val Scrim: Color
+)
+
+internal val AutoNightPalette = AutoPalette(
+    PanelBg = Color(0xFF0B0C0E),
+    PanelBorder = Color(0xFF24262B),
+    Card = Color(0xFF1C1D21),
+    ButtonBg = Color(0xFF2E3035),
+    ButtonBgActive = Color(0xFF3C3F46),
+    Accent = Color(0xFF8AB4F8),
+    OnAccent = Color(0xFF0B0C0E),
+    AccentContainer = Color(0xFF243447),
+    Danger = Color(0xFFC62828),
+    TextPrimary = Color(0xFFF1F3F4),
+    TextBody = Color(0xFFDADCE0),
+    TextSecondary = Color(0xFF9AA0A6),
+    Scrim = Color(0xFF303134)
+)
+
+internal val AutoDayPalette = AutoPalette(
+    PanelBg = Color(0xFFF1F3F4),
+    PanelBorder = Color(0xFFDADCE0),
+    Card = Color(0xFFFFFFFF),
+    ButtonBg = Color(0xFFE8EAED),
+    ButtonBgActive = Color(0xFFDADCE0),
+    Accent = Color(0xFF1A73E8),
+    OnAccent = Color(0xFFFFFFFF),
+    AccentContainer = Color(0xFFD2E3FC),
+    Danger = Color(0xFFD93025),
+    TextPrimary = Color(0xFF202124),
+    TextBody = Color(0xFF3C4043),
+    TextSecondary = Color(0xFF5F6368),
+    Scrim = Color(0xFF3C4043)
+)
+
+internal val LocalAutoPalette = staticCompositionLocalOf { AutoNightPalette }
+
+/** The current palette; use inside composables, e.g. `AutoColors.Card`. */
+internal val AutoColors: AutoPalette
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalAutoPalette.current
+
+/** Follows the system's night mode, like Android Auto follows the car's day/night mode. */
+@Composable
+internal fun AutoTheme(content: @Composable () -> Unit) {
+    val palette = if (isSystemInDarkTheme()) AutoNightPalette else AutoDayPalette
+    CompositionLocalProvider(LocalAutoPalette provides palette, content = content)
 }
 
 /** Large, glanceable pill button with icon + label, as used for Play / Reply in Android Auto. */
 @Composable
 internal fun AutoActionButton(
     text: String,
-    icon: ImageVector,
+    icon: ImageVector?,
     containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null
 ) {
     Button(
         onClick = onClick,
@@ -55,7 +131,10 @@ internal fun AutoActionButton(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
         modifier = modifier.height(52.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        when {
+            leading != null -> leading()
+            icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = text,
@@ -64,6 +143,118 @@ internal fun AutoActionButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+private val avatarColors = listOf(
+    Color(0xFF1A73E8), Color(0xFFD93025), Color(0xFF188038), Color(0xFFE37400),
+    Color(0xFF9334E6), Color(0xFF007B83), Color(0xFFC5221F), Color(0xFF3949AB)
+)
+
+/** Stable color for a contact without a photo, like Android's letter avatars. */
+internal fun avatarColorFor(name: String): Color =
+    avatarColors[(name.trim().lowercase().hashCode() and Int.MAX_VALUE) % avatarColors.size]
+
+/** A contact photo, or a colored circle with the contact's initial. */
+@Composable
+internal fun AutoAvatar(
+    bitmap: ImageBitmap?,
+    name: String,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(CircleShape)
+        )
+    } else {
+        val initial = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(avatarColorFor(name)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initial,
+                color = Color.White,
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+/** Animated bars shown while a message is being read aloud. */
+@Composable
+internal fun SpeakingWaveform(color: Color, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "waveform")
+    val phases = remember { listOf(0, 120, 240, 360) }
+    Row(
+        modifier = modifier.size(width = 22.dp, height = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        phases.forEach { offset ->
+            val fraction by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 420, delayMillis = offset),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "bar$offset"
+            )
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight(fraction)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color)
+            )
+        }
+    }
+}
+
+/** Large mic that pulses while listening, scaled further by the input level. */
+@Composable
+internal fun ListeningMic(
+    active: Boolean,
+    level: Float,
+    icon: ImageVector,
+    color: Color,
+    onColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "mic")
+    val pulse by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val ringScale = if (active) pulse + level.coerceIn(0f, 1f) * 0.25f else 1f
+    Box(modifier = modifier.size(96.dp), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .scale(ringScale)
+                .clip(CircleShape)
+                .background(color.copy(alpha = if (active) 0.25f else 0f))
+        )
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(color),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = onColor, modifier = Modifier.size(32.dp))
+        }
     }
 }
 

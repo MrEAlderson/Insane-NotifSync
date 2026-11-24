@@ -111,6 +111,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayDismissOnlyInOverlay = _overlayDismissOnlyInOverlay.asStateFlow()
 
     val overlayHeaderReversed = app.settingsManager.overlayHeaderReversedFlow.asStateFlow()
+    val overlayHeadsUpEnabled = app.settingsManager.overlayHeadsUpEnabledFlow.asStateFlow()
+    val overlayDuckAudio = app.settingsManager.overlayDuckAudioFlow.asStateFlow()
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
     val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
 
@@ -397,6 +399,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOverlayDismissOnlyInOverlay(enabled: Boolean) {
         app.settingsManager.overlayDismissOnlyInOverlay = enabled
         _overlayDismissOnlyInOverlay.value = enabled
+    }
+
+    fun setOverlayHeadsUpEnabled(enabled: Boolean) {
+        app.settingsManager.overlayHeadsUpEnabled = enabled
+    }
+
+    fun setOverlayDuckAudio(enabled: Boolean) {
+        app.settingsManager.overlayDuckAudio = enabled
     }
 
     fun setOverlayHeaderReversed(enabled: Boolean) {

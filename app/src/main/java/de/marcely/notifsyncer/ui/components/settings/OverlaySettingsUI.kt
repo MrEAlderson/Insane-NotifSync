@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
@@ -107,6 +109,8 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsStateWithLifecycle()
     val overlayAutoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
     val overlayHeaderReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
+    val overlayHeadsUpEnabled by viewModel.overlayHeadsUpEnabled.collectAsStateWithLifecycle()
+    val overlayDuckAudio by viewModel.overlayDuckAudio.collectAsStateWithLifecycle()
     val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
@@ -186,11 +190,20 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         SettingsSwitchItem(
             title = "Keep Notification Center Simple",
-            description = "Removes header title/icon/count, notification tags, dismiss buttons, and non-reply actions",
+            description = "Removes the header title and count, dismiss buttons and non-reply actions",
             icon = Icons.Default.ViewStream,
             checked = overlaySimpleNotificationCenter,
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlaySimpleNotificationCenter(it) }
+        )
+
+        SettingsSwitchItem(
+            title = "Pop-Up for New Messages",
+            description = "Show a banner with Play and Reply when a new message arrives while the notification center is closed",
+            icon = Icons.Default.NotificationsActive,
+            checked = overlayHeadsUpEnabled,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayHeadsUpEnabled(it) }
         )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -328,7 +341,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Notification Center Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text("Notification Center Width", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text("$overlayPanelSizePercent %", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
             Slider(
@@ -426,6 +439,15 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             checked = overlayReplaceTextWithVoice,
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
+        )
+
+        SettingsSwitchItem(
+            title = "Lower Other Audio",
+            description = "Turn down music while messages are read aloud and pause it while you dictate a reply",
+            icon = Icons.Default.MusicOff,
+            checked = overlayDuckAudio,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayDuckAudio(it) }
         )
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -95,9 +95,25 @@ class NotificationProperty<T>(
         val EXTRAS = from(
             7,
             VT.BUNDLE,
-            { it.notification.extras },
+            { sbn -> withOverlayMetadata(sbn) },
             { builder, value, _ -> builder.extras = value }
         )
+
+        /** Extras key carrying the source notification's group key (not a property of its own, so older peers can still parse it). */
+        const val EXTRA_SOURCE_GROUP = "de.marcely.notifsyncer.SOURCE_GROUP"
+        /** Extras key carrying the source notification's conversation shortcut ID. */
+        const val EXTRA_SOURCE_SHORTCUT_ID = "de.marcely.notifsyncer.SOURCE_SHORTCUT_ID"
+
+        private fun withOverlayMetadata(sbn: StatusBarNotification): android.os.Bundle? {
+            val extras = sbn.notification.extras ?: return null
+            val group = sbn.notification.group
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification.shortcutId else null
+            if (group == null && shortcutId == null) return extras
+            return android.os.Bundle(extras).apply {
+                group?.let { putString(EXTRA_SOURCE_GROUP, it) }
+                shortcutId?.let { putString(EXTRA_SOURCE_SHORTCUT_ID, it) }
+            }
+        }
 
         val SMALL_ICON = from(
             8,

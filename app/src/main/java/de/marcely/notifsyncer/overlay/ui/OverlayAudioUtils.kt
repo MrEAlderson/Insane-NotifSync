@@ -6,7 +6,6 @@ import android.speech.tts.TextToSpeech
 import java.util.Locale
 
 enum class SoundType { BLINK, INVERTED_BLINK }
-enum class VoiceState { IDLE, LISTENING, CONFIRMING }
 
 fun playSound(type: SoundType) {
     try {
@@ -170,6 +169,58 @@ object OverlayVoiceTranslations {
             "es" -> "Otra vez"
             else -> "Again"
         }
+    }
+
+    fun getReplyPrompt(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Möchtest du antworten?"
+            "fr" -> "Voulez-vous répondre ?"
+            "es" -> "¿Quieres responder?"
+            else -> "Do you want to reply?"
+        }
+    }
+
+    fun getDictatePrompt(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Was möchtest du sagen?"
+            "fr" -> "Que voulez-vous dire ?"
+            "es" -> "¿Qué quieres decir?"
+            else -> "What's your message?"
+        }
+    }
+
+    enum class Answer { YES, NO, RETRY, UNKNOWN }
+
+    private val noWords = setOf(
+        "no", "nope", "cancel", "don't", "dont", "stop", "never",
+        "nein", "nee", "abbrechen", "nicht", "stopp",
+        "non", "annuler", "pas", "arrête",
+        "cancelar", "nada"
+    )
+    private val retryWords = setOf(
+        "change", "again", "retry", "redo",
+        "ändern", "nochmal", "wiederholen", "neu",
+        "changer", "recommencer", "encore",
+        "cambiar", "repetir", "otra"
+    )
+    private val yesWords = setOf(
+        "yes", "yeah", "yep", "yup", "sure", "send", "ok", "okay", "correct", "right",
+        "ja", "jawohl", "genau", "senden", "schicken", "richtig", "klar",
+        "oui", "ouais", "envoyer", "envoie", "d'accord", "dacc",
+        "sí", "si", "claro", "enviar", "envía", "envia", "vale", "correcto"
+    )
+
+    /** Interprets a spoken answer to a yes/no question ("Send it?", "Do you want to reply?"). */
+    fun classifyAnswer(spoken: String): Answer {
+        val words = spoken.lowercase(Locale.ROOT)
+            .split(Regex("[^\\p{L}']+"))
+            .filter { it.isNotBlank() }
+        if (words.isEmpty()) return Answer.UNKNOWN
+        // "Don't send" contains "send", so the negative and the correction words win.
+        if (words.any { it in noWords }) return Answer.NO
+        if (words.any { it in retryWords }) return Answer.RETRY
+        if (words.any { it in yesWords }) return Answer.YES
+        return Answer.UNKNOWN
     }
 
     fun getNothingSentText(tts: TextToSpeech?, speechLanguages: Set<String>): String {

@@ -200,6 +200,27 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    val overlayHeadsUpEnabledFlow = MutableStateFlow(overlayHeadsUpEnabled)
+    val overlayDuckAudioFlow = MutableStateFlow(overlayDuckAudio)
+
+    /** Pop up a banner (Android Auto style heads-up) when a new message arrives while the panel is closed. */
+    var overlayHeadsUpEnabled: Boolean
+        get() = prefs.getBoolean("overlay_heads_up_enabled", true)
+        set(value) {
+            prefs.edit().putBoolean("overlay_heads_up_enabled", value).apply()
+            overlayHeadsUpEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Lower (duck) other audio such as music while messages are read aloud or a voice reply is recorded. */
+    var overlayDuckAudio: Boolean
+        get() = prefs.getBoolean("overlay_duck_audio", true)
+        set(value) {
+            prefs.edit().putBoolean("overlay_duck_audio", value).apply()
+            overlayDuckAudioFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     val overlayHeaderReversedFlow = MutableStateFlow(overlayHeaderReversed)
 
     /** Mirrors the notification center header: close button on the left, title on the right. */

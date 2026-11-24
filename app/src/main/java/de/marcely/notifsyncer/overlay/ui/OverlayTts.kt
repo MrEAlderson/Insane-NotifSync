@@ -30,7 +30,11 @@ class OverlayTts(private val context: Context) {
     @Volatile var owner: String? = null
         private set
 
-    private val callbacks = ConcurrentHashMap<String, () -> Unit>()
+    private val callbacks = ConcurrentHashMap<String, (completed: Boolean) -> Unit>()
+    /** Utterances queued or speaking; audio focus is held while this isn't empty. */
+    private val active = ConcurrentHashMap.newKeySet<String>()
+    /** Each engine (panel, heads-up) holds focus under its own name. */
+    private val focusHolder = "tts@" + System.identityHashCode(this)
     private val idCounter = AtomicLong()
 
     /** The engine, created on first use. Language helpers need it even before it has initialized. */
@@ -62,7 +66,7 @@ class OverlayTts(private val context: Context) {
         }
         created.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) = finished(utteranceId)
+            override fun onDone(utteranceId: String?) = finished(utteranceId, completed = true)
             @Deprecated("Deprecated in Java", ReplaceWith("onError(utteranceId, -1)"))
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onError(utteranceId: String?) = finished(utteranceId)
@@ -73,20 +77,24 @@ class OverlayTts(private val context: Context) {
         return created
     }
 
-    private fun finished(utteranceId: String?) {
-        if (utteranceId != null) callbacks.remove(utteranceId)?.invoke()
+    private fun finished(utteranceId: String?, completed: Boolean = false) {
+        if (utteranceId == null) return
+        active.remove(utteranceId)
+        // The callback may chain more speech (which re-acquires focus), so release only afterwards.
+        callbacks.remove(utteranceId)?.invoke(completed)
+        if (active.isEmpty()) OverlayAudioFocus.release(context, focusHolder)
     }
 
     /**
      * Speaks [text] on behalf of the card [ownerKey]. [onFinished] runs once the utterance is
-     * done, fails, or is interrupted.
+     * done (completed = true), fails, or is interrupted (completed = false).
      */
     fun speak(
         ownerKey: String?,
         text: String,
         queueMode: Int = TextToSpeech.QUEUE_FLUSH,
         params: Bundle? = null,
-        onFinished: (() -> Unit)? = null
+        onFinished: ((completed: Boolean) -> Unit)? = null
     ) {
         val tts = getOrCreate()
         val finalParams = params ?: Bundle()
@@ -99,6 +107,8 @@ class OverlayTts(private val context: Context) {
             }
         if (onFinished != null) callbacks[utteranceId] = onFinished
         owner = ownerKey
+        active.add(utteranceId)
+        OverlayAudioFocus.acquire(context, focusHolder, OverlayAudioFocus.Mode.DUCK)
 
         if (isInitialized) {
             speakNow(tts, text, queueMode, finalParams)
@@ -122,6 +132,8 @@ class OverlayTts(private val context: Context) {
         pending?.third?.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID)?.let { finished(it) }
         pending = null
         try { engine?.stop() } catch (_: Exception) {}
+        active.clear()
+        OverlayAudioFocus.release(context, focusHolder)
     }
 
     /** Stops speech only if it was started by [ownerKey] (e.g. when that card goes away). */

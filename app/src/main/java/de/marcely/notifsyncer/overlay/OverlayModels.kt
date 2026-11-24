@@ -32,7 +32,10 @@ data class OverlayConversationMessage(
     val sender: String? = null,
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val isFromUser: Boolean = false
+    val isFromUser: Boolean = false,
+    /** Stable identity of the sender (Person key or URI), if the app provided one. */
+    val senderKey: String? = null,
+    val senderAvatar: android.graphics.Bitmap? = null
 )
 
 data class OverlayNotificationItem(
@@ -51,6 +54,11 @@ data class OverlayNotificationItem(
     val isSocialMedia: Boolean,
     val isConversation: Boolean = false,
     val isGroupSummary: Boolean = false,
+    /** From MessagingStyle's EXTRA_IS_GROUP_CONVERSATION, or inferred from multiple senders. */
+    val isGroupConversation: Boolean = false,
+    val conversationTitle: String? = null,
+    val shortcutId: String? = null,
+    val groupKey: String? = null,
     val actions: List<OverlayNotificationAction> = emptyList(),
     val messages: List<OverlayConversationMessage> = emptyList(),
     val sbn: StatusBarNotification? = null,
@@ -66,11 +74,35 @@ data class OverlayNotificationItem(
 
         return id.toString()
     }
+
+    /**
+     * Identity of the conversation across notification IDs and devices, like Android Auto's
+     * one-card-per-conversation. Falls back to the notification itself for regular notifications.
+     */
+    fun getConversationKey(): String {
+        if (!isConversation) return "notif|" + getDedupeId()
+        val identity = shortcutId?.takeIf { it.isNotBlank() }
+            ?: conversationTitle?.takeIf { it.isNotBlank() }
+            ?: title
+        return "convo|" + packageName + "|" + identity.trim().lowercase()
+    }
+
+    /** Time of the newest message from someone else; what "unread" is measured against. */
+    fun getLatestIncomingTime(): Long =
+        messages.filter { !it.isFromUser }.maxOfOrNull { it.timestamp } ?: postTime
 }
 
 data class OverlayNotificationAction(
     val title: String,
     val icon: Drawable? = null,
     val isReply: Boolean = false,
+    /** Notification.Action semantic action (e.g. SEMANTIC_ACTION_MARK_AS_READ), 0 if none. */
+    val semanticAction: Int = 0,
     val onPerform: (replyText: String?) -> Unit
 )
+
+/** Notification.Action.SEMANTIC_ACTION_MARK_AS_READ (API 28 constant, usable on all levels). */
+const val SEMANTIC_ACTION_MARK_AS_READ = 2
+
+val OverlayNotificationAction.isMarkAsRead: Boolean
+    get() = semanticAction == SEMANTIC_ACTION_MARK_AS_READ
