@@ -10,9 +10,10 @@ class NotificationOverlayManagerTest {
     @Test
     fun testOverlayTypeFilterEnumValues() {
         val values = OverlayTypeFilter.entries
-        assertEquals(2, values.size)
+        assertEquals(3, values.size)
         assertTrue(values.contains(OverlayTypeFilter.ALL))
         assertTrue(values.contains(OverlayTypeFilter.MESSAGES_SOCIAL_ONLY))
+        assertTrue(values.contains(OverlayTypeFilter.CONVERSATIONS_ONLY))
     }
 
     @Test

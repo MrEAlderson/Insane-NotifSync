@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -140,8 +143,17 @@ fun AndroidAutoNotificationCard(
     ttsVolume: Float = 1.5f,
     isUnread: Boolean = true,
     compact: Boolean = false,
+    /** Messages of a conversation shown while expanded. */
+    maxMessages: Int = 4,
+    /** Messages of a conversation shown while collapsed (Android Auto shows only the latest). */
+    collapsedMessages: Int = 1,
+    /** Tapping the card expands it instead of playing it (and long-press does nothing). */
+    tapToExpand: Boolean = false,
     autoStartReply: Boolean = false,
     onReplyStarted: () -> Unit = {},
+    /** Expand this card once (e.g. when the notification center was opened from its heads-up). */
+    autoExpand: Boolean = false,
+    onExpandHandled: () -> Unit = {},
     onDismiss: () -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
     /** Set where typing is impossible (heads-up window): a typed reply is handed to the panel. */
@@ -228,8 +240,16 @@ fun AndroidAutoNotificationCard(
     }
 
     // Like Android Auto: only the latest message by default, the recent history when expanded.
-    val displayMessages = remember(localMessages, isExpanded, compact) {
-        localMessages.takeLast(if (isExpanded && !compact) 4 else 1)
+    val collapsedCount = collapsedMessages.coerceAtLeast(1)
+    val expandedCount = maxMessages.coerceAtLeast(collapsedCount)
+    val displayMessages = remember(localMessages, isExpanded, compact, collapsedCount, expandedCount) {
+        localMessages.takeLast(
+            when {
+                compact -> 1
+                isExpanded -> expandedCount
+                else -> collapsedCount
+            }
+        )
     }
 
     val lastUserMsgTime = remember(localMessages) {
@@ -369,7 +389,23 @@ fun AndroidAutoNotificationCard(
         markRead()
     }
 
+    val replyFocus = remember { FocusRequester() }
+    LaunchedEffect(isTypingReply) {
+        if (isTypingReply) {
+            // Give the window a frame to become focusable before asking for the keyboard.
+            delay(120)
+            try { replyFocus.requestFocus() } catch (_: Exception) {}
+        }
+    }
+
     // A reply requested from outside (heads-up "Reply") starts as soon as the card is shown.
+    LaunchedEffect(autoExpand) {
+        if (autoExpand) {
+            isExpanded = true
+            onExpandHandled()
+        }
+    }
+
     LaunchedEffect(autoStartReply) {
         if (autoStartReply) {
             onReplyStarted()
@@ -436,10 +472,22 @@ fun AndroidAutoNotificationCard(
         Column(
             modifier = Modifier
                 .combinedClickable(
-                    onClick = { if (canPlay) togglePlay() else isExpanded = !isExpanded },
-                    onLongClick = { if (compact) onOpen?.invoke() else isExpanded = !isExpanded }
+                    onClick = {
+                        when {
+                            // In the banner there is nothing to expand: open the notification center.
+                            tapToExpand && compact -> onOpen?.invoke()
+                            tapToExpand -> isExpanded = !isExpanded
+                            canPlay -> togglePlay()
+                            else -> isExpanded = !isExpanded
+                        }
+                    },
+                    onLongClick = if (tapToExpand) null else {
+                        { if (compact) onOpen?.invoke() else isExpanded = !isExpanded }
+                    }
                 )
-                .animateContentSize()
+                // The heads-up window is sized to its content: animating the size there makes the
+                // window resize every frame, which the system applies a frame late (jumping).
+                .let { if (compact) it else it.animateContentSize() }
                 .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 14.dp)
         ) {
             // ---- Header: avatar, name, app · time · device, dismiss ----
@@ -587,12 +635,12 @@ fun AndroidAutoNotificationCard(
                     }
                 }
 
-                val hiddenUnread = unreadReceivedMessages.size - displayMessages.count { !it.isFromUser && it.timestamp > lastUserMsgTime }
-                if (!compact && !isExpanded && localMessages.size > 1) {
+                val hiddenCount = localMessages.size - displayMessages.size
+                // Whether expanding would show more than is visible now.
+                if (!compact && hiddenCount > 0) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (hiddenUnread > 0) "+$hiddenUnread more ${if (hiddenUnread == 1) "message" else "messages"}"
-                               else "Hold to show conversation",
+                        text = "+$hiddenCount earlier ${if (hiddenCount == 1) "message" else "messages"}",
                         color = colors.Accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -639,7 +687,9 @@ fun AndroidAutoNotificationCard(
 
             // ---- Play / Reply ----
             val showPlay = canPlay && !voice.isActive
-            if (showPlay || replyAction != null) {
+            // While the voice sheet is open it has all the controls (incl. Cancel), so the Play /
+            // Reply row is hidden instead of turning Reply into a second Cancel button.
+            if (!voice.isActive && (showPlay || replyAction != null)) {
                 Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -728,7 +778,9 @@ fun AndroidAutoNotificationCard(
                         ),
                         shape = RoundedCornerShape(26.dp),
                         textStyle = TextStyle(fontSize = 16.sp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(replyFocus)
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -762,38 +814,50 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(colors.ButtonBg)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(16.dp)
     ) {
-        ListeningMic(
-            active = voice.micActive,
-            level = voice.level,
-            icon = Icons.Default.Mic,
-            color = if (voice.micActive) colors.Accent else colors.ButtonBgActive,
-            onColor = if (voice.micActive) colors.OnAccent else colors.TextPrimary
-        )
-        Text(
-            text = when (voice.phase) {
-                VoiceReplyController.Phase.ASKING_REPLY -> "Reply to $recipient?"
-                VoiceReplyController.Phase.DICTATING -> if (voice.micActive) "Listening…" else "Speak your message"
-                VoiceReplyController.Phase.CONFIRMING -> "Send to $recipient?"
-                VoiceReplyController.Phase.IDLE -> ""
-            },
-            color = colors.TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (voice.transcript.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "“${voice.transcript}”",
-                color = colors.TextBody,
-                fontSize = 17.sp,
-                textAlign = TextAlign.Center
+        // Mic on the left, status and dictated text next to it: the row is as tall as the mic, so
+        // the sheet keeps its height while dictating without reserving empty space.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ListeningMic(
+                active = voice.micActive,
+                level = voice.level,
+                icon = Icons.Default.Mic,
+                color = if (voice.micActive) colors.Accent else colors.ButtonBgActive,
+                onColor = if (voice.micActive) colors.OnAccent else colors.TextPrimary,
+                size = 56.dp
             )
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when (voice.phase) {
+                        VoiceReplyController.Phase.ASKING_REPLY -> "Reply to $recipient?"
+                        VoiceReplyController.Phase.DICTATING -> if (voice.micActive) "Listening…" else "Speak your message"
+                        VoiceReplyController.Phase.CONFIRMING -> "Send to $recipient?"
+                        VoiceReplyController.Phase.IDLE -> ""
+                    },
+                    color = colors.TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (voice.transcript.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "“${voice.transcript}”",
+                        color = colors.TextBody,
+                        fontSize = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -809,8 +873,9 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
                     AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f))
                 }
                 VoiceReplyController.Phase.CONFIRMING -> {
-                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1f))
-                    AutoActionButton("Change", Icons.Default.Mic, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f))
+                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1.3f))
+                    AutoActionButton("Change", null, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f))
+                    AutoActionButton("Cancel", null, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f))
                 }
                 VoiceReplyController.Phase.IDLE -> {}
             }

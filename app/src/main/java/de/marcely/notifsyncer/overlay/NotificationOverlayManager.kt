@@ -64,6 +64,14 @@ class NotificationOverlayManager(private val context: Context) {
     private val _readMarks = MutableStateFlow<Map<String, Long>>(emptyMap())
     val readMarks: StateFlow<Map<String, Long>> = _readMarks
 
+    /**
+     * Conversations that get the "not seen" dot in the open notification center: the ones still
+     * unseen (per the counter, so "Delayed Counter Reset" applies) when it was opened, plus the
+     * ones that arrived while it was open. Recomputed on every open.
+     */
+    private val _notSeenConversations = MutableStateFlow<Set<String>>(emptySet())
+    val notSeenConversations: StateFlow<Set<String>> = _notSeenConversations
+
     /** Conversation currently shown as a heads-up banner, or null. */
     private val _headsUp = MutableStateFlow<OverlayNotificationItem?>(null)
     val headsUp: StateFlow<OverlayNotificationItem?> = _headsUp
@@ -94,11 +102,10 @@ class NotificationOverlayManager(private val context: Context) {
         _rawNotifications,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
         app.settingsManager.overlayTypeFilterFlow,
-        app.settingsManager.overlayHideNonConversationsFlow,
         _pendingDismissals
-    ) { notifications, includeLocal, typeFilter, hideNonConvos, pending ->
+    ) { notifications, includeLocal, typeFilter, pending ->
         val hiddenKeys = pending.mapTo(HashSet()) { it.key }
-        filterNotifications(notifications.values.filter { it.key !in hiddenKeys }, includeLocal, typeFilter, hideNonConvos)
+        filterNotifications(notifications.values.filter { it.key !in hiddenKeys }, includeLocal, typeFilter)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
@@ -117,16 +124,14 @@ class NotificationOverlayManager(private val context: Context) {
         return filterNotifications(
             map.values.filter { it.key !in hiddenKeys },
             app.settingsManager.overlayIncludeLocalDevice,
-            app.settingsManager.overlayTypeFilter,
-            app.settingsManager.overlayHideNonConversations
+            app.settingsManager.overlayTypeFilter
         )
     }
 
     private fun filterNotifications(
         items: Collection<OverlayNotificationItem>,
         includeLocal: Boolean,
-        typeFilter: OverlayTypeFilter,
-        hideNonConvos: Boolean
+        typeFilter: OverlayTypeFilter
     ): List<OverlayNotificationItem> {
         val visible = items.filter { item -> item.isRemote || includeLocal }
         val conversations = visible.filter { it.isConversation }
@@ -135,12 +140,10 @@ class NotificationOverlayManager(private val context: Context) {
             if (!item.isConversation && isCoveredByConversation(item, visible, conversations)) {
                 return@filter false
             }
-            if (hideNonConvos && !item.isConversation) {
-                return@filter false
-            }
             when (typeFilter) {
                 OverlayTypeFilter.ALL -> true
                 OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> item.isSocialMedia || item.isConversation
+                OverlayTypeFilter.CONVERSATIONS_ONLY -> item.isConversation
             }
         }
 
@@ -396,10 +399,32 @@ class NotificationOverlayManager(private val context: Context) {
         if (_replyRequest.value == conversationKey) _replyRequest.value = null
     }
 
+    /** Conversation to show expanded when the notification center opens from the heads-up. */
+    private val _expandRequest = MutableStateFlow<String?>(null)
+    val expandRequest: StateFlow<String?> = _expandRequest
+
+    fun requestExpand(item: OverlayNotificationItem) {
+        _expandRequest.value = item.getConversationKey()
+    }
+
+    fun consumeExpandRequest(conversationKey: String) {
+        if (_expandRequest.value == conversationKey) _expandRequest.value = null
+    }
+
     // ---- Read state -----------------------------------------------------------------------------
 
-    fun isUnread(item: OverlayNotificationItem, marks: Map<String, Long> = _readMarks.value): Boolean {
-        val mark = marks[item.getConversationKey()] ?: return true
+    /**
+     * Whether a card shows the "not seen" dot: it must be in [notSeen] (see [notSeenConversations])
+     * and must not have been played or replied to since its latest message.
+     */
+    fun isUnread(
+        item: OverlayNotificationItem,
+        marks: Map<String, Long> = _readMarks.value,
+        notSeen: Set<String> = _notSeenConversations.value
+    ): Boolean {
+        val conversationKey = item.getConversationKey()
+        if (conversationKey !in notSeen) return false
+        val mark = marks[conversationKey] ?: return true
         return item.getLatestIncomingTime() > mark
     }
 
@@ -440,6 +465,12 @@ class NotificationOverlayManager(private val context: Context) {
     @Synchronized
     fun setOverlayOpen(open: Boolean) {
         if (open) {
+            // Snapshot before the counter is reset below: what wasn't seen yet keeps its dot for
+            // this open session. With a delayed reset, things closed too early are still unseen
+            // and so get the dot again next time.
+            val raw = _rawNotifications.value
+            _notSeenConversations.value = _unseenKeys.value.mapNotNullTo(HashSet()) { raw[it]?.getConversationKey() }
+
             _isOverlayOpen.value = true
             _headsUp.value = null
             val session = ++openSession
@@ -495,6 +526,11 @@ class NotificationOverlayManager(private val context: Context) {
             unseen.add(key)
             _unseenKeys.value = unseen
             return
+        }
+
+        // It appeared while the notification center was open: dot it for this session.
+        _rawNotifications.value[key]?.getConversationKey()?.let { conversationKey ->
+            _notSeenConversations.value = _notSeenConversations.value + conversationKey
         }
 
         // Overlay is open, so the user can see the notification right away.

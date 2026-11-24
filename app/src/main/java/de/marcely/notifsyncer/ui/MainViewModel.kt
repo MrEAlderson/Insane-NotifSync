@@ -74,8 +74,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _overlayIncludeLocalDevice = MutableStateFlow(app.settingsManager.overlayIncludeLocalDevice)
     val overlayIncludeLocalDevice = _overlayIncludeLocalDevice.asStateFlow()
 
-    private val _overlayHideNonConversations = MutableStateFlow(app.settingsManager.overlayHideNonConversations)
-    val overlayHideNonConversations = _overlayHideNonConversations.asStateFlow()
 
     private val _overlayAutoStart = MutableStateFlow(app.settingsManager.overlayAutoStart)
     val overlayAutoStart = _overlayAutoStart.asStateFlow()
@@ -112,7 +110,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val overlayHeaderReversed = app.settingsManager.overlayHeaderReversedFlow.asStateFlow()
     val overlayHeadsUpEnabled = app.settingsManager.overlayHeadsUpEnabledFlow.asStateFlow()
-    val overlayDuckAudio = app.settingsManager.overlayDuckAudioFlow.asStateFlow()
+    val overlayOtherAudioMode = app.settingsManager.overlayOtherAudioModeFlow.asStateFlow()
+    val overlayPanelHeightPercent = app.settingsManager.overlayPanelHeightPercentFlow.asStateFlow()
+    val overlayMaxConversationMessages = app.settingsManager.overlayMaxConversationMessagesFlow.asStateFlow()
+    val overlayCollapsedConversationMessages = app.settingsManager.overlayCollapsedConversationMessagesFlow.asStateFlow()
+    val overlayTapToExpand = app.settingsManager.overlayTapToExpandFlow.asStateFlow()
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
     val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
 
@@ -405,8 +407,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayHeadsUpEnabled = enabled
     }
 
-    fun setOverlayDuckAudio(enabled: Boolean) {
-        app.settingsManager.overlayDuckAudio = enabled
+    fun setOverlayOtherAudioMode(mode: de.marcely.notifsyncer.overlay.OverlayOtherAudioMode) {
+        app.settingsManager.overlayOtherAudioMode = mode
+    }
+
+    fun setOverlayPanelHeightPercent(percent: Int) {
+        app.settingsManager.overlayPanelHeightPercent = percent
+    }
+
+    fun setOverlayMaxConversationMessages(count: Int) {
+        app.settingsManager.overlayMaxConversationMessages = count
+    }
+
+    fun setOverlayCollapsedConversationMessages(count: Int) {
+        app.settingsManager.overlayCollapsedConversationMessages = count
+    }
+
+    fun setOverlayTapToExpand(enabled: Boolean) {
+        app.settingsManager.overlayTapToExpand = enabled
     }
 
     fun setOverlayHeaderReversed(enabled: Boolean) {
@@ -441,10 +459,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _overlayTtsVolume.value = volume
     }
 
-    fun setOverlayHideNonConversations(enabled: Boolean) {
-        app.settingsManager.overlayHideNonConversations = enabled
-        _overlayHideNonConversations.value = enabled
-    }
+
 
     fun setOverlayAutoStart(enabled: Boolean) {
         app.settingsManager.overlayAutoStart = enabled

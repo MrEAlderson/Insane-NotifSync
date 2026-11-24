@@ -228,7 +228,8 @@ internal fun ListeningMic(
     icon: ImageVector,
     color: Color,
     onColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp
 ) {
     val transition = rememberInfiniteTransition(label = "mic")
     val pulse by transition.animateFloat(
@@ -238,22 +239,23 @@ internal fun ListeningMic(
         label = "pulse"
     )
     val ringScale = if (active) pulse + level.coerceIn(0f, 1f) * 0.25f else 1f
-    Box(modifier = modifier.size(96.dp), contentAlignment = Alignment.Center) {
+    // Laid out at the mic's own size; the pulsing ring is drawn beyond it, so it needs no margin.
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .size(size)
                 .scale(ringScale)
                 .clip(CircleShape)
                 .background(color.copy(alpha = if (active) 0.25f else 0f))
         )
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(size)
                 .clip(CircleShape)
                 .background(color),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = onColor, modifier = Modifier.size(32.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = onColor, modifier = Modifier.size(size * 0.5f))
         }
     }
 }

@@ -1,7 +1,5 @@
 package de.marcely.notifsyncer.ui.components.settings
 
-import android.app.Activity
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -10,7 +8,6 @@ import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,14 +30,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DoNotDisturb
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -48,6 +43,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -83,6 +79,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
+import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.ui.MainViewModel
 import java.util.Locale
@@ -106,11 +103,14 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayReplaceTextWithVoice by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
     val overlaySpeechLanguages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
     val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
-    val overlayHideNonConversations by viewModel.overlayHideNonConversations.collectAsStateWithLifecycle()
     val overlayAutoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
     val overlayHeaderReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
     val overlayHeadsUpEnabled by viewModel.overlayHeadsUpEnabled.collectAsStateWithLifecycle()
-    val overlayDuckAudio by viewModel.overlayDuckAudio.collectAsStateWithLifecycle()
+    val overlayOtherAudioMode by viewModel.overlayOtherAudioMode.collectAsStateWithLifecycle()
+    val overlayPanelHeightPercent by viewModel.overlayPanelHeightPercent.collectAsStateWithLifecycle()
+    val overlayMaxConversationMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
+    val overlayCollapsedConversationMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
+    val overlayTapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
     val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
@@ -158,7 +158,17 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
         SettingsHeader("Content & Filtering")
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Notification Types", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text("Show in Notification Center", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = when (overlayTypeFilter) {
+                    OverlayTypeFilter.ALL -> "Every notification, including app and system status notifications"
+                    OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Chats plus social media notifications such as likes, follows and posts"
+                    OverlayTypeFilter.CONVERSATIONS_ONLY -> "Only chats and messages, like Android Auto"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,8 +176,9 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             ) {
                 OverlayTypeFilter.entries.forEach { filter ->
                     val label = when (filter) {
-                        OverlayTypeFilter.ALL -> "All Types"
-                        OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Messages / Social Media Only"
+                        OverlayTypeFilter.ALL -> "All Notifications"
+                        OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Messages & Social"
+                        OverlayTypeFilter.CONVERSATIONS_ONLY -> "Conversations Only"
                     }
                     FilterChip(
                         selected = overlayTypeFilter == filter,
@@ -180,21 +191,71 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
         }
 
         SettingsSwitchItem(
-            title = "Hide Non-Conversations",
-            description = "Only show conversations and messages in the overlay, hiding app/system status notifications",
-            icon = Icons.Default.ChatBubbleOutline,
-            checked = overlayHideNonConversations,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayHideNonConversations(it) }
-        )
-
-        SettingsSwitchItem(
             title = "Keep Notification Center Simple",
             description = "Removes the header title and count, dismiss buttons and non-reply actions",
             icon = Icons.Default.ViewStream,
             checked = overlaySimpleNotificationCenter,
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlaySimpleNotificationCenter(it) }
+        )
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Messages When Expanded", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text("$overlayMaxConversationMessages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                "Most recent messages shown when a conversation is expanded",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = overlayMaxConversationMessages.toFloat(),
+                enabled = enabled,
+                onValueChange = { if (enabled) viewModel.setOverlayMaxConversationMessages(it.roundToInt()) },
+                valueRange = 1f..20f,
+                steps = 18,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Messages When Collapsed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text("$overlayCollapsedConversationMessages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                "Most recent messages shown before a conversation is expanded (Android Auto shows 1)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = overlayCollapsedConversationMessages.toFloat(),
+                enabled = enabled,
+                onValueChange = { if (enabled) viewModel.setOverlayCollapsedConversationMessages(it.roundToInt()) },
+                valueRange = 1f..10f,
+                steps = 8,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        SettingsSwitchItem(
+            title = "Tap to Expand",
+            description = "Tap a notification to expand it instead of holding it. Tapping then no longer reads it aloud; use the Play button for that",
+            icon = Icons.Default.TouchApp,
+            checked = overlayTapToExpand,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayTapToExpand(it) }
         )
 
         SettingsSwitchItem(
@@ -359,6 +420,24 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Notification Center Height", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text("$overlayPanelHeightPercent %", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(
+                value = overlayPanelHeightPercent.toFloat(),
+                enabled = enabled,
+                onValueChange = { if (enabled) viewModel.setOverlayPanelHeightPercent(it.roundToInt()) },
+                valueRange = 30f..100f,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("Corner Margin", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text("${overlayPanelMarginDp} dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -441,14 +520,34 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
         )
 
-        SettingsSwitchItem(
-            title = "Lower Other Audio",
-            description = "Turn down music while messages are read aloud and pause it while you dictate a reply",
-            icon = Icons.Default.MusicOff,
-            checked = overlayDuckAudio,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayDuckAudio(it) }
-        )
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Other Audio While Speaking", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                "What happens to music while messages are read aloud. Android sets how far \"Lower\" turns it down; while you dictate, music is paused unless this is off.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OverlayOtherAudioMode.entries.forEach { mode ->
+                    val label = when (mode) {
+                        OverlayOtherAudioMode.OFF -> "Keep Playing"
+                        OverlayOtherAudioMode.LOWER -> "Lower"
+                        OverlayOtherAudioMode.PAUSE -> "Pause"
+                    }
+                    FilterChip(
+                        selected = overlayOtherAudioMode == mode,
+                        enabled = enabled,
+                        onClick = { if (enabled) viewModel.setOverlayOtherAudioMode(mode) },
+                        label = { Text(label) }
+                    )
+                }
+            }
+        }
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(
@@ -502,11 +601,14 @@ private fun SpeechLanguagesDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var installedLanguages by remember { mutableStateOf(setOf("")) }
+    // Downloaded on-device speech packs; null while checking or when Android can't tell.
+    var installedLanguages by remember { mutableStateOf<Set<String>?>(null) }
+    var installedCheckDone by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         checkInstalledSpeechLanguages(context) { set ->
             installedLanguages = set
+            installedCheckDone = true
         }
     }
 
@@ -539,11 +641,21 @@ private fun SpeechLanguagesDialog(
                     }
                 }
 
+                if (installedCheckDone && installedLanguages == null) {
+                    item {
+                        Text(
+                            text = "Downloaded speech packs can only be checked on Android 13 and newer with Google's speech recognition.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                }
+
                 items(speechLanguages) { (label, code) ->
                     val isSelected = selectedLanguages.contains(code)
-                    val codeTag = code.lowercase()
-                    val codeLang = if (codeTag.contains("-")) codeTag.substringBefore("-") else if (codeTag.contains("_")) codeTag.substringBefore("_") else codeTag
-                    val isInstalled = codeTag.isEmpty() || installedLanguages.contains(codeTag) || installedLanguages.contains(codeTag.replace('-', '_')) || installedLanguages.contains(codeLang)
+                    // null: unknown, so no icon instead of a guess.
+                    val isInstalled: Boolean? = if (code.isEmpty()) null else installedLanguages?.let { isSpeechPackInstalled(code, it) }
 
                     Row(
                         modifier = Modifier
@@ -569,17 +681,19 @@ private fun SpeechLanguagesDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                if (!isInstalled && code.isNotEmpty()) {
+                                if (isInstalled == false) {
                                     Text("Not Installed", color = Color(0xFF8D99AE), fontSize = 10.sp)
                                 }
                             }
                         }
-                        Icon(
-                            imageVector = Icons.Default.DownloadDone,
-                            contentDescription = if (isInstalled) "Installed" else "Not installed",
-                            tint = if (isInstalled) Color(0xFF4CAF50) else Color(0xFF555B6E),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (isInstalled == true) {
+                            Icon(
+                                imageVector = Icons.Default.DownloadDone,
+                                contentDescription = "Installed",
+                                tint = Color(0xFF4CAF50),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -671,124 +785,56 @@ fun FullColorPickerDialog(
     )
 }
 
-private fun checkInstalledSpeechLanguages(context: Context, onResult: (Set<String>) -> Unit) {
-    val installed = mutableSetOf("")
+/** Lower-case, '-'-separated language tag ("de_DE" -> "de-de"). */
+private fun normalizeLanguageTag(tag: String): String = tag.trim().replace('_', '-').lowercase(Locale.ROOT)
 
-    val defaultLocale = Locale.getDefault()
-    installed.add(defaultLocale.toLanguageTag().lowercase())
-    installed.add(defaultLocale.language.lowercase())
-    installed.add(defaultLocale.toString().lowercase())
-
-    val localeList = context.resources.configuration.locales
-    for (i in 0 until localeList.size()) {
-        val loc = localeList.get(i)
-        installed.add(loc.toLanguageTag().lowercase())
-        installed.add(loc.language.lowercase())
-        installed.add(loc.toString().lowercase())
-    }
-
-    try {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.enabledInputMethodList?.forEach { ime ->
-            val subtypes = imm.getEnabledInputMethodSubtypeList(ime, true)
-            subtypes.forEach { subtype ->
-                if (subtype.mode == "voice" || ime.id.contains("voice", ignoreCase = true) || ime.id.contains("google", ignoreCase = true)) {
-                    val tagStr = subtype.languageTag
-                    if (tagStr.isNotBlank()) {
-                        val tag = tagStr.replace('_', '-').lowercase()
-                        installed.add(tag)
-                        installed.add(tag.replace('-', '_'))
-                        installed.add(Locale.forLanguageTag(tag).language.lowercase())
-                    }
-                }
-            }
-        }
-    } catch (_: Exception) {}
-
-    try {
-        Locale.getAvailableLocales().forEach { loc ->
-            val tag = loc.toLanguageTag().lowercase()
-            if (tag.isNotBlank()) {
-                installed.add(tag)
-                installed.add(loc.language.lowercase())
-                installed.add(loc.toString().lowercase())
-            }
-        }
-    } catch (_: Exception) {}
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isRecognitionAvailable(context)) {
-        try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            recognizer.checkRecognitionSupport(
-                intent,
-                context.mainExecutor,
-                object : RecognitionSupportCallback {
-                    override fun onSupportResult(recognitionSupport: RecognitionSupport) {
-                        recognitionSupport.installedOnDeviceLanguages.forEach { tag ->
-                            if (tag.isNotBlank()) {
-                                val t = tag.replace('_', '-').lowercase()
-                                installed.add(t)
-                                installed.add(t.replace('-', '_'))
-                                installed.add(Locale.forLanguageTag(t).language.lowercase())
-                            }
-                        }
-                        recognitionSupport.supportedOnDeviceLanguages.forEach { tag ->
-                            if (tag.isNotBlank()) {
-                                val t = tag.replace('_', '-').lowercase()
-                                installed.add(t)
-                                installed.add(t.replace('-', '_'))
-                                installed.add(Locale.forLanguageTag(t).language.lowercase())
-                            }
-                        }
-                        try { recognizer.destroy() } catch (_: Exception) {}
-                        onResult(installed)
-                    }
-
-                    override fun onError(error: Int) {
-                        try { recognizer.destroy() } catch (_: Exception) {}
-                        queryBroadcastReceiversFallback(context, installed, onResult)
-                    }
-                }
-            )
-            return
-        } catch (_: Exception) {
-            queryBroadcastReceiversFallback(context, installed, onResult)
-            return
-        }
-    }
-
-    queryBroadcastReceiversFallback(context, installed, onResult)
+/**
+ * Whether the speech pack for [code] is among [installed] (normalized tags). A pack for the exact
+ * region counts, and so does a language-only pack ("de" covers "de-DE"); a pack for another
+ * region of the same language does not.
+ */
+private fun isSpeechPackInstalled(code: String, installed: Set<String>): Boolean {
+    val tag = normalizeLanguageTag(code)
+    if (tag in installed) return true
+    val language = tag.substringBefore('-')
+    return language in installed
 }
 
-private fun queryBroadcastReceiversFallback(context: Context, installed: MutableSet<String>, onResult: (Set<String>) -> Unit) {
-    val intent = Intent(RecognizerIntent.ACTION_GET_LANGUAGE_DETAILS).apply {
-        setPackage("com.google.android.googlequicksearchbox")
+/**
+ * Reports the downloaded on-device speech recognition packs, or null when this can't be determined
+ * (before Android 13, or when the recognition service doesn't answer). Only the recognizer's own
+ * "installed on device" list counts: system/keyboard languages, the JVM's locales and languages
+ * that are merely downloadable are not installed speech packs.
+ */
+private fun checkInstalledSpeechLanguages(context: Context, onResult: (Set<String>?) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !SpeechRecognizer.isRecognitionAvailable(context)) {
+        onResult(null)
+        return
     }
     try {
-        context.sendOrderedBroadcast(intent, null, object : BroadcastReceiver() {
-            override fun onReceive(c: Context?, i: Intent?) {
-                val extras = getResultExtras(true)
-                if (extras != null) {
-                    val supportedLangs = extras.getStringArrayList(RecognizerIntent.EXTRA_SUPPORTED_LANGUAGES)
-                    supportedLangs?.forEach { lang ->
-                        if (!lang.isNullOrBlank()) {
-                            val tag = lang.replace('_', '-').lowercase()
-                            installed.add(tag)
-                            installed.add(Locale.forLanguageTag(tag).language.lowercase())
-                        }
-                    }
-                    val pref = extras.getString(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE)
-                    if (!pref.isNullOrBlank()) {
-                        val tag = pref.replace('_', '-').lowercase()
-                        installed.add(tag)
-                        installed.add(Locale.forLanguageTag(tag).language.lowercase())
-                    }
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        }
+        recognizer.checkRecognitionSupport(
+            intent,
+            context.mainExecutor,
+            object : RecognitionSupportCallback {
+                override fun onSupportResult(recognitionSupport: RecognitionSupport) {
+                    val installed = recognitionSupport.installedOnDeviceLanguages
+                        .filter { it.isNotBlank() }
+                        .mapTo(HashSet()) { normalizeLanguageTag(it) }
+                    try { recognizer.destroy() } catch (_: Exception) {}
+                    onResult(installed)
                 }
-                onResult(installed)
+
+                override fun onError(error: Int) {
+                    try { recognizer.destroy() } catch (_: Exception) {}
+                    onResult(null)
+                }
             }
-        }, null, Activity.RESULT_OK, null, null)
+        )
     } catch (_: Exception) {
-        onResult(installed)
+        onResult(null)
     }
 }

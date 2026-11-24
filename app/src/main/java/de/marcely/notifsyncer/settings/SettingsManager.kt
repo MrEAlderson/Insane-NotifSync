@@ -9,6 +9,7 @@ import androidx.core.content.edit
 import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.FloatingIconForm
+import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 
 class SettingsManager(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -91,14 +92,13 @@ class SettingsManager(private val context: Context) {
 
     val overlayEnabledFlow = MutableStateFlow(overlayEnabled)
     val overlayIncludeLocalDeviceFlow = MutableStateFlow(overlayIncludeLocalDevice)
-    val overlayHideNonConversationsFlow = MutableStateFlow(overlayHideNonConversations)
     val overlayAutoStartFlow = MutableStateFlow(overlayAutoStart)
     val overlayTypeFilterFlow = MutableStateFlow(overlayTypeFilter)
     val overlayPanelPositionFlow = MutableStateFlow(overlayPanelPosition)
     val overlayPanelSizePercentFlow = MutableStateFlow(overlayPanelSizePercent)
     val overlayPanelMarginDpFlow = MutableStateFlow(overlayPanelMarginDp)
-    val overlaySimpleNotificationCenterFlow = MutableStateFlow(prefs.getBoolean("overlay_simple_notif_center", false))
-    val overlayReplaceTextWithVoiceFlow = MutableStateFlow(prefs.getBoolean("overlay_replace_text_with_voice", false))
+    val overlaySimpleNotificationCenterFlow = MutableStateFlow(prefs.getBoolean("overlay_simple_notif_center", true))
+    val overlayReplaceTextWithVoiceFlow = MutableStateFlow(prefs.getBoolean("overlay_replace_text_with_voice", true))
     val overlaySpeechLanguageFlow = MutableStateFlow(prefs.getString("overlay_speech_language", "") ?: "")
     val overlayTtsVolumeFlow = MutableStateFlow(overlayTtsVolume)
 
@@ -107,14 +107,6 @@ class SettingsManager(private val context: Context) {
         set(value) {
             prefs.edit().putFloat("overlay_tts_volume", value).apply()
             overlayTtsVolumeFlow.value = value
-            _settingsChanged.tryEmit(Unit)
-        }
-
-    var overlayHideNonConversations: Boolean
-        get() = prefs.getBoolean("overlay_hide_non_conversations", true)
-        set(value) {
-            prefs.edit().putBoolean("overlay_hide_non_conversations", value).apply()
-            overlayHideNonConversationsFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
 
@@ -127,7 +119,7 @@ class SettingsManager(private val context: Context) {
         }
 
     var overlaySimpleNotificationCenter: Boolean
-        get() = prefs.getBoolean("overlay_simple_notif_center", false)
+        get() = prefs.getBoolean("overlay_simple_notif_center", true)
         set(value) {
             prefs.edit().putBoolean("overlay_simple_notif_center", value).apply()
             overlaySimpleNotificationCenterFlow.value = value
@@ -135,7 +127,7 @@ class SettingsManager(private val context: Context) {
         }
 
     var overlayReplaceTextWithVoice: Boolean
-        get() = prefs.getBoolean("overlay_replace_text_with_voice", false)
+        get() = prefs.getBoolean("overlay_replace_text_with_voice", true)
         set(value) {
             prefs.edit().putBoolean("overlay_replace_text_with_voice", value).apply()
             overlayReplaceTextWithVoiceFlow.value = value
@@ -173,14 +165,25 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /**
+     * Which notifications the notification center shows. Replaces the former "Notification Types"
+     * choice and the "Hide Non-Conversations" switch; without a stored value it is derived from
+     * those (the switch was on by default, which meant conversations only).
+     */
     var overlayTypeFilter: OverlayTypeFilter
-        get() = try {
-            OverlayTypeFilter.valueOf(prefs.getString("overlay_type_filter", OverlayTypeFilter.ALL.name)!!)
-        } catch (_: Exception) {
-            OverlayTypeFilter.ALL
+        get() {
+            prefs.getString("overlay_content_filter", null)?.let { stored ->
+                return try { OverlayTypeFilter.valueOf(stored) } catch (_: Exception) { OverlayTypeFilter.CONVERSATIONS_ONLY }
+            }
+            if (prefs.getBoolean("overlay_hide_non_conversations", true)) return OverlayTypeFilter.CONVERSATIONS_ONLY
+            return try {
+                OverlayTypeFilter.valueOf(prefs.getString("overlay_type_filter", OverlayTypeFilter.ALL.name)!!)
+            } catch (_: Exception) {
+                OverlayTypeFilter.ALL
+            }
         }
         set(value) {
-            prefs.edit().putString("overlay_type_filter", value.name).apply()
+            prefs.edit().putString("overlay_content_filter", value.name).apply()
             overlayTypeFilterFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
@@ -193,7 +196,7 @@ class SettingsManager(private val context: Context) {
     val overlayDismissOnlyInOverlayFlow = MutableStateFlow(overlayDismissOnlyInOverlay)
 
     var overlayDismissOnlyInOverlay: Boolean
-        get() = prefs.getBoolean("overlay_dismiss_only_in_overlay", false)
+        get() = prefs.getBoolean("overlay_dismiss_only_in_overlay", true)
         set(value) {
             prefs.edit().putBoolean("overlay_dismiss_only_in_overlay", value).apply()
             overlayDismissOnlyInOverlayFlow.value = value
@@ -201,7 +204,65 @@ class SettingsManager(private val context: Context) {
         }
 
     val overlayHeadsUpEnabledFlow = MutableStateFlow(overlayHeadsUpEnabled)
-    val overlayDuckAudioFlow = MutableStateFlow(overlayDuckAudio)
+    val overlayOtherAudioModeFlow = MutableStateFlow(overlayOtherAudioMode)
+    val overlayPanelHeightPercentFlow = MutableStateFlow(overlayPanelHeightPercent)
+    val overlayMaxConversationMessagesFlow = MutableStateFlow(overlayMaxConversationMessages)
+    val overlayCollapsedConversationMessagesFlow = MutableStateFlow(overlayCollapsedConversationMessages)
+    val overlayTapToExpandFlow = MutableStateFlow(overlayTapToExpand)
+
+    /** How many messages of a conversation a collapsed card shows. */
+    var overlayCollapsedConversationMessages: Int
+        get() = prefs.getInt("overlay_collapsed_conversation_messages", 1)
+        set(value) {
+            prefs.edit().putInt("overlay_collapsed_conversation_messages", value).apply()
+            overlayCollapsedConversationMessagesFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Tapping a card expands it (instead of reading it aloud); no long press needed. */
+    var overlayTapToExpand: Boolean
+        get() = prefs.getBoolean("overlay_tap_to_expand", false)
+        set(value) {
+            prefs.edit().putBoolean("overlay_tap_to_expand", value).apply()
+            overlayTapToExpandFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Height of the notification center as a share of the usable screen height. */
+    var overlayPanelHeightPercent: Int
+        get() = prefs.getInt("overlay_panel_height_percent", 100)
+        set(value) {
+            prefs.edit().putInt("overlay_panel_height_percent", value).apply()
+            overlayPanelHeightPercentFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** How many messages of a conversation an expanded card shows. */
+    var overlayMaxConversationMessages: Int
+        get() = prefs.getInt("overlay_max_conversation_messages", 4)
+        set(value) {
+            prefs.edit().putInt("overlay_max_conversation_messages", value).apply()
+            overlayMaxConversationMessagesFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /**
+     * What happens to other audio (music) while messages are read aloud. Defaults from the former
+     * on/off "overlay_duck_audio" switch.
+     */
+    var overlayOtherAudioMode: OverlayOtherAudioMode
+        get() {
+            val stored = prefs.getString("overlay_other_audio_mode", null)
+            if (stored != null) {
+                return try { OverlayOtherAudioMode.valueOf(stored) } catch (_: Exception) { OverlayOtherAudioMode.LOWER }
+            }
+            return if (prefs.getBoolean("overlay_duck_audio", true)) OverlayOtherAudioMode.LOWER else OverlayOtherAudioMode.OFF
+        }
+        set(value) {
+            prefs.edit().putString("overlay_other_audio_mode", value.name).apply()
+            overlayOtherAudioModeFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 
     /** Pop up a banner (Android Auto style heads-up) when a new message arrives while the panel is closed. */
     var overlayHeadsUpEnabled: Boolean
@@ -209,15 +270,6 @@ class SettingsManager(private val context: Context) {
         set(value) {
             prefs.edit().putBoolean("overlay_heads_up_enabled", value).apply()
             overlayHeadsUpEnabledFlow.value = value
-            _settingsChanged.tryEmit(Unit)
-        }
-
-    /** Lower (duck) other audio such as music while messages are read aloud or a voice reply is recorded. */
-    var overlayDuckAudio: Boolean
-        get() = prefs.getBoolean("overlay_duck_audio", true)
-        set(value) {
-            prefs.edit().putBoolean("overlay_duck_audio", value).apply()
-            overlayDuckAudioFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
 

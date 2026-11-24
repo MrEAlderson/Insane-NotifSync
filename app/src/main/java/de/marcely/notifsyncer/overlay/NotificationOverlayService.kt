@@ -45,6 +45,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
+/** How long the floating icon must be held before it can be moved. */
+private const val ICON_DRAG_HOLD_MS = 600L
+
 class NotificationOverlayService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var app: MessengerApp
@@ -60,6 +63,8 @@ class NotificationOverlayService : Service() {
     private lateinit var panelParams: WindowManager.LayoutParams
 
     private var isPanelExpanded by mutableStateOf(false)
+    /** The floating icon is in move mode (after a long press). */
+    private var isIconDragging by mutableStateOf(false)
     private var isPanelAdded = false
 
     private val lifecycleOwner = OverlayLifecycleOwner()
@@ -174,7 +179,8 @@ class NotificationOverlayService : Service() {
                     opacity = opacity,
                     isConnected = isConnected,
                     includeLocalDevice = includeLocalDevice,
-                    form = form
+                    form = form,
+                    isDragging = isIconDragging
                 )
             }
         }
@@ -207,7 +213,12 @@ class NotificationOverlayService : Service() {
                 val notifications by app.overlayManager.filteredNotifications.collectAsStateWithLifecycle()
                 val readMarks by app.overlayManager.readMarks.collectAsStateWithLifecycle()
                 val replyRequest by app.overlayManager.replyRequest.collectAsStateWithLifecycle()
+                val expandRequest by app.overlayManager.expandRequest.collectAsStateWithLifecycle()
                 val pendingDismissals by app.overlayManager.pendingDismissals.collectAsStateWithLifecycle()
+                val notSeen by app.overlayManager.notSeenConversations.collectAsStateWithLifecycle()
+                val maxConversationMessages by app.settingsManager.overlayMaxConversationMessagesFlow.collectAsStateWithLifecycle()
+                val collapsedConversationMessages by app.settingsManager.overlayCollapsedConversationMessagesFlow.collectAsStateWithLifecycle()
+                val tapToExpand by app.settingsManager.overlayTapToExpandFlow.collectAsStateWithLifecycle()
                 val panelPosition by app.settingsManager.overlayPanelPositionFlow.collectAsStateWithLifecycle()
                 val swipeToClose by app.settingsManager.overlaySwipeToCloseEnabledFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
@@ -230,9 +241,14 @@ class NotificationOverlayService : Service() {
                     panelPosition = panelPosition,
                     notifications = notifications,
                     readMarks = readMarks,
-                    isUnread = { item, marks -> app.overlayManager.isUnread(item, marks) },
+                    isUnread = { item, marks -> app.overlayManager.isUnread(item, marks, notSeen) },
+                    maxConversationMessages = maxConversationMessages,
+                    collapsedConversationMessages = collapsedConversationMessages,
+                    tapToExpand = tapToExpand,
                     replyRequestKey = replyRequest,
                     onReplyRequestHandled = { app.overlayManager.consumeReplyRequest(it) },
+                    expandRequestKey = expandRequest,
+                    onExpandRequestHandled = { app.overlayManager.consumeExpandRequest(it) },
                     pendingDismissCount = pendingDismissals.size,
                     onUndoDismiss = { app.overlayManager.undoDismiss() },
                     isConnected = isConnected,
@@ -272,19 +288,27 @@ class NotificationOverlayService : Service() {
                 val replaceTextWithVoice by app.settingsManager.overlayReplaceTextWithVoiceFlow.collectAsStateWithLifecycle()
                 val speechLanguages by app.settingsManager.overlaySpeechLanguagesFlow.collectAsStateWithLifecycle()
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
+                val headsUpTapToExpand by app.settingsManager.overlayTapToExpandFlow.collectAsStateWithLifecycle()
 
                 AndroidAutoHeadsUp(
                     item = headsUp,
                     replaceTextWithVoice = replaceTextWithVoice,
                     speechLanguages = speechLanguages,
                     ttsVolume = ttsVolume,
+                    tapToExpand = headsUpTapToExpand,
                     onHide = { app.overlayManager.dismissHeadsUp() },
-                    onOpen = {
+                    onOpen = { item ->
+                        removeHeadsUpWindowNow()
+                        // Show this conversation expanded in the notification center.
+                        app.overlayManager.requestExpand(item)
                         app.overlayManager.dismissHeadsUp()
                         togglePanel(true)
                     },
                     onTypedReply = { item ->
                         // The banner can't take keyboard input: continue the reply in the panel.
+                        // The banner goes away at once, so its exit animation doesn't overlap the
+                        // panel sliding in.
+                        removeHeadsUpWindowNow()
                         app.overlayManager.requestReply(item)
                         app.overlayManager.dismissHeadsUp()
                         togglePanel(true)
@@ -297,7 +321,7 @@ class NotificationOverlayService : Service() {
 
     private fun buildHeadsUpParams(): WindowManager.LayoutParams {
         val density = resources.displayMetrics.density
-        val screenWidth = resources.displayMetrics.widthPixels
+        val screenWidth = usableScreenSize().first
         val marginPx = (app.settingsManager.overlayPanelMarginDp * density).toInt()
         val widthPx = (screenWidth - 2 * marginPx).coerceAtMost((480 * density).toInt())
 
@@ -331,6 +355,16 @@ class NotificationOverlayService : Service() {
         }
     }
 
+    private fun removeHeadsUpWindowNow() {
+        headsUpRemoveJob?.cancel()
+        headsUpRemoveJob = null
+        if (!isHeadsUpAdded) return
+        try {
+            windowManager.removeViewImmediate(headsUpComposeView)
+        } catch (_: Exception) {}
+        isHeadsUpAdded = false
+    }
+
     /** Removes the banner window once its exit animation has played. */
     private fun scheduleHeadsUpWindowRemoval() {
         if (!isHeadsUpAdded) return
@@ -346,30 +380,56 @@ class NotificationOverlayService : Service() {
         }
     }
 
+    /**
+     * Width and height an overlay window can actually use. The window is laid out inside the system
+     * bars (status bar, navigation bar, cutout), so the raw display size would push the panel's
+     * bottom off screen.
+     */
+    private fun usableScreenSize(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = windowManager.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
+            )
+            return Pair(
+                metrics.bounds.width() - insets.left - insets.right,
+                metrics.bounds.height() - insets.top - insets.bottom
+            )
+        }
+        // Before Android 11, heightPixels already excludes the navigation bar but not the status bar.
+        @Suppress("DiscouragedApi", "InternalInsetResource")
+        val statusBarId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBar = if (statusBarId > 0) resources.getDimensionPixelSize(statusBarId) else 0
+        return Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels - statusBar)
+    }
+
     private fun setupPanelParams() {
         val density = resources.displayMetrics.density
-        val screenWidth = resources.displayMetrics.widthPixels
-        val screenHeight = resources.displayMetrics.heightPixels
+        val (screenWidth, screenHeight) = usableScreenSize()
 
         val percent = app.settingsManager.overlayPanelSizePercent / 100f
+        val heightPercent = app.settingsManager.overlayPanelHeightPercent.coerceIn(30, 100) / 100f
         val marginDp = app.settingsManager.overlayPanelMarginDp
         val marginPx = (marginDp * density).toInt()
 
         val maxWidthPx = screenWidth - (2 * marginPx)
         val maxHeightPx = screenHeight - (2 * marginPx)
 
-        // Android Auto style rail: full screen height at the left or right edge. The size setting
-        // sets the width (as a share of the screen), capped so cards keep a readable width.
+        // Android Auto style rail at the left or right edge. Width is a share of the screen, capped
+        // so cards keep a readable width; height is a share of the usable screen height.
         val maxRailWidthPx = (520 * density).toInt()
         val widthPx = (screenWidth * percent).toInt()
             .coerceAtMost(maxRailWidthPx)
             .coerceIn(200, maxWidthPx.coerceAtLeast(200))
-        val heightPx = maxHeightPx.coerceAtLeast(250)
+        val heightPx = (maxHeightPx * heightPercent).toInt().coerceIn(250, maxHeightPx.coerceAtLeast(250))
 
+        // With less than full height, the top/bottom part of the position applies again.
         val position = app.settingsManager.overlayPanelPosition
         val gravityFlags = when (position) {
-            OverlayPanelPosition.BOTTOM_RIGHT, OverlayPanelPosition.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
-            OverlayPanelPosition.BOTTOM_LEFT, OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            OverlayPanelPosition.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
+            OverlayPanelPosition.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+            OverlayPanelPosition.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            OverlayPanelPosition.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
         }
 
         panelParams = WindowManager.LayoutParams(
@@ -484,46 +544,96 @@ class NotificationOverlayService : Service() {
         }
     }
 
+    /**
+     * Tap toggles the panel. Moving the icon needs a long press first (with a short vibration),
+     * so it can't be dragged away by accident; moving without holding does nothing.
+     */
     private fun setupDragTouchListener(view: View, params: WindowManager.LayoutParams) {
         var initialTouchX = 0f
         var initialTouchY = 0f
         var initialX = 0
         var initialY = 0
+        var lastRawX = 0f
+        var lastRawY = 0f
+        var dragMode = false
+        var movedBeforeHold = false
         val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        val handler = android.os.Handler(mainLooper)
+
+        val enterDragMode = Runnable {
+            dragMode = true
+            // Continue from where the finger is now, so the icon doesn't jump.
+            initialTouchX = lastRawX
+            initialTouchY = lastRawY
+            initialX = params.x
+            initialY = params.y
+            @Suppress("DEPRECATION")
+            view.performHapticFeedback(
+                android.view.HapticFeedbackConstants.LONG_PRESS,
+                android.view.HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+            )
+            isIconDragging = true
+        }
+
+        fun endGesture() {
+            handler.removeCallbacks(enterDragMode)
+            dragMode = false
+            isIconDragging = false
+        }
 
         view.setOnTouchListener { _, event ->
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
+                    lastRawX = event.rawX
+                    lastRawY = event.rawY
                     initialX = params.x
                     initialY = params.y
+                    dragMode = false
+                    movedBeforeHold = false
+                    handler.postDelayed(enterDragMode, ICON_DRAG_HOLD_MS)
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - initialTouchX).toInt()
-                    val dy = (event.rawY - initialTouchY).toInt()
-                    params.x = initialX + dx
-                    params.y = initialY + dy
-                    try {
-                        windowManager.updateViewLayout(view, params)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
+                    lastRawX = event.rawX
+                    lastRawY = event.rawY
+                    if (dragMode) {
+                        params.x = initialX + (event.rawX - initialTouchX).toInt()
+                        params.y = initialY + (event.rawY - initialTouchY).toInt()
+                        try {
+                            windowManager.updateViewLayout(view, params)
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    } else if (!movedBeforeHold && hypot(event.rawX - initialTouchX, event.rawY - initialTouchY) > touchSlop) {
+                        // Moved before the hold completed: neither a tap nor a drag.
+                        movedBeforeHold = true
+                        handler.removeCallbacks(enterDragMode)
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    val dist = hypot(event.rawX - initialTouchX, event.rawY - initialTouchY)
-                    if (dist < touchSlop) {
-                        // Treat as Tap / Click -> Toggle Panel!
-                        togglePanel()
-                    } else {
+                    val wasDragging = dragMode
+                    endGesture()
+                    if (wasDragging) {
                         // Save new position permanently
                         app.settingsManager.overlayIconX = params.x
                         app.settingsManager.overlayIconY = params.y
+                    } else if (!movedBeforeHold) {
+                        togglePanel()
                     }
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    if (dragMode) {
+                        app.settingsManager.overlayIconX = params.x
+                        app.settingsManager.overlayIconY = params.y
+                    }
+                    endGesture()
                     true
                 }
 

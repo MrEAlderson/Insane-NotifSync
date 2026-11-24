@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +71,12 @@ fun AndroidAutoOverlayView(
     isUnread: (OverlayNotificationItem, Map<String, Long>) -> Boolean = { _, _ -> true },
     replyRequestKey: String? = null,
     onReplyRequestHandled: (String) -> Unit = {},
+    expandRequestKey: String? = null,
+    onExpandRequestHandled: (String) -> Unit = {},
     pendingDismissCount: Int = 0,
+    maxConversationMessages: Int = 4,
+    collapsedConversationMessages: Int = 1,
+    tapToExpand: Boolean = false,
     onUndoDismiss: () -> Unit = {},
     isConnected: Boolean = true,
     includeLocalDevice: Boolean = false,
@@ -96,6 +102,28 @@ fun AndroidAutoOverlayView(
     }
 
     val fromLeft = panelPosition == OverlayPanelPosition.BOTTOM_LEFT || panelPosition == OverlayPanelPosition.TOP_LEFT
+
+    val listState = rememberLazyListState()
+    // A reply requested from the heads-up starts only once the panel finished sliding in and the
+    // conversation is scrolled into view; starting it mid-animation made the panel jump.
+    var readyReplyKey by remember { mutableStateOf<String?>(null) }
+
+    // Opened from the heads-up: scroll to that conversation; its card expands itself.
+    LaunchedEffect(expandRequestKey, isVisible) {
+        val key = expandRequestKey ?: return@LaunchedEffect
+        if (!isVisible) return@LaunchedEffect
+        val index = notifications.indexOfFirst { it.getConversationKey() == key }
+        if (index >= 0) listState.scrollToItem(index)
+    }
+    LaunchedEffect(replyRequestKey, isVisible) {
+        readyReplyKey = null
+        val key = replyRequestKey ?: return@LaunchedEffect
+        if (!isVisible) return@LaunchedEffect
+        delay(350)
+        val index = notifications.indexOfFirst { it.getConversationKey() == key }
+        if (index >= 0) listState.animateScrollToItem(index)
+        readyReplyKey = key
+    }
 
     val animOffsetX = remember { Animatable(0f) }
     val animOffsetY = remember { Animatable(0f) }
@@ -202,6 +230,7 @@ fun AndroidAutoOverlayView(
                     } else {
                         CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
                             LazyColumn(
+                                state = listState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -216,8 +245,13 @@ fun AndroidAutoOverlayView(
                                             replaceTextWithVoice = replaceTextWithVoice,
                                             speechLanguages = speechLanguages,
                                             ttsVolume = ttsVolume,
-                                            autoStartReply = replyRequestKey == conversationKey,
+                                            autoStartReply = readyReplyKey == conversationKey,
+                                            maxMessages = maxConversationMessages,
+                                            collapsedMessages = collapsedConversationMessages,
+                                            tapToExpand = tapToExpand,
                                             onReplyStarted = { onReplyRequestHandled(conversationKey) },
+                                            autoExpand = isVisible && expandRequestKey == conversationKey,
+                                            onExpandHandled = { onExpandRequestHandled(conversationKey) },
                                             onDismiss = { onDismissItem(item) },
                                             onInputFocusChanged = onInputFocusChanged
                                         )

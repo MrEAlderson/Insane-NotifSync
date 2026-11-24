@@ -6,12 +6,13 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 
 /**
  * Audio focus for the overlay's voice features, like Android Auto: other audio (music, podcasts)
  * is ducked while a message is read aloud and paused while a voice reply is recorded, so the
  * recognizer doesn't hear it. Several holders (TTS, recognizer) can hold focus at once; it is
- * released when the last one lets go. Disabled by the "Lower Other Audio" setting.
+ * released when the last one lets go. Controlled by the "Other Audio While Speaking" setting.
  */
 object OverlayAudioFocus {
     enum class Mode(val focusGain: Int) {
@@ -26,16 +27,18 @@ object OverlayAudioFocus {
     private var request: AudioFocusRequest? = null
     private val listener = AudioManager.OnAudioFocusChangeListener { }
 
-    private fun isEnabled(): Boolean = try {
-        MessengerApp.instance.settingsManager.overlayDuckAudio
+    private fun otherAudioMode(): OverlayOtherAudioMode = try {
+        MessengerApp.instance.settingsManager.overlayOtherAudioMode
     } catch (_: Exception) {
-        true
+        OverlayOtherAudioMode.LOWER
     }
 
     @Synchronized
     fun acquire(context: Context, holder: String, mode: Mode) {
-        if (!isEnabled()) return
-        holders[holder] = mode
+        val setting = otherAudioMode()
+        if (setting == OverlayOtherAudioMode.OFF) return
+        // "Pause" also pauses other audio during read-outs instead of lowering it.
+        holders[holder] = if (setting == OverlayOtherAudioMode.PAUSE) Mode.EXCLUSIVE else mode
         val wanted = if (holders.values.any { it == Mode.EXCLUSIVE }) Mode.EXCLUSIVE else Mode.DUCK
         if (heldMode == wanted) return
         // Switching DUCK <-> EXCLUSIVE needs a new request.

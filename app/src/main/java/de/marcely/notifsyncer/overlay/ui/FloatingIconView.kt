@@ -27,6 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -45,8 +48,15 @@ fun FloatingIconView(
     isConnected: Boolean = true,
     includeLocalDevice: Boolean = false,
     form: FloatingIconForm = FloatingIconForm.CIRCLE,
+    isDragging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    // Grows a little while it can be moved, so it's clear the long press worked.
+    val dragScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
+        label = "dragScale"
+    )
     val sizeDp = iconSizeDp.coerceIn(36, 200).dp
     val badgeSizeDp = (sizeDp.value * 0.42f).coerceIn(18f, 36f).dp
 
@@ -75,7 +85,8 @@ fun FloatingIconView(
         modifier = modifier
             .size(sizeDp + 8.dp)
             .padding(4.dp)
-            .alpha(opacity.coerceIn(0.1f, 1.0f))
+            .scale(dragScale)
+            .alpha(if (isDragging) 1f else opacity.coerceIn(0.1f, 1.0f))
     ) {
         // Main Bell / Disconnected Icon Surface
         Box(

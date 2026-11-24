@@ -4,9 +4,14 @@ import android.graphics.drawable.Drawable
 import android.service.notification.StatusBarNotification
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 
+/** Which notifications the notification center shows. */
 enum class OverlayTypeFilter {
+    /** Everything. */
     ALL,
-    MESSAGES_SOCIAL_ONLY
+    /** Conversations plus social-media notifications (likes, follows, posts, ...). */
+    MESSAGES_SOCIAL_ONLY,
+    /** Only conversations (chats), like Android Auto. */
+    CONVERSATIONS_ONLY
 }
 
 enum class OverlayPanelPosition {
@@ -21,6 +26,16 @@ enum class OverlayPanelSize {
     MEDIUM,
     LARGE,
     EXTRA_LARGE
+}
+
+/** What happens to other audio (music) while the overlay speaks or listens. */
+enum class OverlayOtherAudioMode {
+    /** Leave other audio alone. */
+    OFF,
+    /** Lower other audio while reading aloud (Android's fixed duck level); pause it while dictating. */
+    LOWER,
+    /** Pause other audio while reading aloud and while dictating. */
+    PAUSE
 }
 
 enum class FloatingIconForm {
