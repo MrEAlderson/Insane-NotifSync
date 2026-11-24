@@ -230,7 +230,8 @@ fun AndroidAutoOverlayView(
                             onOpenNotificationSettings = onOpenNotificationSettings
                         )
                     } else {
-                        if (!isConnected && !hasLocalNetwork) {
+                        // Not with this phone's notifications included: they work without a network.
+                        if (!isConnected && !hasLocalNetwork && !includeLocalDevice) {
                             AndroidAutoNoNetworkBanner(
                                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
                             )

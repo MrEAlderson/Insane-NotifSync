@@ -260,7 +260,7 @@ class VoiceReplyController(
             Phase.DICTATING -> {
                 val message = best.ifBlank { transcript }
                 when {
-                    message.isNotBlank() -> confirm(replaceSpokenEmojis(message))
+                    message.isNotBlank() -> confirm(replaceSpokenEmojis(message, languages))
                     !askAgain(s, yesNo = false) -> cancel()
                 }
             }
@@ -337,7 +337,7 @@ class VoiceReplyController(
                 isTranscribing = true
             }
             override fun onPartial(text: String) {
-                if (session == s && phase == Phase.DICTATING) transcript = replaceSpokenEmojis(text)
+                if (session == s && phase == Phase.DICTATING) transcript = replaceSpokenEmojis(text, languages)
             }
             override fun onResults(alternatives: List<String>) {
                 if (session == s) isTranscribing = false

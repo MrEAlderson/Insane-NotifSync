@@ -80,8 +80,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _overlayAutoStart = MutableStateFlow(app.settingsManager.overlayAutoStart)
     val overlayAutoStart = _overlayAutoStart.asStateFlow()
 
-    private val _overlayTypeFilter = MutableStateFlow(app.settingsManager.overlayTypeFilter)
-    val overlayTypeFilter = _overlayTypeFilter.asStateFlow()
 
     private val _overlayIconSizeDp = MutableStateFlow(app.settingsManager.overlayIconSizeDp)
     val overlayIconSizeDp = _overlayIconSizeDp.asStateFlow()
@@ -138,6 +136,111 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _overlayTtsVolume = MutableStateFlow(app.settingsManager.overlayTtsVolume)
     val overlayTtsVolume = _overlayTtsVolume.asStateFlow()
+    val overlayTtsSpeechRate = app.settingsManager.overlayTtsSpeechRateFlow.asStateFlow()
+    val overlaySoundEnabled = app.settingsManager.overlaySoundEnabledFlow.asStateFlow()
+    val overlaySoundVolume = app.settingsManager.overlaySoundVolumeFlow.asStateFlow()
+    val overlaySoundChannel = app.settingsManager.overlaySoundChannelFlow.asStateFlow()
+    val overlayTtsChannel = app.settingsManager.overlayTtsChannelFlow.asStateFlow()
+    val overlayTtsVoice = app.settingsManager.overlayTtsVoiceFlow.asStateFlow()
+
+    fun setOverlayTtsChannel(channel: de.marcely.notifsyncer.overlay.OverlaySoundChannel) {
+        app.settingsManager.overlayTtsChannel = channel
+    }
+
+    fun setOverlayTtsVoice(name: String) {
+        app.settingsManager.overlayTtsVoice = name
+    }
+
+    fun setOverlaySoundEnabled(enabled: Boolean) {
+        app.settingsManager.overlaySoundEnabled = enabled
+    }
+
+    fun setOverlaySoundVolume(volume: Float) {
+        app.settingsManager.overlaySoundVolume = volume
+    }
+
+    fun setOverlaySoundChannel(channel: de.marcely.notifsyncer.overlay.OverlaySoundChannel) {
+        app.settingsManager.overlaySoundChannel = channel
+    }
+
+    /**
+     * Reads settings from [uri] and, if that worked, restarts the app with them. Returns the
+     * error message for the UI, or nothing on success (the process is replaced).
+     */
+    fun importSettings(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    val json = app.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                        ?: return@withContext "Couldn't read the file"
+                    app.settingsManager.importJson(json)
+                    null
+                } catch (e: IllegalArgumentException) {
+                    e.message ?: "Not a settings file"
+                } catch (e: Exception) {
+                    android.util.Log.e("MainViewModel", "Settings import failed", e)
+                    "Couldn't read the file"
+                }
+            }
+            if (error != null) {
+                _uiFeedback.emit(error)
+            } else {
+                restartApp()
+            }
+        }
+    }
+
+    /**
+     * After an import (file or Google Drive): the backup holds the choice of speech engine, not its
+     * model. If an on-device engine is selected and its model is missing here, download it.
+     */
+    private fun redownloadSpeechModelAfterImport() {
+        val settings = app.settingsManager
+        if (!settings.consumeModelRedownloadAfterImport()) return
+        if (!settings.overlayReplaceTextWithVoice) return
+        val model = de.marcely.notifsyncer.overlay.stt.SpeechModel.forEngine(settings.overlaySpeechEngine, settings.overlayWhisperModel) ?: return
+        if (app.speechModelManager.isUsable(model)) return
+        app.speechModelManager.download(model)
+        viewModelScope.launch {
+            _uiFeedback.emit("Downloading the speech model again (see Voice & Speech)")
+        }
+    }
+
+    /** Writes all settings to [uri], a file the user picked (any storage, Google Drive included). */
+    fun exportSettings(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { writeSettings(uri) }
+            _uiFeedback.emit(if (ok) "Settings exported" else "Couldn't write the file")
+        }
+    }
+
+    /**
+     * Writes the settings, replacing the file's content. "wt" (truncate) isn't offered by every
+     * provider; cloud providers treat plain "w" as replacing the whole file.
+     */
+    private fun writeSettings(uri: android.net.Uri): Boolean {
+        val bytes = app.settingsManager.exportJson().toByteArray()
+        for (mode in listOf("wt", "w")) {
+            try {
+                val written = app.contentResolver.openOutputStream(uri, mode)?.use { it.write(bytes) } != null
+                if (written) return true
+            } catch (e: Exception) {
+                android.util.Log.w("MainViewModel", "Writing the backup with mode '$mode' failed", e)
+            }
+        }
+        return false
+    }
+
+    /** Starts the app fresh, so every part (overlay, sync) runs with the imported settings. */
+    private fun restartApp() {
+        val launch = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
+        app.startActivity(android.content.Intent.makeRestartActivityTask(launch.component))
+        Runtime.getRuntime().exit(0)
+    }
+
+    fun setOverlayTtsSpeechRate(rate: Float) {
+        app.settingsManager.overlayTtsSpeechRate = rate
+    }
 
     private val _destinationSharingEnabled = MutableStateFlow(app.settingsManager.destinationSharingEnabled)
     val destinationSharingEnabled = _destinationSharingEnabled.asStateFlow()
@@ -179,6 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshAuthorizedDevices()
+        redownloadSpeechModelAfterImport()
 
         // Covers every change, including ones made by the peer (Deauthorize, SyncSettings) or
         // while the engine is being torn down, when engine events no longer reach us.
@@ -390,9 +494,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.overlayManager.checkConsistency()
     }
 
-    fun setOverlayTypeFilter(filter: OverlayTypeFilter) {
-        app.settingsManager.overlayTypeFilter = filter
-        _overlayTypeFilter.value = filter
+    val overlayContentTypes = app.settingsManager.overlayContentTypesFlow.asStateFlow()
+
+    fun setOverlayContentType(type: de.marcely.notifsyncer.overlay.OverlayContentType, shown: Boolean) {
+        val current = app.settingsManager.overlayContentTypes
+        app.settingsManager.overlayContentTypes = if (shown) current + type else current - type
         app.overlayManager.checkConsistency()
     }
 
@@ -443,6 +549,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOverlayHeadsUpEnabled(enabled: Boolean) {
         app.settingsManager.overlayHeadsUpEnabled = enabled
+    }
+
+    val overlayCloseOnOutsideTap = app.settingsManager.overlayCloseOnOutsideTapFlow.asStateFlow()
+
+    fun setOverlayCloseOnOutsideTap(enabled: Boolean) {
+        app.settingsManager.overlayCloseOnOutsideTap = enabled
+    }
+
+    val overlayClockHeadsUpEnabled = app.settingsManager.overlayClockHeadsUpEnabledFlow.asStateFlow()
+
+    fun setOverlayClockHeadsUpEnabled(enabled: Boolean) {
+        app.settingsManager.overlayClockHeadsUpEnabled = enabled
     }
 
     fun setOverlayOtherAudioMode(mode: de.marcely.notifsyncer.overlay.OverlayOtherAudioMode) {

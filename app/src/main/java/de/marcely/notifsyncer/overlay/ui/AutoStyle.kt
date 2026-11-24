@@ -122,8 +122,34 @@ internal fun AutoActionButton(
     contentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null
+    leading: (@Composable () -> Unit)? = null,
+    /**
+     * Show only the text, and switch to only the [icon] when the text doesn't fit (narrow
+     * banners), instead of an icon plus a cut-off text.
+     */
+    textOrIcon: Boolean = false
 ) {
+    if (textOrIcon && icon != null && leading == null) {
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
+            shape = RoundedCornerShape(26.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = modifier.height(52.dp)
+        ) {
+            androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                val style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val textWidth = remember(text, measurer) { measurer.measure(text, style, maxLines = 1).size.width }
+                if (textWidth <= constraints.maxWidth) {
+                    Text(text = text, style = style, maxLines = 1)
+                } else {
+                    Icon(imageVector = icon, contentDescription = text, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        return
+    }
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),

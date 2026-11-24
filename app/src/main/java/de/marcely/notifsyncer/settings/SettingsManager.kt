@@ -10,6 +10,7 @@ import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
+import de.marcely.notifsyncer.overlay.OverlaySoundChannel
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.WhisperModelSize
 
@@ -17,6 +18,9 @@ class SettingsManager(private val context: Context) {
     companion object {
         /** The floating icon's background color until the user picks another. */
         const val DEFAULT_ICON_BG_COLOR = "#1C1E26"
+
+        /** Marks an exported settings file (see exportJson). */
+        private const val EXPORT_FORMAT = "insane-notif-sync-settings"
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -132,6 +136,39 @@ class SettingsManager(private val context: Context) {
     val overlayIncludeLocalDeviceFlow = MutableStateFlow(overlayIncludeLocalDevice)
     val overlayAutoStartFlow = MutableStateFlow(overlayAutoStart)
     val overlayTypeFilterFlow = MutableStateFlow(overlayTypeFilter)
+
+    /**
+     * Kinds of notifications the notification center shows. Without a stored value it follows the
+     * former single choice ([overlayTypeFilter]), with timers and alarms added.
+     */
+    val overlayContentTypesFlow = MutableStateFlow(overlayContentTypes)
+
+    var overlayContentTypes: Set<de.marcely.notifsyncer.overlay.OverlayContentType>
+        get() {
+            val stored = prefs.getString("overlay_content_types", null)
+            if (stored != null) {
+                return stored.split(',').mapNotNullTo(LinkedHashSet()) { name ->
+                    de.marcely.notifsyncer.overlay.OverlayContentType.entries.firstOrNull { it.name == name.trim() }
+                }
+            }
+            return when (overlayTypeFilter) {
+                OverlayTypeFilter.ALL -> de.marcely.notifsyncer.overlay.OverlayContentType.entries.toSet()
+                OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> setOf(
+                    de.marcely.notifsyncer.overlay.OverlayContentType.CONVERSATIONS,
+                    de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS
+                )
+                OverlayTypeFilter.CONVERSATIONS_ONLY -> setOf(
+                    de.marcely.notifsyncer.overlay.OverlayContentType.CONVERSATIONS,
+                    de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS
+                )
+            }
+        }
+        set(value) {
+            if (value == overlayContentTypes && prefs.contains("overlay_content_types")) return
+            prefs.edit().putString("overlay_content_types", value.joinToString(",") { it.name }).apply()
+            overlayContentTypesFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
     val overlayPanelPositionFlow = MutableStateFlow(overlayPanelPosition)
     val overlayPanelSizePercentFlow = MutableStateFlow(overlayPanelSizePercent)
     val overlayPanelMarginDpFlow = MutableStateFlow(overlayPanelMarginDp)
@@ -139,6 +176,153 @@ class SettingsManager(private val context: Context) {
     val overlayReplaceTextWithVoiceFlow = MutableStateFlow(prefs.getBoolean("overlay_replace_text_with_voice", true))
     val overlaySpeechLanguageFlow = MutableStateFlow(prefs.getString("overlay_speech_language", "") ?: "")
     val overlayTtsVolumeFlow = MutableStateFlow(overlayTtsVolume)
+
+    /** The short tones when the microphone opens and closes for a voice reply. */
+    val overlaySoundEnabledFlow = MutableStateFlow(prefs.getBoolean("overlay_sound_enabled", true))
+
+    var overlaySoundEnabled: Boolean
+        get() = prefs.getBoolean("overlay_sound_enabled", true)
+        set(value) {
+            if (value == overlaySoundEnabled) return
+            prefs.edit().putBoolean("overlay_sound_enabled", value).apply()
+            overlaySoundEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Loudness of those tones; 1.0 is how loud they always were. */
+    val overlaySoundVolumeFlow = MutableStateFlow(prefs.getFloat("overlay_sound_volume", 1f))
+
+    var overlaySoundVolume: Float
+        get() = prefs.getFloat("overlay_sound_volume", 1f)
+        set(value) {
+            if (value == overlaySoundVolume) return
+            prefs.edit().putFloat("overlay_sound_volume", value).apply()
+            overlaySoundVolumeFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    val overlaySoundChannelFlow = MutableStateFlow(overlaySoundChannel)
+
+    /** Audio stream messages are read aloud on (Voice = navigation guidance, as before). */
+    val overlayTtsChannelFlow = MutableStateFlow(overlayTtsChannel)
+
+    var overlayTtsChannel: OverlaySoundChannel
+        get() = enumOrDefault(prefs.getString("overlay_tts_channel", null), OverlaySoundChannel.NAVIGATION)
+        set(value) {
+            if (value == overlayTtsChannel) return
+            prefs.edit().putString("overlay_tts_channel", value.name).apply()
+            overlayTtsChannelFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Name of the text-to-speech voice for reading aloud; empty = the engine's default for the language. */
+    val overlayTtsVoiceFlow = MutableStateFlow(prefs.getString("overlay_tts_voice", "") ?: "")
+
+    var overlayTtsVoice: String
+        get() = prefs.getString("overlay_tts_voice", "") ?: ""
+        set(value) {
+            if (value == overlayTtsVoice) return
+            prefs.edit().putString("overlay_tts_voice", value).apply()
+            overlayTtsVoiceFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    var overlaySoundChannel: OverlaySoundChannel
+        get() = enumOrDefault(prefs.getString("overlay_sound_channel", null), OverlaySoundChannel.NOTIFICATION)
+        set(value) {
+            if (value == overlaySoundChannel) return
+            prefs.edit().putString("overlay_sound_channel", value.name).apply()
+            overlaySoundChannelFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    // ---- Export / import ---------------------------------------------------------------------
+
+    /**
+     * All settings as JSON, for a backup file. Pairings and this device's identity live in other
+     * stores and are deliberately not part of it (restoring them elsewhere would break pairing).
+     */
+    fun exportJson(): String {
+        val values = org.json.JSONObject()
+        for ((key, value) in prefs.all) {
+            val entry = org.json.JSONObject()
+            when (value) {
+                is Boolean -> entry.put("type", "boolean").put("value", value)
+                is Int -> entry.put("type", "int").put("value", value)
+                is Long -> entry.put("type", "long").put("value", value)
+                is Float -> entry.put("type", "float").put("value", value.toDouble())
+                is String -> entry.put("type", "string").put("value", value)
+                is Set<*> -> entry.put("type", "stringSet").put("value", org.json.JSONArray(value.map { it.toString() }))
+                else -> continue
+            }
+            values.put(key, entry)
+        }
+        return org.json.JSONObject()
+            .put("format", EXPORT_FORMAT)
+            .put("version", 1)
+            .put("exportedAt", System.currentTimeMillis())
+            .put("settings", values)
+            .toString(2)
+    }
+
+    /**
+     * Replaces all settings with those in [json] (from [exportJson]) and returns how many were
+     * read. Written synchronously; the caller restarts the app so every part picks them up.
+     * Throws IllegalArgumentException if it isn't such a file.
+     */
+    fun importJson(json: String): Int {
+        val root = try {
+            org.json.JSONObject(json)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("Not a settings file")
+        }
+        if (root.optString("format") != EXPORT_FORMAT) throw IllegalArgumentException("Not a settings file of this app")
+        val values = root.optJSONObject("settings") ?: throw IllegalArgumentException("The file contains no settings")
+        val editor = prefs.edit().clear()
+        var count = 0
+        for (key in values.keys()) {
+            val entry = values.optJSONObject(key) ?: continue
+            when (entry.optString("type")) {
+                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
+                "int" -> editor.putInt(key, entry.getInt("value"))
+                "long" -> editor.putLong(key, entry.getLong("value"))
+                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
+                "string" -> editor.putString(key, entry.getString("value"))
+                "stringSet" -> {
+                    val array = entry.getJSONArray("value")
+                    editor.putStringSet(key, (0 until array.length()).mapTo(HashSet()) { array.getString(it) })
+                }
+                else -> continue
+            }
+            count++
+        }
+        editor.commit()
+        // The speech model isn't in the backup: fetch it once the app runs with these settings.
+        importState.edit().putBoolean("redownload_speech_model", true).commit()
+        return count
+    }
+
+    /** Kept apart from the settings, so it's neither exported nor replaced by an import. */
+    private val importState get() = context.getSharedPreferences("import_state", Context.MODE_PRIVATE)
+
+    /** True once after an import (see [importJson]): the selected speech model should be downloaded. */
+    fun consumeModelRedownloadAfterImport(): Boolean {
+        if (!importState.getBoolean("redownload_speech_model", false)) return false
+        importState.edit().remove("redownload_speech_model").apply()
+        return true
+    }
+
+    /** Speed of messages read aloud: 1.0 is Android's normal rate; 1.2 was the fixed rate before. */
+    val overlayTtsSpeechRateFlow = MutableStateFlow(prefs.getFloat("overlay_tts_speech_rate", 1.2f))
+
+    var overlayTtsSpeechRate: Float
+        get() = prefs.getFloat("overlay_tts_speech_rate", 1.2f)
+        set(value) {
+            if (value == overlayTtsSpeechRate) return
+            prefs.edit().putFloat("overlay_tts_speech_rate", value).apply()
+            overlayTtsSpeechRateFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 
     var overlayTtsVolume: Float
         get() = prefs.getFloat("overlay_tts_volume", 1.5f)
@@ -384,6 +568,30 @@ class SettingsManager(private val context: Context) {
         }
 
     /** Pop up a banner (Android Auto style heads-up) when a new message arrives while the panel is closed. */
+    /** Pop-up when an alarm goes off or a timer runs out (shown only with Timers & Alarms on). */
+    val overlayClockHeadsUpEnabledFlow = MutableStateFlow(prefs.getBoolean("overlay_clock_heads_up_enabled", true))
+
+    var overlayClockHeadsUpEnabled: Boolean
+        get() = prefs.getBoolean("overlay_clock_heads_up_enabled", true)
+        set(value) {
+            if (value == overlayClockHeadsUpEnabled) return
+            prefs.edit().putBoolean("overlay_clock_heads_up_enabled", value).apply()
+            overlayClockHeadsUpEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** A tap outside the open notification center closes it. */
+    val overlayCloseOnOutsideTapFlow = MutableStateFlow(prefs.getBoolean("overlay_close_on_outside_tap", true))
+
+    var overlayCloseOnOutsideTap: Boolean
+        get() = prefs.getBoolean("overlay_close_on_outside_tap", true)
+        set(value) {
+            if (value == overlayCloseOnOutsideTap) return
+            prefs.edit().putBoolean("overlay_close_on_outside_tap", value).apply()
+            overlayCloseOnOutsideTapFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var overlayHeadsUpEnabled: Boolean
         get() = prefs.getBoolean("overlay_heads_up_enabled", true)
         set(value) {

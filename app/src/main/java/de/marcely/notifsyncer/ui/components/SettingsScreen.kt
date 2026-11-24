@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import de.marcely.notifsyncer.overlay.NotificationOverlayService
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
+import de.marcely.notifsyncer.ui.components.settings.BackupSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.DestinationSharingSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.HotspotSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.OverlaySettingsHub
@@ -344,6 +345,12 @@ fun SettingsScreen(
                             Text("${maxSearchSeconds}s", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader("Backup")
+                    BackupSettingsUI(viewModel)
                 }
             }
         }

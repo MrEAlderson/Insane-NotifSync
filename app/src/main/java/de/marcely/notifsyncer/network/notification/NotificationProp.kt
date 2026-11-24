@@ -122,12 +122,55 @@ class NotificationProperty<T>(
          */
         const val EXTRA_INITIAL_SYNC = "de.marcely.notifsyncer.INITIAL_SYNC"
 
+        /**
+         * Extras key carrying Notification.when (only the post time is a property of its own): a
+         * timer's end or a stopwatch's start, for the live time on the other device.
+         */
+        const val EXTRA_SOURCE_WHEN = "de.marcely.notifsyncer.SOURCE_WHEN"
+
+        /** A clock app's own layout, read on the sending device (see ClockViews). */
+        const val EXTRA_CLOCK_BASE = "de.marcely.notifsyncer.CLOCK_BASE"
+        const val EXTRA_CLOCK_COUNT_DOWN = "de.marcely.notifsyncer.CLOCK_COUNT_DOWN"
+        const val EXTRA_CLOCK_RUNNING = "de.marcely.notifsyncer.CLOCK_RUNNING"
+        const val EXTRA_CLOCK_SHOWN_TIME = "de.marcely.notifsyncer.CLOCK_SHOWN_TIME"
+        const val EXTRA_CLOCK_DETAILS = "de.marcely.notifsyncer.CLOCK_DETAILS"
+        /** The source notification is an alarm / timer going off (see isRingingAlarm). */
+        const val EXTRA_ALARM_RINGING = "de.marcely.notifsyncer.ALARM_RINGING"
+
+        /** The clock layout data a sender put into [extras], or null. */
+        fun clockLayoutFrom(extras: android.os.Bundle): de.marcely.notifsyncer.overlay.ClockViews.Info? {
+            if (!extras.containsKey(EXTRA_CLOCK_BASE)) return null
+            return de.marcely.notifsyncer.overlay.ClockViews.Info(
+                base = extras.getLong(EXTRA_CLOCK_BASE),
+                countDown = extras.getBoolean(EXTRA_CLOCK_COUNT_DOWN),
+                running = extras.getBoolean(EXTRA_CLOCK_RUNNING),
+                shownTime = extras.getString(EXTRA_CLOCK_SHOWN_TIME).orEmpty(),
+                details = extras.getString(EXTRA_CLOCK_DETAILS).orEmpty().split('\n').filter { it.isNotBlank() }
+            )
+        }
+
         private fun withOverlayMetadata(sbn: StatusBarNotification): android.os.Bundle? {
             val extras = sbn.notification.extras ?: return null
             val group = sbn.notification.group
             val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification.shortcutId else null
             return android.os.Bundle(extras).apply {
                 putBoolean(EXTRA_SYNC_METADATA, true)
+                putLong(EXTRA_SOURCE_WHEN, sbn.notification.`when`)
+                val clockLayout = try {
+                    de.marcely.notifsyncer.overlay.ClockViews.get(de.marcely.notifsyncer.MessengerApp.instance, sbn)
+                } catch (_: Exception) {
+                    null
+                }
+                if (de.marcely.notifsyncer.overlay.isRingingAlarm(sbn.notification, sbn.packageName, hasClockLayout = clockLayout != null)) {
+                    putBoolean(EXTRA_ALARM_RINGING, true)
+                }
+                clockLayout?.let { clock ->
+                    putLong(EXTRA_CLOCK_BASE, clock.base)
+                    putBoolean(EXTRA_CLOCK_COUNT_DOWN, clock.countDown)
+                    putBoolean(EXTRA_CLOCK_RUNNING, clock.running)
+                    putString(EXTRA_CLOCK_SHOWN_TIME, clock.shownTime)
+                    putString(EXTRA_CLOCK_DETAILS, clock.details.joinToString("\n"))
+                }
                 group?.let { putString(EXTRA_SOURCE_GROUP, it) }
                 shortcutId?.let { putString(EXTRA_SOURCE_SHORTCUT_ID, it) }
             }

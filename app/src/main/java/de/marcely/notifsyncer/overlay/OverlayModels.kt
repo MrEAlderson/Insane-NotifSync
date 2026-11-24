@@ -4,7 +4,131 @@ import android.graphics.drawable.Drawable
 import android.service.notification.StatusBarNotification
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 
-/** Which notifications the notification center shows. */
+/** Kinds of notifications the notification center can show; any combination can be chosen. */
+enum class OverlayContentType(val label: String) {
+    CONVERSATIONS("Conversations"),
+    TIMERS_ALARMS("Timers & Alarms"),
+    OTHER("Other Notifications")
+}
+
+/** Clock notifications get a card of their own (big live time, the clock app's buttons). */
+enum class OverlayItemKind { NORMAL, TIMER, STOPWATCH, ALARM }
+
+/** What a clock notification is and its live time (see [detectClockKind]). */
+data class ClockInfo(
+    val kind: OverlayItemKind,
+    /** Notification.when: the timer's end, the stopwatch's start. */
+    val base: Long = 0L,
+    /** Android shows a live chronometer for it (a running timer / stopwatch). */
+    val running: Boolean = false,
+    /** The time the clock app shows right now, for a paused one ("4:32"); empty if unknown. */
+    val shownTime: String = "",
+    /** Further texts of the clock app's own layout: "Lap 3", the timer's label. */
+    val details: List<String> = emptyList(),
+    /** An alarm or timer going off right now. */
+    val ringing: Boolean = false
+)
+
+/**
+ * An alarm or timer going off, on any brand:
+ * - a full-screen alert in the alarm category or from a clock app (Google / AOSP Clock and most
+ *   others ring this way, alarms and timers alike);
+ * - or, without one, an alarm-category notification from a foreground service that shows no live
+ *   time (Samsung's extra "it's ringing" notification).
+ *
+ * Not ringing: a running timer, which Google / AOSP Clock post in the alarm category from a
+ * foreground service too, but with a live time ([hasLiveTime]); and upcoming-alarm reminders.
+ */
+fun isRingingAlarm(
+    category: String?,
+    packageName: String,
+    hasFullScreenIntent: Boolean,
+    isForegroundService: Boolean,
+    hasLiveTime: Boolean
+): Boolean {
+    val isAlarmCategory = category == "alarm"
+    if (hasFullScreenIntent && (isAlarmCategory || isClockPackage(packageName))) return true
+    return isAlarmCategory && isForegroundService && !hasLiveTime
+}
+
+fun isRingingAlarm(notification: android.app.Notification, packageName: String, hasClockLayout: Boolean): Boolean =
+    isRingingAlarm(
+        category = notification.category,
+        packageName = packageName,
+        hasFullScreenIntent = notification.fullScreenIntent != null,
+        isForegroundService = notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0,
+        hasLiveTime = hasClockLayout || notification.extras?.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER, false) == true
+    )
+
+// Words in titles, texts and channel IDs (channel IDs are usually English on every phone).
+private val timerWords = listOf(
+    "timer", "time's up", "times up", "minuteur", "temporizador", "temporizzatore", "zeit abgelaufen", "minutnik", "zamanlayıcı",
+    "таймер", "タイマー", "计时器", "計時器", "倒计时", "倒數", "타이머", "hẹn giờ", "pengatur waktu", "जाइमर", "टाइमर"
+)
+private val alarmWords = listOf(
+    "alarm", "wecker", "réveil", "reveil", "sveglia", "despertador", "будильник", "budzik", "wekker", "alarme", "alarma",
+    "herätys", "väckarklocka", "vekkerklokke", "vækkeur", "ξυπνητήρι", "çalar saat", "アラーム", "闹钟", "鬧鐘", "알람", "báo thức", "अलार्म"
+)
+private val stopwatchWords = listOf(
+    "stopwatch", "stoppuhr", "chronomètre", "cronómetro", "cronometro", "cronômetro", "секундомер", "секундомір", "stoper", "kronometre",
+    "ストップウォッチ", "秒表", "碼錶", "스톱워치", "bấm giờ"
+)
+
+/**
+ * Recognizes timers, stopwatches and alarms (upcoming or ringing). A running timer is any
+ * notification with a counting-down chronometer; otherwise the category and, for clock apps, the
+ * wording decide, so paused timers and "Upcoming alarm" notifications are found too.
+ */
+fun detectClockKind(
+    packageName: String,
+    category: String?,
+    title: String,
+    text: String,
+    `when`: Long,
+    usesChronometer: Boolean,
+    countDown: Boolean,
+    /** What the clock app's own layout shows (see ClockViews), if it draws one. */
+    layout: ClockViews.Info? = null,
+    /** See [isRingingAlarm]. */
+    ringing: Boolean = false,
+    /** The notification channel's ID, often a plain English hint ("timer", "stopwatch", "upcoming_alarm"). */
+    channelId: String? = null
+): ClockInfo {
+    val words = listOf(title, text, channelId.orEmpty().replace('_', ' ').replace('-', ' ')).joinToString(" ").lowercase()
+    val isClockApp = isClockPackage(packageName)
+
+    if (layout != null) {
+        // The layout's chronometer is the live truth: a countdown is a timer, else a stopwatch.
+        val layoutWords = words + " " + layout.details.joinToString(" ").lowercase()
+        val kind = when {
+            layout.countDown || timerWords.any { it in layoutWords } -> OverlayItemKind.TIMER
+            ringing -> OverlayItemKind.ALARM
+            else -> OverlayItemKind.STOPWATCH
+        }
+        return ClockInfo(kind, layout.base, layout.running, layout.shownTime, layout.details, ringing)
+    }
+    if (ringing) {
+        val kind = if (timerWords.any { it in words }) OverlayItemKind.TIMER else OverlayItemKind.ALARM
+        // A ringing timer with Android's own chronometer keeps its live (over)time.
+        return ClockInfo(kind, `when`, running = usesChronometer, ringing = true)
+    }
+    if (usesChronometer && countDown) return ClockInfo(OverlayItemKind.TIMER, `when`, true)
+    if (category == "stopwatch") return ClockInfo(OverlayItemKind.STOPWATCH, `when`, usesChronometer)
+    if (isClockApp) {
+        when {
+            timerWords.any { it in words } -> return ClockInfo(OverlayItemKind.TIMER, `when`, usesChronometer && countDown)
+            stopwatchWords.any { it in words } || usesChronometer -> return ClockInfo(OverlayItemKind.STOPWATCH, `when`, usesChronometer)
+            category == "alarm" || alarmWords.any { it in words } -> return ClockInfo(OverlayItemKind.ALARM, `when`)
+        }
+        return ClockInfo(OverlayItemKind.NORMAL)
+    }
+    // Other apps: Android's stopwatch category, or a running chronometer in the alarm category.
+    if (category == "alarm" && usesChronometer) return ClockInfo(OverlayItemKind.TIMER, `when`, true)
+    if (category == "alarm") return ClockInfo(OverlayItemKind.ALARM, `when`)
+    return ClockInfo(OverlayItemKind.NORMAL)
+}
+
+/** Which notifications the notification center showed before it became a set of [OverlayContentType]. */
 enum class OverlayTypeFilter {
     /** Everything. */
     ALL,
@@ -26,6 +150,17 @@ enum class OverlayPanelSize {
     MEDIUM,
     LARGE,
     EXTRA_LARGE
+}
+
+/** Audio stream the listening tones play on; each follows its own system volume. */
+enum class OverlaySoundChannel(val label: String, val usage: Int) {
+    NOTIFICATION("Notification", android.media.AudioAttributes.USAGE_NOTIFICATION),
+    MEDIA("Media", android.media.AudioAttributes.USAGE_MEDIA),
+    /** Same stream as messages read aloud. */
+    NAVIGATION("Voice", android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE),
+    ASSISTANT("Assistant", android.media.AudioAttributes.USAGE_ASSISTANT),
+    CALL("Call", android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION),
+    ALARM("Alarm", android.media.AudioAttributes.USAGE_ALARM)
 }
 
 /** What happens to other audio (music) while the overlay speaks or listens. */
@@ -75,6 +210,50 @@ data class OverlayConversationMessage(
 ) {
     val hasImage: Boolean get() = imageBytes != null || imageUri != null
     val isSticker: Boolean get() = de.marcely.notifsyncer.network.notification.NotificationImages.isStickerMime(imageMime)
+
+    /**
+     * The text to show next to the image itself: empty if it only stands in for the image
+     * ("📷 Photo", "Sent a photo", "Foto", "Sticker"), the caption without the camera emoji if the
+     * image has one ("📷 Look at this" → "Look at this").
+     */
+    val imageCaption: String get() = imageCaptionOf(text)
+
+    /**
+     * Only a stand-in text like "📷 Photo" without the image (yet): messengers often post that
+     * first and add the picture a moment later.
+     */
+    val isImagePlaceholderOnly: Boolean get() = !hasImage && text.isNotBlank() && imageCaptionOf(text).isEmpty()
+}
+
+private val leadingMediaEmojis = Regex("^[\\s\\x{1F4F7}\\x{1F4F8}\\x{1F5BC}\\x{1F39E}\\x{1F3DE}\\x{1F304}\\x{1F3A5}\\x{FE0F}]+")
+
+/** What messengers write instead of a picture (lower case, without emojis and punctuation). */
+private val imagePlaceholders = setOf(
+    "photo", "a photo", "sent a photo", "sent an image", "image", "picture", "sticker", "sent a sticker", "gif",
+    "foto", "ein foto", "hat ein foto gesendet", "foto gesendet", "bild", "sticker gesendet", "hat einen sticker gesendet",
+    "photo envoyee", "a envoye une photo", "autocollant",
+    "imagen", "foto enviada", "envio una foto", "envio un sticker",
+    "immagine", "ha inviato una foto", "ha inviato uno sticker",
+    "imagem", "enviou uma foto", "figurinha", "enviou uma figurinha",
+    "afbeelding", "heeft een foto gestuurd",
+    "zdjecie", "naklejka",
+    "фото", "фотография", "изображение", "стикер",
+    "фотографія", "зображення", "наліпка",
+    "fotoğraf", "çıkartma"
+).mapTo(HashSet(), ::bareText)
+
+/** Lower case, accents, emojis and punctuation removed: "📷 Foto!" → "foto". */
+private fun bareText(text: String): String =
+    java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+internal fun imageCaptionOf(text: String): String {
+    val bare = bareText(text)
+    if (bare.isEmpty() || bare in imagePlaceholders) return ""
+    return text.replace(leadingMediaEmojis, "").trim()
 }
 
 data class OverlayNotificationItem(
@@ -111,7 +290,11 @@ data class OverlayNotificationItem(
     val remoteState: NotificationsContainer.NotificationState? = null,
     /** BigPictureStyle's picture: a Bitmap for local notifications, bytes from the other device. */
     val pictureBitmap: android.graphics.Bitmap? = null,
-    val pictureBytes: ByteArray? = null) {
+    val pictureBytes: ByteArray? = null,
+    /** Timers, stopwatches and alarms; NORMAL for everything else. */
+    val clock: ClockInfo = ClockInfo(OverlayItemKind.NORMAL)) {
+
+    val kind: OverlayItemKind get() = clock.kind
 
     fun getDedupeId(): String {
         val id = StringBuilder()

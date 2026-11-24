@@ -60,15 +60,8 @@ class OverlayTts(private val context: Context) {
             }
             isInitialized = true
             applyLanguage(created)
-            created.setSpeechRate(1.2f)
-            try {
-                created.setAudioAttributes(
-                    android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-            } catch (_: Exception) {}
+            applySpeechRate(created)
+            applyOutput(created)
             pending?.let { (text, queueMode, params) ->
                 pending = null
                 speakNow(created, text, queueMode, params)
@@ -87,10 +80,66 @@ class OverlayTts(private val context: Context) {
         return created
     }
 
+    /** The engine is ready; its voices can be listed. */
+    val isReady: Boolean get() = isInitialized && engine != null
+
+    private val settings get() = try {
+        (context.applicationContext as de.marcely.notifsyncer.MessengerApp).settingsManager
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The language read aloud in: the primary speech language, else the device's. */
+    private fun speechLocale(): Locale =
+        languages.firstOrNull()?.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+
+    /** Voice and language last applied, so a speak only touches the engine when they changed. */
+    private var appliedVoiceKey: String? = null
+
+    /** Sets the language, and the chosen voice if it speaks that language (else the language's default). */
     private fun applyLanguage(tts: TextToSpeech) {
-        val primaryLang = languages.firstOrNull()?.takeIf { it.isNotBlank() }
+        val locale = speechLocale()
+        val wanted = settings?.overlayTtsVoice.orEmpty()
+        appliedVoiceKey = wanted + "|" + locale.toLanguageTag()
         try {
-            tts.language = if (primaryLang != null) Locale.forLanguageTag(primaryLang) else Locale.getDefault()
+            tts.language = locale
+            if (wanted.isNotBlank()) {
+                tts.voices?.firstOrNull { it.name == wanted && it.locale.language == locale.language }?.let { tts.voice = it }
+            }
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Installed voices for the language read aloud in, offline ones first and the best quality
+     * first. Empty until the engine is ready.
+     */
+    fun availableVoices(): List<android.speech.tts.Voice> {
+        val tts = engine ?: return emptyList()
+        if (!isInitialized) return emptyList()
+        val language = speechLocale().language
+        return try {
+            tts.voices.orEmpty()
+                .filter { it.locale.language == language && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+                .sortedWith(compareBy<android.speech.tts.Voice>({ it.isNetworkConnectionRequired }, { -it.quality }, { it.locale.toLanguageTag() }, { it.name }))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private var appliedUsage = -1
+
+    /** Plays on the stream chosen for reading aloud. */
+    private fun applyOutput(tts: TextToSpeech) {
+        val usage = settings?.overlayTtsChannel?.usage ?: android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+        if (usage == appliedUsage) return
+        appliedUsage = usage
+        try {
+            tts.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
         } catch (_: Exception) {}
     }
 
@@ -173,7 +222,21 @@ class OverlayTts(private val context: Context) {
         }
     }
 
+    /** The speed from the settings; read on every utterance so a change applies right away. */
+    private fun applySpeechRate(tts: TextToSpeech) {
+        val rate = try {
+            (context.applicationContext as de.marcely.notifsyncer.MessengerApp).settingsManager.overlayTtsSpeechRate
+        } catch (_: Exception) {
+            1.2f
+        }
+        try { tts.setSpeechRate(rate.coerceIn(0.5f, 2.5f)) } catch (_: Exception) {}
+    }
+
     private fun speakNow(tts: TextToSpeech, text: String, queueMode: Int, params: Bundle) {
+        applySpeechRate(tts)
+        applyOutput(tts)
+        // A voice chosen in the settings since the last utterance.
+        if (appliedVoiceKey != settings?.overlayTtsVoice.orEmpty() + "|" + speechLocale().toLanguageTag()) applyLanguage(tts)
         try {
             tts.speak(text, queueMode, params, params.getString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID))
         } catch (_: Exception) {

@@ -126,11 +126,11 @@ class NotificationOverlayManager(private val context: Context) {
     val filteredNotifications: StateFlow<List<OverlayNotificationItem>> = combine(
         _rawNotifications,
         app.settingsManager.overlayIncludeLocalDeviceFlow,
-        app.settingsManager.overlayTypeFilterFlow,
+        app.settingsManager.overlayContentTypesFlow,
         _pendingDismissals
-    ) { notifications, includeLocal, typeFilter, pending ->
+    ) { notifications, includeLocal, contentTypes, pending ->
         val hiddenKeys = pending.mapTo(HashSet()) { it.key }
-        filterNotifications(notifications.values.filter { it.key !in hiddenKeys }, includeLocal, typeFilter)
+        filterNotifications(notifications.values.filter { it.key !in hiddenKeys }, includeLocal, contentTypes)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
@@ -149,27 +149,43 @@ class NotificationOverlayManager(private val context: Context) {
         return filterNotifications(
             map.values.filter { it.key !in hiddenKeys },
             app.settingsManager.overlayIncludeLocalDevice,
-            app.settingsManager.overlayTypeFilter
+            app.settingsManager.overlayContentTypes
         )
     }
 
     private fun filterNotifications(
         items: Collection<OverlayNotificationItem>,
         includeLocal: Boolean,
-        typeFilter: OverlayTypeFilter
+        contentTypes: Set<OverlayContentType>
     ): List<OverlayNotificationItem> {
         val visible = items.filter { item -> item.isRemote || includeLocal }
         val conversations = visible.filter { it.isConversation }
+
+        // A ringing timer comes as an extra, empty notification next to the timer's own (which
+        // then counts past zero with its buttons): the timer card says it all.
+        val timerCards = visible.filter { it.kind == OverlayItemKind.TIMER && !it.clock.ringing }
+            .mapTo(HashSet()) { it.isRemote to it.packageName }
+
+        // Groups that have a notification of their own to show: their summary adds nothing.
+        val groupsWithChildren = visible.filter { !it.isGroupSummary && it.groupKey != null }
+            .mapTo(HashSet()) { Triple(it.isRemote, it.packageName, it.groupKey) }
 
         val list = visible.filter { item ->
             if (!item.isConversation && isCoveredByConversation(item, visible, conversations)) {
                 return@filter false
             }
-            when (typeFilter) {
-                OverlayTypeFilter.ALL -> true
-                OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> item.isSocialMedia || item.isConversation
-                OverlayTypeFilter.CONVERSATIONS_ONLY -> item.isConversation
+            if (item.isGroupSummary && Triple(item.isRemote, item.packageName, item.groupKey) in groupsWithChildren) {
+                return@filter false
             }
+            if (item.clock.ringing && !item.clock.running && item.kind == OverlayItemKind.TIMER && (item.isRemote to item.packageName) in timerCards) {
+                return@filter false
+            }
+            val type = when {
+                item.kind != OverlayItemKind.NORMAL -> OverlayContentType.TIMERS_ALARMS
+                item.isConversation -> OverlayContentType.CONVERSATIONS
+                else -> OverlayContentType.OTHER
+            }
+            type in contentTypes
         }
 
         // One card per notification, and for conversations one card per conversation (like Android
@@ -420,8 +436,38 @@ class NotificationOverlayManager(private val context: Context) {
     /** Only messages that arrived this recently pop up; older ones are backlog (e.g. on startup). */
     private val headsUpMaxAgeMs = 60_000L
 
+    /**
+     * Key of the ringing notification that opened the current pop-up: the pop-up stays while it
+     * rings and goes once it stops (that notification goes away).
+     */
+    @Volatile
+    private var headsUpRingingKey: String? = null
+
+    /** An alarm going off or a timer running out pops up (and stays) like Android's alarm screen. */
+    private fun showRingingHeadsUp(item: OverlayNotificationItem, map: Map<String, OverlayNotificationItem>) {
+        if (!app.settingsManager.overlayEnabled || !app.settingsManager.overlayClockHeadsUpEnabled || _isOverlayOpen.value) return
+        // Only what the notification center would show (Timers & Alarms switched on there).
+        val shown = currentFilteredNotifications(map)
+        val target = if (item.kind == OverlayItemKind.TIMER && !item.clock.running) {
+            // The timer's own card (live overtime, its buttons) rather than the empty "ringing" one.
+            shown.firstOrNull { it.kind == OverlayItemKind.TIMER && !it.clock.ringing && it.isRemote == item.isRemote && it.packageName == item.packageName }
+                ?: shown.firstOrNull { it.key == item.key }
+        } else {
+            shown.firstOrNull { it.key == item.key }
+        } ?: return
+        headsUpRingingKey = item.key
+        isHeadsUpBusy = false
+        _headsUp.value = target
+    }
+
     private fun updateHeadsUp(item: OverlayNotificationItem, isNew: Boolean, map: Map<String, OverlayNotificationItem>) {
         val current = _headsUp.value
+        if (isNew && item.clock.ringing) {
+            showRingingHeadsUp(item, map)
+            return
+        }
+        // A ringing alarm's pop-up isn't replaced by a message's.
+        val ringingShown = headsUpRingingKey?.let { map.containsKey(it) } == true && current != null
         val isNewIncomingMessage = isNew && item.isConversation &&
                 item.messages.lastOrNull()?.isFromUser != true &&
                 System.currentTimeMillis() - item.getLatestIncomingTime() < headsUpMaxAgeMs
@@ -435,6 +481,8 @@ class NotificationOverlayManager(private val context: Context) {
         }
         if (!app.settingsManager.overlayEnabled || !app.settingsManager.overlayHeadsUpEnabled || _isOverlayOpen.value) return
         if (isHeadsUpBusy && current != null && current.getConversationKey() != item.getConversationKey()) return
+        if (ringingShown) return
+        headsUpRingingKey = null
 
         // Only conversations the notification center would show, as the copy it would show.
         val shown = currentFilteredNotifications(map).firstOrNull { it.getConversationKey() == item.getConversationKey() } ?: return
@@ -444,11 +492,17 @@ class NotificationOverlayManager(private val context: Context) {
     fun dismissHeadsUp() {
         _headsUp.value = null
         isHeadsUpBusy = false
+        headsUpRingingKey = null
     }
 
     private fun dropHeadsUpIfGone(map: Map<String, OverlayNotificationItem>) {
         val current = _headsUp.value ?: return
-        if (!map.containsKey(current.key)) _headsUp.value = null
+        // A ringing pop-up goes when the ringing stops, even if the timer's card stays.
+        val ringingStopped = headsUpRingingKey?.let { !map.containsKey(it) } == true
+        if (!map.containsKey(current.key) || ringingStopped) {
+            _headsUp.value = null
+            headsUpRingingKey = null
+        }
     }
 
     /** Opens the conversation for a (typed) reply in the notification center; see [replyRequest]. */
@@ -788,8 +842,11 @@ class NotificationOverlayManager(private val context: Context) {
             ?: sbn.notification.tickerText?.toString()
             ?: ""
 
+        // Timers / stopwatches drawn in the clock app's own layout (live time, lap counter).
+        val clockLayout = ClockViews.get(context, sbn)
+
         // Without a title or text of its own the card would only show the app name.
-        if (rawTitle.isNullOrBlank() && text.isBlank()) return
+        if (rawTitle.isNullOrBlank() && text.isBlank() && clockLayout == null) return
         if (title.equals("You", ignoreCase = true) || title.equals("Me", ignoreCase = true)) return
 
         val key = "local_${sbn.key}"
@@ -870,7 +927,19 @@ class NotificationOverlayManager(private val context: Context) {
             messages = if (isConversation) messages else emptyList(),
             sbn = sbn,
             remoteState = null,
-            pictureBitmap = pictureBitmap
+            pictureBitmap = pictureBitmap,
+            clock = detectClockKind(
+                packageName = sbn.packageName,
+                category = sbn.notification.category,
+                title = title,
+                text = text,
+                `when` = sbn.notification.`when`,
+                usesChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false),
+                countDown = extras.getBoolean("android.chronometerCountDown", false),
+                layout = clockLayout,
+                ringing = isRingingAlarm(sbn.notification, sbn.packageName, hasClockLayout = clockLayout != null),
+                channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification.channelId else null
+            )
         )
 
         commitItem(key, item, allowHeadsUp = isLive)
@@ -988,7 +1057,19 @@ class NotificationOverlayManager(private val context: Context) {
             messages = if (isConversation) messages else emptyList(),
             sbn = null,
             remoteState = state,
-            pictureBytes = pictureBytes
+            pictureBytes = pictureBytes,
+            clock = detectClockKind(
+                packageName = state.branding.pkgName,
+                category = category,
+                title = title,
+                text = text,
+                `when` = extras.getLong(NotificationProperty.EXTRA_SOURCE_WHEN, postTime),
+                usesChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false),
+                countDown = extras.getBoolean("android.chronometerCountDown", false),
+                layout = NotificationProperty.clockLayoutFrom(extras),
+                ringing = extras.getBoolean(NotificationProperty.EXTRA_ALARM_RINGING, false),
+                channelId = state.channelId
+            )
         )
 
         commitItem(key, item, allowHeadsUp = isRemoteArrival(extras, item))

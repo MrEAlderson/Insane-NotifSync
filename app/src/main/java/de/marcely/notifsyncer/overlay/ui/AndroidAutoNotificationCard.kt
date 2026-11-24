@@ -40,6 +40,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -277,7 +282,9 @@ fun AndroidAutoNotificationCard(
     }
 
     val latestMsg = localMessages.lastOrNull()
-    val canPlay = if (item.isConversation) {
+    val canPlay = if (item.kind != de.marcely.notifsyncer.overlay.OverlayItemKind.NORMAL) {
+        false
+    } else if (item.isConversation) {
         localMessages.any { !it.isFromUser } && latestMsg?.isFromUser != true
     } else {
         item.title.isNotBlank() || item.text.isNotBlank()
@@ -316,8 +323,13 @@ fun AndroidAutoNotificationCard(
     LaunchedEffect(busy) { onBusyChanged(busy) }
 
     /** A message as read aloud: an image-only message says what it is. */
-    fun spokenText(msg: OverlayConversationMessage, tts: TextToSpeech): String =
-        msg.text.ifBlank { if (msg.hasImage) OverlayVoiceTranslations.getImageMessageText(msg.isSticker, tts, speechLanguages) else "" }
+    fun spokenText(msg: OverlayConversationMessage, tts: TextToSpeech): String {
+        if (!msg.hasImage) return msg.text
+        // "📷 Photo" would be read out as "camera photo": say what it is, then any caption.
+        val caption = msg.imageCaption
+        val kind = OverlayVoiceTranslations.getImageMessageText(msg.isSticker, tts, speechLanguages)
+        return if (caption.isBlank()) kind else "$kind: $caption"
+    }
 
     fun buildSpeech(tts: TextToSpeech): String {
         return if (item.isConversation) {
@@ -521,6 +533,9 @@ fun AndroidAutoNotificationCard(
                 .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 14.dp)
         ) {
             // ---- Header: avatar, name, app · time · device, dismiss ----
+            // Not for timers, stopwatches and alarms: their own icon and title say what they are.
+            val isClockCard = item.kind != de.marcely.notifsyncer.overlay.OverlayItemKind.NORMAL
+            if (!isClockCard) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -602,7 +617,9 @@ fun AndroidAutoNotificationCard(
                     )
                 }
 
-                if (compact || !simpleNotificationCenter) {
+                // Not during a voice reply: its sheet has Cancel, and a second "X" next to it
+                // reads as another cancel button.
+                if ((compact || !simpleNotificationCenter) && !voice.isActive) {
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.size(48.dp)
@@ -618,12 +635,27 @@ fun AndroidAutoNotificationCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            }
 
             // ---- Body ----
             val bodyColor = if (isUnread) colors.TextBody else colors.TextSecondary
-            if (item.isConversation && displayMessages.isNotEmpty()) {
+            if (item.kind != de.marcely.notifsyncer.overlay.OverlayItemKind.NORMAL) {
+                // In the pop-up there's no header with its X: the body brings one.
+                ClockBody(item = item, headline = headline, compact = compact, onClose = if (compact) onDismiss else null)
+            } else if (item.isConversation && displayMessages.isNotEmpty()) {
+                val hiddenCount = localMessages.size - displayMessages.size
+                // Above the messages: they run oldest to newest, so the earlier ones are "up there".
+                if (!compact && hiddenCount > 0) {
+                    Text(
+                        text = "+$hiddenCount earlier ${if (hiddenCount == 1) "message" else "messages"}",
+                        color = colors.Accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    displayMessages.forEach { msg ->
+                    displayMessages.forEach { msg -> androidx.compose.runtime.key(msg.timestamp, msg.sender, msg.isFromUser) {
                         val (_, senderName) = remember(item, msg) { getGroupAndSender(item, msg) }
                         val showSender = msg.isFromUser || isGroup
                         Row(verticalAlignment = Alignment.Top) {
@@ -651,10 +683,19 @@ fun AndroidAutoNotificationCard(
                             }
                             // The image itself only where there's room for it (not in the heads-up).
                             val showImage = msg.hasImage && displayOptions.showImages && !compact
+                            // Messengers often post "📷 Photo" first and add the picture a moment
+                            // later: briefly show an empty picture frame instead of that text.
+                            val awaitingImage = displayOptions.showImages && !compact && msg.isImagePlaceholderOnly &&
+                                rememberAwaitingImage(msg.timestamp)
                             Column {
-                                // Image-only: a label instead, unless the image itself is shown.
-                                val shownText = msg.text.ifBlank {
-                                    if (msg.hasImage && !showImage) OverlayVoiceTranslations.getImageLabel(msg.isSticker, null, speechLanguages) else ""
+                                // With the image shown, only a real caption (no "📷 Photo" placeholder);
+                                // without it, the placeholder or a label tells there was one.
+                                val shownText = when {
+                                    showImage -> msg.imageCaption
+                                    awaitingImage -> ""
+                                    msg.text.isNotBlank() -> msg.text
+                                    msg.hasImage -> OverlayVoiceTranslations.getImageLabel(msg.isSticker, null, speechLanguages)
+                                    else -> ""
                                 }
                                 if (showSender || shownText.isNotBlank()) {
                                     Text(
@@ -690,22 +731,13 @@ fun AndroidAutoNotificationCard(
                                         maxHeight = if (msg.isSticker) 120.dp else if (isExpanded) 320.dp else 180.dp,
                                         onClick = { isExpanded = !isExpanded }
                                     )
+                                } else if (awaitingImage) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    ImageSkeleton(isSticker = false, fillWidth = false)
                                 }
                             }
                         }
-                    }
-                }
-
-                val hiddenCount = localMessages.size - displayMessages.size
-                // Whether expanding would show more than is visible now.
-                if (!compact && hiddenCount > 0) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "+$hiddenCount earlier ${if (hiddenCount == 1) "message" else "messages"}",
-                        color = colors.Accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    } }
                 }
             } else {
                 // Regular notification: plain title/text, no chat styling.
@@ -797,7 +829,8 @@ fun AndroidAutoNotificationCard(
             }
 
             // ---- Other app actions ----
-            val extraActions = if (simpleNotificationCenter || compact) emptyList() else item.actions.filter { !it.isReply }
+            val isClock = item.kind != de.marcely.notifsyncer.overlay.OverlayItemKind.NORMAL
+            val extraActions = if (!isClock && (simpleNotificationCenter || compact)) emptyList() else item.actions.filter { !it.isReply }
             if (extraActions.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
@@ -946,19 +979,19 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             when (voice.phase) {
                 VoiceReplyController.Phase.ASKING_REPLY -> {
-                    AutoActionButton("Reply", Icons.Default.Mic, colors.Accent, colors.OnAccent, { voice.startDictation(withPrompt = true) }, Modifier.weight(1f))
-                    AutoActionButton("No", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel(spoken = false) }, Modifier.weight(1f))
+                    AutoActionButton("Reply", Icons.Default.Mic, colors.Accent, colors.OnAccent, { voice.startDictation(withPrompt = true) }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton("No", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel(spoken = false) }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.DICTATING -> {
                     if (voice.transcript.isNotBlank()) {
-                        AutoActionButton("Done", null, colors.Accent, colors.OnAccent, { voice.finishDictation() }, Modifier.weight(1f))
+                        AutoActionButton("Done", Icons.Default.Check, colors.Accent, colors.OnAccent, { voice.finishDictation() }, Modifier.weight(1f), textOrIcon = true)
                     }
-                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f))
+                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.CONFIRMING -> {
-                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1.3f))
-                    AutoActionButton("Change", null, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f))
-                    AutoActionButton("Cancel", null, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f))
+                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1.3f), textOrIcon = true)
+                    AutoActionButton("Change", Icons.Default.Edit, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.IDLE -> {}
             }
@@ -984,17 +1017,33 @@ private fun NotificationImage(
     onClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    // Keyed by content: every update of a chat notification brings new (equal) byte arrays.
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(bitmap?.asImageBitmap(), bitmap, bytes?.contentHashCode(), uri) {
-        if (bitmap != null) return@produceState
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val data = bytes ?: uri?.let {
-                de.marcely.notifsyncer.network.notification.NotificationImages.loadImage(context.applicationContext, it)
-            }
-            data?.let { decodeSampled(it, 720) }?.asImageBitmap()
-        }
+    // By content: every update of a chat notification brings new (equal) byte arrays, and a card
+    // shown again (panel reopened) finds its picture decoded already.
+    val cacheKey = when {
+        bitmap != null -> null
+        bytes != null -> "b:${bytes.size}:${bytes.contentHashCode()}"
+        uri != null -> "u:$uri"
+        else -> null
     }
-    val shown = image ?: return
+    val image by produceState(bitmap?.asImageBitmap() ?: cacheKey?.let { OverlayImageCache.get(it) }, bitmap, cacheKey) {
+        if (bitmap != null || cacheKey == null) return@produceState
+        OverlayImageCache.get(cacheKey)?.let { value = it; return@produceState }
+        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            when {
+                bytes != null -> decodeSampled(bytes, 720)
+                // Straight from the app's file: faster than the shrink-for-sending path.
+                uri != null -> de.marcely.notifsyncer.network.notification.NotificationImages.decodeForDisplay(context.applicationContext, uri, 720)
+                else -> null
+            }?.asImageBitmap()
+        }
+        if (decoded != null) OverlayImageCache.put(cacheKey, decoded)
+        value = decoded
+    }
+    val shown = image ?: run {
+        // A frame of about the final size while decoding, so the card doesn't jump.
+        ImageSkeleton(isSticker = isSticker, fillWidth = fillWidth)
+        return
+    }
     val aspect = (shown.width.toFloat() / shown.height.coerceAtLeast(1)).coerceIn(0.4f, 3f)
     var modifier: Modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = if (isSticker) 120.dp else if (maxHeight > 180.dp) 320.dp else 240.dp)
     modifier = modifier.heightIn(max = maxHeight)
@@ -1008,6 +1057,47 @@ private fun NotificationImage(
     )
 }
 
+/** Rounded empty frame where a picture is about to appear. */
+@Composable
+private fun ImageSkeleton(isSticker: Boolean, fillWidth: Boolean) {
+    val shape = RoundedCornerShape(12.dp)
+    val modifier = when {
+        fillWidth -> Modifier.fillMaxWidth().height(140.dp)
+        isSticker -> Modifier.size(96.dp)
+        else -> Modifier.size(width = 200.dp, height = 140.dp)
+    }
+    Box(modifier = modifier.clip(shape).background(AutoColors.ButtonBg))
+}
+
+/** Decoded pictures by content, shared by all cards; bounded by memory. */
+private object OverlayImageCache {
+    private val cache = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4
+    }
+
+    fun get(key: String): androidx.compose.ui.graphics.ImageBitmap? = cache.get(key)
+    fun put(key: String, image: androidx.compose.ui.graphics.ImageBitmap) {
+        cache.put(key, image)
+    }
+}
+
+/**
+ * Whether to keep waiting for the picture of a fresh "📷 Photo" message: up to a few seconds
+ * after it appeared, and only for a message that is itself new.
+ */
+@Composable
+private fun rememberAwaitingImage(messageTime: Long): Boolean {
+    val waitMs = 4_000L
+    val shownAt = remember(messageTime) { System.currentTimeMillis() }
+    val isNew = remember(messageTime) { System.currentTimeMillis() - messageTime < 15_000L }
+    val waiting by produceState(isNew, messageTime) {
+        if (!value) return@produceState
+        kotlinx.coroutines.delay((waitMs - (System.currentTimeMillis() - shownAt)).coerceAtLeast(0))
+        value = false
+    }
+    return waiting
+}
+
 /** Decodes [bytes] at no more than about [maxSide] pixels on the longer side. */
 private fun decodeSampled(bytes: ByteArray, maxSide: Int): android.graphics.Bitmap? = try {
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1017,4 +1107,152 @@ private fun decodeSampled(bytes: ByteArray, maxSide: Int): android.graphics.Bitm
     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
 } catch (_: Exception) {
     null
+}
+
+
+/**
+ * Body of a timer, stopwatch or alarm card: a big live time next to a clock icon, with the rest of
+ * the notification's text below it. A running timer counts down every second, and once it's over
+ * counts up in red ("-0:12"), like the clock app.
+ */
+@Composable
+private fun ClockBody(item: OverlayNotificationItem, headline: String, compact: Boolean, onClose: (() -> Unit)? = null) {
+    val colors = AutoColors
+    val clock = item.clock
+    val now by produceState(System.currentTimeMillis(), clock.running, clock.base) {
+        while (clock.running) {
+            value = System.currentTimeMillis()
+            // When the shown second changes: whole seconds counted from the clock's base, like
+            // Android's chronometer, so ours changes together with the clock app's.
+            val phase = Math.floorMod(value - clock.base, 1_000L)
+            kotlinx.coroutines.delay(1_000L - phase + 5L)
+        }
+    }
+    val display = remember(item.title, item.text, clock, now, headline) { clockDisplay(item, headline, now) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 40.dp else 52.dp)
+                .clip(CircleShape)
+                .background(if (display.isOver) Color(0x33FF6B6B) else colors.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = when (clock.kind) {
+                    de.marcely.notifsyncer.overlay.OverlayItemKind.ALARM -> Icons.Default.Alarm
+                    de.marcely.notifsyncer.overlay.OverlayItemKind.STOPWATCH -> Icons.Default.AvTimer
+                    else -> Icons.Default.Timer
+                },
+                contentDescription = null,
+                tint = if (display.isOver) Color(0xFFFF6B6B) else colors.Accent,
+                modifier = Modifier.size(if (compact) 22.dp else 28.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = headline,
+                color = colors.TextSecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = display.time,
+                color = if (display.isOver) Color(0xFFFF6B6B) else colors.TextPrimary,
+                fontSize = if (compact) 26.sp else 38.sp,
+                lineHeight = if (compact) 30.sp else 42.sp,
+                fontWeight = FontWeight.Bold,
+                // Digits of equal width, so a running time doesn't wobble.
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1
+            )
+            if (display.detail.isNotBlank()) {
+                Text(
+                    text = display.detail,
+                    color = colors.TextSecondary,
+                    fontSize = 14.sp,
+                    maxLines = if (compact) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (onClose != null) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.TextSecondary, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+private data class ClockDisplay(val time: String, val detail: String, val isOver: Boolean = false)
+
+/** A time written in a notification: "4:32", "1:05:00", "7:00 AM", "07:00". */
+private val writtenTime = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s?[AaPp]\\.?\\s?[Mm]\\.?)?")
+
+private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: Long): ClockDisplay {
+    val clock = item.clock
+    // What the notification says besides the time, without repeating the card's headline. The
+    // clock app's own layout texts ("Lap 3", the timer's label) come first.
+    fun detailWithout(time: String?): String {
+        val parts = (clock.details + listOf(item.title, item.text))
+            .map { part -> (if (time != null) part.replace(time, "") else part).trim().trim(',', '·', '-', '–').trim() }
+            // Not a bare time: for a running clock that's a stale copy of what the big time shows.
+            .filter { it.isNotBlank() && !it.equals(headline, ignoreCase = true) && writtenTime.matchEntire(it) == null }
+            .distinct()
+        return parts.joinToString(" · ")
+    }
+
+    // Going off with no live time to show (a running ringing timer shows its overtime below).
+    if (clock.ringing && !clock.running) {
+        return if (clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.TIMER) {
+            ClockDisplay("Time's up", detailWithout(null), isOver = true)
+        } else {
+            val time = writtenTime.find(item.text)?.value
+                ?: java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clock.base))
+            ClockDisplay(time, (listOf("Ringing") + detailWithout(time)).filter { it.isNotBlank() }.joinToString(" · "), isOver = true)
+        }
+    }
+    if (clock.running && clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.TIMER) {
+        // Whole seconds cut off, exactly like Android's chronometer (which the clock app uses),
+        // so both show the same: a 5-minute timer starts at 5:00.
+        val seconds = (clock.base - now) / 1000
+        return if (seconds >= 0) {
+            ClockDisplay(formatDuration(seconds), detailWithout(null))
+        } else {
+            ClockDisplay("-" + formatDuration(-seconds), "Time's up", isOver = true)
+        }
+    }
+    if (clock.running && clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.STOPWATCH) {
+        return ClockDisplay(formatDuration(((now - clock.base) / 1000).coerceAtLeast(0)), detailWithout(null))
+    }
+
+    // Paused timers and stopwatches: the time the clock app's layout shows.
+    if (clock.shownTime.isNotBlank()) {
+        // Same style as while running ("7:56", not "07:56").
+        val shown = clock.shownTime.trim().replace(Regex("^0(\\d:)"), "$1")
+        val detail = detailWithout(clock.shownTime)
+        // "Paused" only if the clock app doesn't say so already (Samsung: "10 m / Paused").
+        val saysPaused = listOf("pause", "angehalten", "en pausa", "в паузе", "wstrzymany", "duraklatıldı").any { it in detail.lowercase() }
+        return ClockDisplay(shown, (listOfNotNull(if (saysPaused) null else "Paused") + detail).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+    // Alarms and the like: the time as the clock app wrote it.
+    val time = writtenTime.find(item.text)?.value ?: writtenTime.find(item.title)?.value
+    if (time != null) return ClockDisplay(time, detailWithout(time))
+    // An alarm without a written time: its time from "when".
+    if (clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.ALARM && clock.base > now) {
+        val formatted = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clock.base))
+        return ClockDisplay(formatted, detailWithout(null))
+    }
+    return ClockDisplay(item.text.ifBlank { item.title }, if (item.text.isBlank()) "" else detailWithout(item.text))
+}
+
+/** 75 → "1:15", 3_725 → "1:02:05". */
+private fun formatDuration(totalSeconds: Long): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val sec = totalSeconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }

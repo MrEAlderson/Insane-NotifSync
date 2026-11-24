@@ -40,7 +40,7 @@ fun AndroidAutoEmptyState(
 ) {
     val colors = AutoColors
     val showPermissionWarning = includeLocalDevice && !isNotificationAccessGranted
-    val showNoNetwork = !isConnected && !hasLocalNetwork
+    val showNoNetwork = !isConnected && !hasLocalNetwork && !includeLocalDevice
     val showNoDevice = !isConnected && !includeLocalDevice
 
     Box(

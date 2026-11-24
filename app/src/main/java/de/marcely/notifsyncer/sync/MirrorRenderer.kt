@@ -185,6 +185,20 @@ class MirrorRenderer(private val context: Context) {
             type.deserializeBuilder(builder, value, context)
         }
 
+        // Timers and stopwatches: the live chronometer counts from the source's "when", not
+        // from the post time the props set.
+        builder.extras?.let { received ->
+            if (received.containsKey(NotificationProperty.EXTRA_SOURCE_WHEN)) {
+                builder.setWhen(received.getLong(NotificationProperty.EXTRA_SOURCE_WHEN))
+            }
+            if (received.getBoolean(android.app.Notification.EXTRA_SHOW_CHRONOMETER, false)) {
+                builder.setUsesChronometer(true)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    builder.setChronometerCountDown(received.getBoolean(android.app.Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false))
+                }
+            }
+        }
+
         // Pictures and message images arrive as bytes; Android needs Bitmaps and readable URIs.
         // On a copy: the builder holds the received state's own bundle, which the overlay reads too.
         builder.extras?.let { received ->

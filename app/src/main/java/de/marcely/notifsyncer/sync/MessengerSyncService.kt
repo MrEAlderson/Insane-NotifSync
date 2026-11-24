@@ -229,6 +229,13 @@ class MessengerSyncService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // A clock app's own layout is read here, on the main thread (views are created for it);
+        // the overlay and the sync below find it cached.
+        try {
+            de.marcely.notifsyncer.overlay.ClockViews.get(this, sbn)
+        } catch (e: Exception) {
+            Log.w("SyncService", "Couldn't read a clock layout", e)
+        }
         scope.launch(Dispatchers.Default) {
             try {
                 app.overlayManager.onLocalNotificationPosted(sbn)
@@ -362,6 +369,7 @@ class MessengerSyncService : NotificationListenerService() {
         if (reason == REASON_CANCEL || reason == REASON_CANCEL_ALL) {
             syncMirroredDismissal(sbn)
         }
+        de.marcely.notifsyncer.overlay.ClockViews.forget(sbn.key)
         scope.launch(Dispatchers.Default) {
             try {
                 app.overlayManager.onLocalNotificationRemoved(sbn.key)

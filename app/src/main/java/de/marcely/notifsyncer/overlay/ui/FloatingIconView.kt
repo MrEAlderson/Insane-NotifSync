@@ -84,8 +84,9 @@ fun FloatingIconView(
         else -> Color(0xFFE2E2E8)
     }
 
-    // No Wi-Fi and no hotspot is shown even with local notifications included: syncing can't work.
-    val showNoNetworkWarning = !isConnected && !hasLocalNetwork
+    // No Wi-Fi and no hotspot: syncing can't work. Not shown while this phone's own notifications
+    // are included, though: the overlay is useful without a network then.
+    val showNoNetworkWarning = !isConnected && !hasLocalNetwork && !includeLocalDevice
     val showNoDeviceWarning = !isConnected && !includeLocalDevice
 
     var lastNonZeroCount by remember { mutableIntStateOf(unseenCount) }

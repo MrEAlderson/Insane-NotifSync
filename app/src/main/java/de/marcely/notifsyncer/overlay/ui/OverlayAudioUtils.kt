@@ -7,7 +7,12 @@ import java.util.Locale
 
 enum class SoundType { BLINK, INVERTED_BLINK }
 
-fun playSound(type: SoundType) {
+fun playSound(type: SoundType, force: Boolean = false) {
+    val settings = runCatching { de.marcely.notifsyncer.MessengerApp.instance.settingsManager }.getOrNull()
+    // force: the settings' test button plays it even while the tones are off.
+    if (!force && settings?.overlaySoundEnabled == false) return
+    val volume = (settings?.overlaySoundVolume ?: 1f).coerceIn(0f, 3f)
+    val usage = settings?.overlaySoundChannel?.usage ?: android.media.AudioAttributes.USAGE_NOTIFICATION
     try {
         val sampleRate = 16000
         val numSamples = sampleRate / 5 // 200ms
@@ -20,7 +25,8 @@ fun playSound(type: SoundType) {
             val t = i.toDouble() / sampleRate
             val freq = if (i < numSamples / 2) freq1 else freq2
             val envelope = kotlin.math.sin(Math.PI * i / numSamples)
-            val valDouble = kotlin.math.sin(2 * Math.PI * freq * t) * envelope * 0.3
+            // 0.3 is the original loudness (volume 1.0); capped below clipping.
+            val valDouble = kotlin.math.sin(2 * Math.PI * freq * t) * envelope * (0.3 * volume).coerceAtMost(0.95)
             val sample = (valDouble * 32767).toInt().toShort()
             generatedSnd[2 * i] = (sample.toInt() and 0x00ff).toByte()
             generatedSnd[2 * i + 1] = ((sample.toInt() and 0xff00) ushr 8).toByte()
@@ -29,7 +35,7 @@ fun playSound(type: SoundType) {
         val audioTrack = AudioTrack.Builder()
             .setAudioAttributes(
                 android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setUsage(usage)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
@@ -61,54 +67,8 @@ fun playSound(type: SoundType) {
     } catch (_: Exception) {}
 }
 
-fun replaceSpokenEmojis(text: String): String {
-    var res = text
-    val map = mapOf(
-        "happy face" to "😊",
-        "happy emoji" to "😊",
-        "smiling face" to "😊",
-        "smile" to "😊",
-        "laughing" to "😂",
-        "laugh" to "😂",
-        "lol" to "😂",
-        "rofl" to "😂",
-        "heart" to "❤️",
-        "love" to "❤️",
-        "red heart" to "❤️",
-        "thumbs up" to "👍",
-        "thumbsup" to "👍",
-        "good" to "👍",
-        "thumbs down" to "👎",
-        "sad face" to "😢",
-        "sad emoji" to "😢",
-        "sad" to "😢",
-        "crying" to "😭",
-        "fire" to "🔥",
-        "lit" to "🔥",
-        "wink" to "😉",
-        "winking face" to "😉",
-        "surprised" to "😮",
-        "wow" to "😮",
-        "thinking" to "🤔",
-        "thinking face" to "🤔",
-        "party" to "🎉",
-        "celebration" to "🎉",
-        "clap" to "👏",
-        "applause" to "👏",
-        "ok" to "👌",
-        "okay" to "👌",
-        "pray" to "🙏",
-        "folded hands" to "🙏",
-        "star" to "⭐",
-        "cool" to "😎",
-        "sunglasses" to "😎"
-    )
-    for ((phrase, emoji) in map) {
-        val regex = Regex("\\b${Regex.escape(phrase)}\\b", RegexOption.IGNORE_CASE)
-        res = res.replace(regex, emoji)
-    }
-    return res
-}
+/** Spoken emoji names next to "emoji" / "smiley" (any supported language) become emojis; see [SpokenEmojis]. */
+fun replaceSpokenEmojis(text: String, languages: List<String> = emptyList()): String = SpokenEmojis.replace(text, languages)
 
 fun isPhoneNumber(text: String): Boolean {
     val trimmed = text.trim()

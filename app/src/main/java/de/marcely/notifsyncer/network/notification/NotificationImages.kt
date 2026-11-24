@@ -109,6 +109,28 @@ object NotificationImages {
     fun loadMessageImage(context: Context, message: Bundle): ByteArray? =
         dataUri(message)?.let { loadImage(context, it) }
 
+    /**
+     * The image behind [uri] decoded for display, at no more than about [maxSide] pixels on the
+     * longer side. Straight from the source (no WebP round trip), so it shows quickly.
+     */
+    fun decodeForDisplay(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            null
+        } else {
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }
+    } catch (e: Exception) {
+        Log.d(TAG, "Couldn't show message image $uri: ${e.message}")
+        null
+    }
+
     /** The image behind [uri] as shrunk WebP bytes (cached), or null if it can't be read. */
     fun loadImage(context: Context, uri: Uri): ByteArray? {
         val cacheKey = uri.toString()

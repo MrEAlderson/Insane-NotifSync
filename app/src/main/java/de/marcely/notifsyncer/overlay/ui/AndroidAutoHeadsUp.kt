@@ -52,7 +52,8 @@ fun AndroidAutoHeadsUp(
 
     // Auto-hide, restarted whenever a new message comes in; paused while playing or replying.
     LaunchedEffect(item?.key, item?.getLatestIncomingTime(), busy) {
-        if (item != null && !busy) {
+        // Timers and alarms stay until they stop ringing (or are closed).
+        if (item != null && !busy && item.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.NORMAL) {
             delay(HEADS_UP_TIMEOUT_MS)
             onHide()
         }

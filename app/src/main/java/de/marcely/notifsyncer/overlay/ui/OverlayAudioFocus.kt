@@ -33,6 +33,13 @@ object OverlayAudioFocus {
         OverlayOtherAudioMode.LOWER
     }
 
+    /** Focus is asked for the stream messages are read aloud on. */
+    private fun ttsUsage(): Int = try {
+        MessengerApp.instance.settingsManager.overlayTtsChannel.usage
+    } catch (_: Exception) {
+        AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+    }
+
     @Synchronized
     fun acquire(context: Context, holder: String, mode: Mode) {
         val setting = otherAudioMode()
@@ -76,7 +83,7 @@ object OverlayAudioFocus {
                 val req = AudioFocusRequest.Builder(mode.focusGain)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setUsage(ttsUsage())
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )

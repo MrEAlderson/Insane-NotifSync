@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.DoNotDisturb
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
@@ -56,6 +61,8 @@ import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,6 +82,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,7 +101,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
-import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.stt.LocalSpeechEngine
 import de.marcely.notifsyncer.overlay.stt.ModelState
@@ -107,10 +114,16 @@ import kotlin.math.roundToInt
 
 // ---- Labels ------------------------------------------------------------------------------------
 
-private fun typeFilterLabel(filter: OverlayTypeFilter) = when (filter) {
-    OverlayTypeFilter.ALL -> "All Notifications"
-    OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Messages & Social"
-    OverlayTypeFilter.CONVERSATIONS_ONLY -> "Conversations Only"
+private fun contentTypesLabel(types: Set<de.marcely.notifsyncer.overlay.OverlayContentType>): String = when {
+    types.isEmpty() -> "Nothing"
+    types.size == de.marcely.notifsyncer.overlay.OverlayContentType.entries.size -> "All notifications"
+    else -> de.marcely.notifsyncer.overlay.OverlayContentType.entries.filter { it in types }.joinToString(", ") { it.label }
+}
+
+private fun contentTypeDescription(type: de.marcely.notifsyncer.overlay.OverlayContentType) = when (type) {
+    de.marcely.notifsyncer.overlay.OverlayContentType.CONVERSATIONS -> "Chats and messages"
+    de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS -> "Running timers, stopwatches and upcoming or ringing alarms, with a live time"
+    de.marcely.notifsyncer.overlay.OverlayContentType.OTHER -> "Everything else: social media, app and system status notifications"
 }
 
 private fun positionLabel(pos: OverlayPanelPosition) = when (pos) {
@@ -139,7 +152,7 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
     val context = LocalContext.current
     val autoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
     val includeLocal by viewModel.overlayIncludeLocalDevice.collectAsStateWithLifecycle()
-    val typeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
+    val contentTypes by viewModel.overlayContentTypes.collectAsStateWithLifecycle()
     val maxMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
     val collapsedMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
     val iconSize by viewModel.overlayIconSizeDp.collectAsStateWithLifecycle()
@@ -153,6 +166,7 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
     val engine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
     val languages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
     val ttsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
+    val ttsSpeechRate by viewModel.overlayTtsSpeechRate.collectAsStateWithLifecycle()
     val delayedReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val resetDelay by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
     val dismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsStateWithLifecycle()
@@ -194,7 +208,7 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
 
             PageRow(
                 title = "What's Shown",
-                summary = "${typeFilterLabel(typeFilter)} · $collapsedMessages / $maxMessages messages",
+                summary = "${contentTypesLabel(contentTypes)} · $collapsedMessages / $maxMessages messages",
                 icon = Icons.Default.Visibility,
                 enabled = enabled
             ) { onOpenPage(SettingsSubmenu.OverlayContent) }
@@ -221,9 +235,9 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
                 title = "Voice & Speech",
                 summary = if (voiceReplies) {
                     val langs = if (languages.isEmpty()) "device language" else languages.joinToString(", ") { speechLanguageLabel(it) }
-                    "${engineLabel(engine)} · $langs · ${percent(ttsVolume)}"
+                    "${engineLabel(engine)} · $langs · ${percent(ttsVolume)} · ${"%.1f×".format(ttsSpeechRate)}"
                 } else {
-                    "Read aloud at ${percent(ttsVolume)} · voice replies off"
+                    "Read aloud at ${percent(ttsVolume)}, ${"%.1f×".format(ttsSpeechRate)} · voice replies off"
                 },
                 icon = Icons.Default.RecordVoiceOver,
                 enabled = enabled
@@ -264,27 +278,37 @@ fun OverlaySettingsPage(page: SettingsSubmenu, viewModel: MainViewModel, enabled
 
 @Composable
 private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
-    val typeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
+    val contentTypes by viewModel.overlayContentTypes.collectAsStateWithLifecycle()
     val simple by viewModel.overlaySimpleNotificationCenter.collectAsStateWithLifecycle()
     val maxMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
     val collapsedMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
     val headsUp by viewModel.overlayHeadsUpEnabled.collectAsStateWithLifecycle()
+    val clockHeadsUp by viewModel.overlayClockHeadsUpEnabled.collectAsStateWithLifecycle()
     val showImages by viewModel.overlayShowImages.collectAsStateWithLifecycle()
     val hideDeviceName by viewModel.overlayHideRemoteDeviceName.collectAsStateWithLifecycle()
     val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
 
-    ChipSetting(
-        title = "Show in Notification Center",
-        description = when (typeFilter) {
-            OverlayTypeFilter.ALL -> "Every notification, including app and system status notifications"
-            OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Chats plus social media notifications such as likes, follows and posts"
-            OverlayTypeFilter.CONVERSATIONS_ONLY -> "Only chats and messages, like Android Auto"
-        },
-        options = OverlayTypeFilter.entries.map { it to typeFilterLabel(it) },
-        selected = typeFilter,
-        enabled = enabled,
-        onSelect = { viewModel.setOverlayTypeFilter(it) }
+    Text(
+        "Show in Notification Center",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
     )
+    de.marcely.notifsyncer.overlay.OverlayContentType.entries.forEach { type ->
+        val checked = type in contentTypes
+        ListItem(
+            headlineContent = { Text(type.label) },
+            supportingContent = { Text(contentTypeDescription(type), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            leadingContent = {
+                Checkbox(
+                    checked = checked,
+                    enabled = enabled,
+                    onCheckedChange = { viewModel.setOverlayContentType(type, it) }
+                )
+            },
+            modifier = Modifier.clickable(enabled = enabled) { viewModel.setOverlayContentType(type, !checked) }
+        )
+    }
 
     SliderSetting(
         title = "Messages When Collapsed",
@@ -325,6 +349,18 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
         enabled = enabled,
         onCheckedChange = { viewModel.setOverlayHeadsUpEnabled(it) }
     )
+
+    // Only meaningful while timers and alarms are shown at all.
+    if (de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS in contentTypes) {
+        SettingsSwitchItem(
+            title = "Pop-Up for Alarms & Timers",
+            description = "A banner with the clock app's buttons when an alarm goes off or a timer runs out. It stays until the ringing stops.",
+            icon = Icons.Default.Alarm,
+            checked = clockHeadsUp,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayClockHeadsUpEnabled(it) }
+        )
+    }
 
     SettingsSwitchItem(
         title = "Show Pictures and Stickers",
@@ -489,6 +525,7 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     val headerReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
     val tapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
     val swipeToClose by viewModel.overlaySwipeToCloseEnabled.collectAsStateWithLifecycle()
+    val closeOnOutsideTap by viewModel.overlayCloseOnOutsideTap.collectAsStateWithLifecycle()
 
     SettingsHeader("Layout")
 
@@ -556,6 +593,15 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
         enabled = enabled,
         onCheckedChange = { viewModel.setOverlaySwipeToCloseEnabled(it) }
     )
+
+    SettingsSwitchItem(
+        title = "Close When Tapping Outside",
+        description = "Tapping anywhere outside the notification center closes it (not while typing a reply)",
+        icon = Icons.Default.TouchApp,
+        checked = closeOnOutsideTap,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayCloseOnOutsideTap(it) }
+    )
 }
 
 @Composable
@@ -564,6 +610,12 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     val voiceReplies by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
     val languages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
     val ttsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
+    val ttsSpeechRate by viewModel.overlayTtsSpeechRate.collectAsStateWithLifecycle()
+    val soundEnabled by viewModel.overlaySoundEnabled.collectAsStateWithLifecycle()
+    val soundVolume by viewModel.overlaySoundVolume.collectAsStateWithLifecycle()
+    val soundChannel by viewModel.overlaySoundChannel.collectAsStateWithLifecycle()
+    val ttsChannel by viewModel.overlayTtsChannel.collectAsStateWithLifecycle()
+    val ttsVoice by viewModel.overlayTtsVoice.collectAsStateWithLifecycle()
     val otherAudioMode by viewModel.overlayOtherAudioMode.collectAsStateWithLifecycle()
     val speechEngine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
     val whisperModelSize by viewModel.overlayWhisperModel.collectAsStateWithLifecycle()
@@ -571,12 +623,14 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     var showLanguagesDialog by remember { mutableStateOf(false) }
 
     // The recognizer actually used: an on-device engine only once its model is downloaded.
-    val effectiveSpeechEngine = remember(speechEngine, whisperModelSize, speechModelStates) {
+    // Whether the selected engine can run: Google always, an on-device engine once its model and
+    // the voice detector are downloaded (until then Google stands in).
+    val speechEngineReady = remember(speechEngine, whisperModelSize, speechModelStates) {
         val model = SpeechModel.forEngine(speechEngine, whisperModelSize)
-        val usable = model != null &&
+        model == null || (
             speechModelStates[model] == ModelState.Ready &&
-            speechModelStates[SpeechModel.SILERO_VAD] == ModelState.Ready
-        if (usable) speechEngine else SpeechEngineType.GOOGLE
+                speechModelStates[SpeechModel.SILERO_VAD] == ModelState.Ready
+            )
     }
 
     // For the Test button: speaks like the overlay does, at the chosen volume and language.
@@ -585,26 +639,95 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     testTts.volume = ttsVolume
     testTts.languages = if (voiceReplies) languages else emptyList()
 
+    // While testing, the sample repeats, and a change of volume or speed restarts it right away
+    // with the new value (Android can't change either in the middle of a sentence). Short delay
+    // so dragging a slider doesn't restart it on every step.
+    var isTesting by remember { mutableStateOf(false) }
+    // The voices of the language read aloud in; the engine needs a moment to start.
+    val voices by produceState(emptyList<android.speech.tts.Voice>(), testTts, testTts.languages) {
+        testTts.getOrCreate()
+        repeat(50) {
+            if (testTts.isReady) {
+                value = testTts.availableVoices()
+                return@produceState
+            }
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
+    LaunchedEffect(isTesting, enabled, ttsVolume, ttsSpeechRate, ttsChannel, ttsVoice, testTts.languages) {
+        if (!isTesting || !enabled) {
+            if (isTesting) isTesting = false
+            testTts.stop()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250)
+        while (true) {
+            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            testTts.speak(null, sampleSpeech(testTts.languages.firstOrNull())) { done.complete(Unit) }
+            done.await()
+            kotlinx.coroutines.delay(700)
+        }
+    }
+
     SettingsHeader("Reading Aloud")
 
     SliderSetting(
         title = "Speech Volume",
         valueLabel = percent(ttsVolume),
-        description = "Volume of messages read aloud. Above 100% boosts the loudness further. Android's navigation volume applies on top.",
+        description = "Volume of messages read aloud. Above 100% boosts the loudness further. The system volume of the output below applies on top.",
         value = ttsVolume,
         range = 0.2f..3.0f,
         enabled = enabled,
         onChange = { viewModel.setOverlayTtsVolume(it) }
     )
+    SliderSetting(
+        title = "Speech Speed",
+        valueLabel = "%.1f×".format(ttsSpeechRate),
+        description = "How fast messages are read aloud. 1.0× is Android's normal speed.",
+        value = ttsSpeechRate,
+        range = 0.5f..2.5f,
+        steps = 19,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayTtsSpeechRate((it * 10).roundToInt() / 10f) }
+    )
+    DropdownSetting(
+        title = "Voice",
+        description = if (voices.isEmpty()) "No other voices installed for this language" else null,
+        options = listOf("" to "Default") + voices.map { it.name to voiceLabel(it) },
+        // A voice of another language (after changing the language) isn't used: shown as Default.
+        selected = ttsVoice.takeIf { name -> voices.any { it.name == name } } ?: "",
+        enabled = enabled && voices.isNotEmpty(),
+        onSelect = { viewModel.setOverlayTtsVoice(it) }
+    )
+    DropdownSetting(
+        title = "Output",
+        options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to it.label },
+        selected = ttsChannel,
+        enabled = enabled,
+        onSelect = { viewModel.setOverlayTtsChannel(it) }
+    )
     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
         OutlinedButton(
             enabled = enabled,
-            onClick = { testTts.speak(null, sampleSpeech(testTts.languages.firstOrNull())) }
+            onClick = { isTesting = !isTesting }
         ) {
-            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                if (isTesting) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Test Voice")
+            Text(if (isTesting) "Stop Test" else "Test Voice")
         }
+    }
+    if (isTesting) {
+        Text(
+            "Repeats until stopped. Change a setting to hear the difference.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
     }
 
     ChipSetting(
@@ -621,6 +744,48 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         enabled = enabled,
         onSelect = { viewModel.setOverlayOtherAudioMode(it) }
     )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SettingsHeader("Listening Sounds")
+
+    SettingsSwitchItem(
+        title = "Play Listening Sounds",
+        description = "A short tone when the microphone opens for your reply, and another when it closes",
+        icon = Icons.Default.NotificationsActive,
+        checked = soundEnabled,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlaySoundEnabled(it) }
+    )
+
+    if (soundEnabled) {
+        SliderSetting(
+            title = "Sound Volume",
+            valueLabel = percent(soundVolume),
+            value = soundVolume,
+            range = 0.1f..3.0f,
+            enabled = enabled,
+            onChange = { viewModel.setOverlaySoundVolume(it) }
+        )
+
+        DropdownSetting(
+            title = "Output",
+            options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to it.label },
+            selected = soundChannel,
+            enabled = enabled,
+            onSelect = { viewModel.setOverlaySoundChannel(it) }
+        )
+
+        Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+            OutlinedButton(
+                enabled = enabled,
+                onClick = { de.marcely.notifsyncer.overlay.ui.playSound(de.marcely.notifsyncer.overlay.ui.SoundType.BLINK, force = true) }
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Play Sound")
+            }
+        }
+    }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     SettingsHeader("Voice Replies")
@@ -643,6 +808,8 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
                 if (labels.size > 1) labels.first() + " (primary), " + labels.drop(1).joinToString(", ") else labels.first()
             }
         }
+        SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
+
         ListItem(
             headlineContent = { Text("Languages", fontWeight = FontWeight.Medium) },
             supportingContent = { Text(summary, color = MaterialTheme.colorScheme.primary) },
@@ -650,13 +817,12 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
             trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled) { showLanguagesDialog = true }
         )
-
-        SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
     }
 
     if (showLanguagesDialog && enabled) {
         SpeechLanguagesDialog(
-            engine = effectiveSpeechEngine,
+            engine = speechEngine,
+            engineReady = speechEngineReady,
             selectedLanguages = languages,
             onLanguagesChanged = { viewModel.setOverlaySpeechLanguages(it) },
             onDismiss = { showLanguagesDialog = false }
@@ -783,6 +949,70 @@ private fun SliderSetting(
     }
 }
 
+/** A setting whose value is picked from a dropdown; the current value is shown on the right. */
+@Composable
+private fun <T> DropdownSetting(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    description: String? = null,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second.orEmpty()
+    Box {
+        ListItem(
+            headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+            supportingContent = description?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        selectedLabel,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 200.dp)
+                    )
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                }
+            },
+            modifier = Modifier.clickable(enabled = enabled) { expanded = true }
+        )
+        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.heightIn(max = 360.dp)
+            ) {
+                options.forEach { (value, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        trailingIcon = if (value == selected) { { Icon(Icons.Default.Check, contentDescription = "Selected") } } else null,
+                        onClick = {
+                            expanded = false
+                            onSelect(value)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A voice as people can tell them apart: region, the engine's short voice code and whether it
+ * needs internet ("Germany · deb · offline").
+ */
+private fun voiceLabel(voice: android.speech.tts.Voice): String {
+    val code = if ("-x-" in voice.name) voice.name.substringAfter("-x-").substringBefore('-') else voice.name
+    return listOfNotNull(
+        voice.locale.displayCountry.takeIf { it.isNotBlank() },
+        code,
+        if (voice.isNetworkConnectionRequired) "online" else "offline"
+    ).joinToString(" · ")
+}
+
 /** Title, optional description and one chip per option. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -817,11 +1047,13 @@ private fun <T> ChipSetting(
 /**
  * Picks the speech languages, in order: the first one is the primary language (used for the
  * spoken prompts, the read-aloud voice and, where an engine needs one, recognition). What the
- * dialog explains depends on [engine], the recognizer that is actually used.
+ * dialog explains depends on [engine], the recognizer selected in the settings.
  */
 @Composable
 private fun SpeechLanguagesDialog(
     engine: SpeechEngineType,
+    /** The engine's model is downloaded (always true for Google). */
+    engineReady: Boolean,
     selectedLanguages: List<String>,
     onLanguagesChanged: (List<String>) -> Unit,
     onDismiss: () -> Unit
@@ -853,7 +1085,8 @@ private fun SpeechLanguagesDialog(
             "Whisper works offline, no language pack needed. With one language it listens for exactly that one; with several it detects which one you speak."
         SpeechEngineType.PARAKEET ->
             "Parakeet works offline and detects the language by itself, among 25 European languages. For other primary languages, Google is used."
-    }
+    } + if (engineReady) "" else
+        " Its model isn't downloaded yet (see Speech Recognition Engine); until then Google is used."
 
     AlertDialog(
         onDismissRequest = onDismiss,

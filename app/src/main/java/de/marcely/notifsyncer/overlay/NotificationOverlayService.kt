@@ -56,6 +56,9 @@ private const val VOICE_NOTIFICATION_ID = 4711
 /** How long the floating icon must be held before it can be moved. */
 private const val ICON_DRAG_HOLD_MS = 600L
 
+/** A floating-icon tap ending this soon after an outside tap closed the panel was that tap. */
+private const val OUTSIDE_TAP_GRACE_MS = 700L
+
 class NotificationOverlayService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private lateinit var app: MessengerApp
@@ -74,6 +77,15 @@ class NotificationOverlayService : Service() {
     /** The floating icon is in move mode (after a long press). */
     private var isIconDragging by mutableStateOf(false)
     private var isPanelAdded = false
+
+    /** The panel takes keyboard input (typed reply): outside taps go to the keyboard then. */
+    private var isPanelFocused = false
+
+    /**
+     * When a tap outside closed the panel. A tap on the floating icon is "outside" too and closes
+     * it first; the icon's own tap right after must not open it again.
+     */
+    private var panelClosedByOutsideTapAt = 0L
 
     private val lifecycleOwner = OverlayLifecycleOwner()
 
@@ -239,6 +251,17 @@ class NotificationOverlayService : Service() {
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+
+            // The window watches outside touches (FLAG_WATCH_OUTSIDE_TOUCH): a tap anywhere else
+            // closes the panel. They reach this listener because no child takes ACTION_OUTSIDE.
+            setOnTouchListener { _, event ->
+                if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return@setOnTouchListener false
+                if (isPanelExpanded && !isPanelFocused && app.settingsManager.overlayCloseOnOutsideTap) {
+                    panelClosedByOutsideTapAt = android.os.SystemClock.uptimeMillis()
+                    togglePanel(false)
+                }
+                true
+            }
 
             setContent {
                 val notifications by app.overlayManager.filteredNotifications.collectAsStateWithLifecycle()
@@ -734,6 +757,7 @@ class NotificationOverlayService : Service() {
     }
 
     private fun setPanelFocusMode(isFocused: Boolean) {
+        isPanelFocused = isFocused && isPanelAdded
         if (!isPanelAdded || panelComposeView == null) return
 
         if (isFocused) {
@@ -880,7 +904,10 @@ class NotificationOverlayService : Service() {
                         app.settingsManager.overlayIconX = params.x
                         app.settingsManager.overlayIconY = params.y
                     } else if (!movedBeforeHold) {
-                        togglePanel()
+                        // This tap's touch-down already closed the open panel (it's outside the
+                        // panel): that was the "close", don't reopen it.
+                        val justClosedByThisTap = android.os.SystemClock.uptimeMillis() - panelClosedByOutsideTapAt < OUTSIDE_TAP_GRACE_MS
+                        if (!justClosedByThisTap) togglePanel()
                     }
                     true
                 }

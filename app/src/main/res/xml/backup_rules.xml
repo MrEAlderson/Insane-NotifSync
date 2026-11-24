@@ -1,14 +1,11 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Android's automatic backup to the Google account is off (allowBackup="false" in the manifest):
+   settings are backed up by hand instead (export file or Google Drive, see BackupSettingsUI).
+   Should it ever be turned on again, only the settings may go into it: the speech models are
+   hundreds of MB and can be downloaded again, and pairings / the device ID must never be
+   restored on another device (that would clone its identity and keys).
 -->
 <full-backup-content>
-    <!-- Excluded: restoring these to a different device would clone its device ID and
-         encrypted pairing keys, which breaks pairing (self-connection) and leaks keys. -->
-    <exclude domain="sharedpref" path="app_prefs.xml"/>
-    <exclude domain="sharedpref" path="secure_messenger_prefs.xml"/>
-    <exclude domain="sharedpref" path="secure_pairing_store.xml"/>
+    <include domain="sharedpref" path="settings.xml"/>
 </full-backup-content>
