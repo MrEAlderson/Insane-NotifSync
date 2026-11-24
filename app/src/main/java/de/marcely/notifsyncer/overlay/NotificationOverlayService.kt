@@ -14,6 +14,8 @@ import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,8 @@ import de.marcely.notifsyncer.overlay.ui.AndroidAutoHeadsUp
 import de.marcely.notifsyncer.overlay.ui.OverlayMicHost
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
 import de.marcely.notifsyncer.overlay.ui.FloatingIconView
+import de.marcely.notifsyncer.overlay.ui.LocalOverlayDisplayOptions
+import de.marcely.notifsyncer.overlay.ui.OverlayDisplayOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -190,6 +194,7 @@ class NotificationOverlayService : Service() {
                 val bgColorHex by app.settingsManager.overlayIconBgColorHexFlow.collectAsStateWithLifecycle()
                 val opacity by app.settingsManager.overlayIconOpacityFlow.collectAsStateWithLifecycle()
                 val form by app.settingsManager.overlayIconFormFlow.collectAsStateWithLifecycle()
+                val hideBackground by app.settingsManager.overlayIconHideBackgroundFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
                 val unseenCountState = app.overlayManager.unseenCount.collectAsStateWithLifecycle()
                 val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
@@ -205,6 +210,7 @@ class NotificationOverlayService : Service() {
                     hasLocalNetwork = hasLocalNetwork,
                     includeLocalDevice = includeLocalDevice,
                     form = form,
+                    hideBackground = hideBackground,
                     isDragging = isIconDragging
                 )
             }
@@ -264,6 +270,7 @@ class NotificationOverlayService : Service() {
                     androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@NotificationOverlayService).contains(packageName)
                 }
 
+                CompositionLocalProvider(LocalOverlayDisplayOptions provides rememberDisplayOptions()) {
                 AndroidAutoOverlayView(
                     isVisible = isPanelExpanded,
                     panelPosition = panelPosition,
@@ -304,6 +311,7 @@ class NotificationOverlayService : Service() {
                     },
                     onInputFocusChanged = { isFocused -> setPanelFocusMode(isFocused) }
                 )
+                }
             }
         }
 
@@ -321,6 +329,7 @@ class NotificationOverlayService : Service() {
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
                 val headsUpTapToExpand by app.settingsManager.overlayTapToExpandFlow.collectAsStateWithLifecycle()
 
+                CompositionLocalProvider(LocalOverlayDisplayOptions provides rememberDisplayOptions()) {
                 AndroidAutoHeadsUp(
                     item = headsUp,
                     replaceTextWithVoice = replaceTextWithVoice,
@@ -346,7 +355,24 @@ class NotificationOverlayService : Service() {
                     },
                     onBusyChanged = { app.overlayManager.isHeadsUpBusy = it }
                 )
+                }
             }
+        }
+    }
+
+    /** What the cards show besides the notification itself; follows the settings and pairings live. */
+    @Composable
+    private fun rememberDisplayOptions(): OverlayDisplayOptions {
+        val hideDeviceName by app.settingsManager.overlayHideRemoteDeviceNameFlow.collectAsStateWithLifecycle()
+        val showImages by app.settingsManager.overlayShowImagesFlow.collectAsStateWithLifecycle()
+        val devicesVersion by app.securityManager.devicesVersion.collectAsStateWithLifecycle()
+        // With a single paired device its name tells nothing.
+        val pairedDevices = remember(devicesVersion) { app.securityManager.getAuthorizedDevices().size }
+        return remember(hideDeviceName, showImages, pairedDevices) {
+            OverlayDisplayOptions(
+                showRemoteDeviceName = !hideDeviceName && pairedDevices > 1,
+                showImages = showImages
+            )
         }
     }
 

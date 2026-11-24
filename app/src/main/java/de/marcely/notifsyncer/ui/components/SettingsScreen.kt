@@ -50,7 +50,8 @@ import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 import de.marcely.notifsyncer.ui.components.settings.DestinationSharingSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.HotspotSettingsUI
-import de.marcely.notifsyncer.ui.components.settings.OverlaySettingsUI
+import de.marcely.notifsyncer.ui.components.settings.OverlaySettingsHub
+import de.marcely.notifsyncer.ui.components.settings.OverlaySettingsPage
 import de.marcely.notifsyncer.ui.components.settings.SettingsActionItem
 import de.marcely.notifsyncer.ui.components.settings.SettingsHeader
 import de.marcely.notifsyncer.ui.components.settings.SettingsNavigationItem
@@ -80,7 +81,7 @@ fun SettingsScreen(
         targetState = currentSubmenu,
         transitionSpec = {
             // Opening a page slides it in from the end; going back slides it out the same way.
-            val forward = targetState != null
+            val forward = (targetState?.depth ?: -1) > (initialState?.depth ?: -1)
             (slideInHorizontally { w -> if (forward) w / 4 else -w / 4 } + fadeIn())
                 .togetherWith(slideOutHorizontally { w -> if (forward) -w / 4 else w / 4 } + fadeOut())
         },
@@ -156,7 +157,21 @@ fun SettingsScreen(
 
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                                OverlaySettingsUI(viewModel = viewModel, enabled = overlayEnabled)
+                                OverlaySettingsHub(viewModel = viewModel, enabled = overlayEnabled, onOpenPage = onOpenSubmenu)
+                            }
+                        }
+                    }
+                    SettingsSubmenu.OverlayContent,
+                    SettingsSubmenu.OverlayBubble,
+                    SettingsSubmenu.OverlayPanel,
+                    SettingsSubmenu.OverlayVoice,
+                    SettingsSubmenu.OverlayAdvanced -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 32.dp, top = 8.dp)
+                        ) {
+                            item {
+                                OverlaySettingsPage(page = submenu, viewModel = viewModel, enabled = overlayEnabled)
                             }
                         }
                     }

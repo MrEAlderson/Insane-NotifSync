@@ -34,7 +34,27 @@ data class SerializedBundle(
     //fun remove(key: String): Any? = map.remove(key)?.let(::unwrap)
     //fun get(key: String): Any? = map[key]?.let(::unwrap)
     fun set(key: String, value: Any?) {
-        wrap(value)?.let { map[key] = it } ?: map.remove(key)
+        wrap(withImagesPrepared(key, value))?.let { map[key] = it } ?: map.remove(key)
+    }
+
+    /**
+     * Pictures become shrunk WebP bytes (or nothing, if images are off), and the latest message
+     * images are attached as bytes. Also on the delta path, which calls [set] directly.
+     */
+    private fun withImagesPrepared(key: String, value: Any?): Any? {
+        if (value == null || value is ByteArray) return value
+        val isPicture = key in NotificationImages.PICTURE_KEYS
+        val isMessages = value is Array<*> &&
+            (key == android.app.Notification.EXTRA_MESSAGES || key == android.app.Notification.EXTRA_HISTORIC_MESSAGES)
+        if (!isPicture && !isMessages) return value
+        // Not available in plain unit tests: keep the old behavior there.
+        val context = runCatching { de.marcely.notifsyncer.MessengerApp.instance }.getOrNull() ?: return value
+        val sendImages = runCatching { context.settingsManager.overlayShowImages }.getOrDefault(true)
+        return when {
+            isPicture -> if (sendImages) NotificationImages.encodePicture(context, value) else null
+            sendImages -> NotificationImages.withMessageImages(context, value as Array<*>)
+            else -> value
+        }
     }
 
     private fun wrap(o: Any?): BundleValue? = when (o) {
@@ -71,6 +91,9 @@ data class SerializedBundle(
         is android.content.pm.ApplicationInfo -> {
             BundleValue.StringVal(o.packageName)
         }
+        // Content URIs of the source app can't be opened elsewhere; images travel as bytes instead
+        // (see NotificationImages). The text still tells the receiver an attachment existed.
+        is android.net.Uri -> BundleValue.StringVal(o.toString())
         else -> {
             var bundleResult: BundleValue? = null
             try {

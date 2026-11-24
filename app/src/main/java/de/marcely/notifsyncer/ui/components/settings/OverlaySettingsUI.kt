@@ -30,40 +30,49 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.DoNotDisturb
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,270 +82,358 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.marcely.notifsyncer.overlay.FloatingIconForm
-import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
+import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.stt.LocalSpeechEngine
 import de.marcely.notifsyncer.overlay.stt.ModelState
 import de.marcely.notifsyncer.overlay.stt.SpeechModel
+import de.marcely.notifsyncer.overlay.ui.FloatingIconView
+import de.marcely.notifsyncer.overlay.ui.OverlayTts
 import de.marcely.notifsyncer.ui.MainViewModel
 import java.util.Locale
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+// ---- Labels ------------------------------------------------------------------------------------
+
+private fun typeFilterLabel(filter: OverlayTypeFilter) = when (filter) {
+    OverlayTypeFilter.ALL -> "All Notifications"
+    OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Messages & Social"
+    OverlayTypeFilter.CONVERSATIONS_ONLY -> "Conversations Only"
+}
+
+private fun positionLabel(pos: OverlayPanelPosition) = when (pos) {
+    OverlayPanelPosition.BOTTOM_RIGHT -> "Bottom-Right"
+    OverlayPanelPosition.BOTTOM_LEFT -> "Bottom-Left"
+    OverlayPanelPosition.TOP_RIGHT -> "Top-Right"
+    OverlayPanelPosition.TOP_LEFT -> "Top-Left"
+}
+
+private fun engineLabel(engine: SpeechEngineType) = when (engine) {
+    SpeechEngineType.GOOGLE -> "Google"
+    SpeechEngineType.WHISPER -> "Whisper"
+    SpeechEngineType.PARAKEET -> "Parakeet"
+}
+
+private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
+
+// ---- Hub ---------------------------------------------------------------------------------------
+
+/**
+ * The overlay's main settings page: the two most used switches, then one row per topic with a
+ * summary of its current values, so most changes don't need to open anything.
+ */
 @Composable
-fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
+fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (SettingsSubmenu) -> Unit) {
     val context = LocalContext.current
-    val overlayIncludeLocalDevice by viewModel.overlayIncludeLocalDevice.collectAsStateWithLifecycle()
-    val overlayTypeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
-    val overlayIconSizeDp by viewModel.overlayIconSizeDp.collectAsStateWithLifecycle()
-    val overlayPanelPosition by viewModel.overlayPanelPosition.collectAsStateWithLifecycle()
-    val overlayPanelSizePercent by viewModel.overlayPanelSizePercent.collectAsStateWithLifecycle()
-    val overlayPanelMarginDp by viewModel.overlayPanelMarginDp.collectAsStateWithLifecycle()
-    val overlayIconBgColorHex by viewModel.overlayIconBgColorHex.collectAsStateWithLifecycle()
-    val overlayIconOpacity by viewModel.overlayIconOpacity.collectAsStateWithLifecycle()
-    val overlayIconForm by viewModel.overlayIconForm.collectAsStateWithLifecycle()
-    val overlaySwipeToCloseEnabled by viewModel.overlaySwipeToCloseEnabled.collectAsStateWithLifecycle()
-    val overlayDismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsStateWithLifecycle()
-    val overlaySimpleNotificationCenter by viewModel.overlaySimpleNotificationCenter.collectAsStateWithLifecycle()
-    val overlayReplaceTextWithVoice by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
-    val overlaySpeechLanguages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
-    val overlayTtsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
-    val overlayAutoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
-    val overlayHeaderReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
-    val overlayHeadsUpEnabled by viewModel.overlayHeadsUpEnabled.collectAsStateWithLifecycle()
-    val overlayOtherAudioMode by viewModel.overlayOtherAudioMode.collectAsStateWithLifecycle()
-    val overlayPanelHeightPercent by viewModel.overlayPanelHeightPercent.collectAsStateWithLifecycle()
-    val overlayMaxConversationMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
-    val overlayCollapsedConversationMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
-    val overlayTapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
-    val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
-    val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
+    val autoStart by viewModel.overlayAutoStart.collectAsStateWithLifecycle()
+    val includeLocal by viewModel.overlayIncludeLocalDevice.collectAsStateWithLifecycle()
+    val typeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
+    val maxMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
+    val collapsedMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
+    val iconSize by viewModel.overlayIconSizeDp.collectAsStateWithLifecycle()
+    val iconOpacity by viewModel.overlayIconOpacity.collectAsStateWithLifecycle()
+    val iconForm by viewModel.overlayIconForm.collectAsStateWithLifecycle()
+    val hideBackground by viewModel.overlayIconHideBackground.collectAsStateWithLifecycle()
+    val position by viewModel.overlayPanelPosition.collectAsStateWithLifecycle()
+    val width by viewModel.overlayPanelSizePercent.collectAsStateWithLifecycle()
+    val height by viewModel.overlayPanelHeightPercent.collectAsStateWithLifecycle()
+    val voiceReplies by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
+    val engine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
+    val languages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
+    val ttsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
+    val delayedReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
+    val resetDelay by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
+    val dismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsStateWithLifecycle()
 
-    val speechEngine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
-    val whisperModelSize by viewModel.overlayWhisperModel.collectAsStateWithLifecycle()
-    val speechModelStates by viewModel.speechModelStates.collectAsStateWithLifecycle()
-    // The recognizer actually used: an on-device engine only once its model is downloaded.
-    val effectiveSpeechEngine = remember(speechEngine, whisperModelSize, speechModelStates) {
-        val model = SpeechModel.forEngine(speechEngine, whisperModelSize)
-        val usable = model != null &&
-            speechModelStates[model] == ModelState.Ready &&
-            speechModelStates[SpeechModel.SILERO_VAD] == ModelState.Ready
-        if (usable) speechEngine else SpeechEngineType.GOOGLE
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!enabled) DisabledHint()
+
+        Column(modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
+            SettingsSwitchItem(
+                title = "Auto-Start Floating Bubble",
+                description = "Show the bubble when background sync starts",
+                icon = Icons.Default.PlayArrow,
+                checked = autoStart,
+                enabled = enabled,
+                onCheckedChange = { viewModel.setOverlayAutoStart(it) }
+            )
+
+            SettingsSwitchItem(
+                title = "Include This Phone's Notifications",
+                description = "Show this device's own notifications next to the remote ones",
+                icon = Icons.Default.PhoneAndroid,
+                checked = includeLocal,
+                enabled = enabled,
+                onCheckedChange = { newState ->
+                    viewModel.setOverlayIncludeLocalDevice(newState)
+                    if (newState) {
+                        val listeners = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context)
+                        if (!listeners.contains(context.packageName)) {
+                            Toast.makeText(context, "Please grant Notification Access permission to show local notifications", Toast.LENGTH_LONG).show()
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            PageRow(
+                title = "What's Shown",
+                summary = "${typeFilterLabel(typeFilter)} · $collapsedMessages / $maxMessages messages",
+                icon = Icons.Default.Visibility,
+                enabled = enabled
+            ) { onOpenPage(SettingsSubmenu.OverlayContent) }
+
+            PageRow(
+                title = "Floating Bubble",
+                summary = listOf(
+                    if (hideBackground) "Icon only" else if (iconForm == FloatingIconForm.SQUARE) "Square" else "Circle",
+                    "$iconSize dp",
+                    percent(iconOpacity)
+                ).joinToString(" · "),
+                icon = Icons.Default.BubbleChart,
+                enabled = enabled
+            ) { onOpenPage(SettingsSubmenu.OverlayBubble) }
+
+            PageRow(
+                title = "Notification Center",
+                summary = "${positionLabel(position)} · $width % × $height %",
+                icon = Icons.Default.ViewQuilt,
+                enabled = enabled
+            ) { onOpenPage(SettingsSubmenu.OverlayPanel) }
+
+            PageRow(
+                title = "Voice & Speech",
+                summary = if (voiceReplies) {
+                    val langs = if (languages.isEmpty()) "device language" else languages.joinToString(", ") { speechLanguageLabel(it) }
+                    "${engineLabel(engine)} · $langs · ${percent(ttsVolume)}"
+                } else {
+                    "Read aloud at ${percent(ttsVolume)} · voice replies off"
+                },
+                icon = Icons.Default.RecordVoiceOver,
+                enabled = enabled
+            ) { onOpenPage(SettingsSubmenu.OverlayVoice) }
+
+            PageRow(
+                title = "Advanced",
+                summary = listOfNotNull(
+                    if (delayedReset) "Counter reset after $resetDelay s" else "Counter resets at once",
+                    if (dismissOnlyInOverlay) "dismiss only here" else null
+                ).joinToString(" · "),
+                icon = Icons.Default.Settings,
+                enabled = enabled
+            ) { onOpenPage(SettingsSubmenu.OverlayAdvanced) }
+        }
     }
+}
 
-    var showSpeechLanguagesDialog by remember { mutableStateOf(false) }
+/** One of the overlay's settings pages (see [SettingsSubmenu.parent]). */
+@Composable
+fun OverlaySettingsPage(page: SettingsSubmenu, viewModel: MainViewModel, enabled: Boolean) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!enabled) DisabledHint()
+        Column(modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
+            when (page) {
+                SettingsSubmenu.OverlayContent -> ContentPage(viewModel, enabled)
+                SettingsSubmenu.OverlayBubble -> BubblePage(viewModel, enabled)
+                SettingsSubmenu.OverlayPanel -> PanelPage(viewModel, enabled)
+                SettingsSubmenu.OverlayVoice -> VoicePage(viewModel, enabled)
+                SettingsSubmenu.OverlayAdvanced -> AdvancedPage(viewModel, enabled)
+                else -> {}
+            }
+        }
+    }
+}
+
+// ---- Pages -------------------------------------------------------------------------------------
+
+@Composable
+private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
+    val typeFilter by viewModel.overlayTypeFilter.collectAsStateWithLifecycle()
+    val simple by viewModel.overlaySimpleNotificationCenter.collectAsStateWithLifecycle()
+    val maxMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
+    val collapsedMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
+    val headsUp by viewModel.overlayHeadsUpEnabled.collectAsStateWithLifecycle()
+    val showImages by viewModel.overlayShowImages.collectAsStateWithLifecycle()
+    val hideDeviceName by viewModel.overlayHideRemoteDeviceName.collectAsStateWithLifecycle()
+    val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+
+    ChipSetting(
+        title = "Show in Notification Center",
+        description = when (typeFilter) {
+            OverlayTypeFilter.ALL -> "Every notification, including app and system status notifications"
+            OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Chats plus social media notifications such as likes, follows and posts"
+            OverlayTypeFilter.CONVERSATIONS_ONLY -> "Only chats and messages, like Android Auto"
+        },
+        options = OverlayTypeFilter.entries.map { it to typeFilterLabel(it) },
+        selected = typeFilter,
+        enabled = enabled,
+        onSelect = { viewModel.setOverlayTypeFilter(it) }
+    )
+
+    SliderSetting(
+        title = "Messages When Collapsed",
+        valueLabel = "$collapsedMessages",
+        description = "Latest messages shown before a conversation is expanded (Android Auto shows 1)",
+        value = collapsedMessages.toFloat(),
+        range = 1f..10f,
+        steps = 8,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayCollapsedConversationMessages(it.roundToInt()) }
+    )
+
+    SliderSetting(
+        title = "Messages When Expanded",
+        valueLabel = "$maxMessages",
+        description = "Latest messages shown when a conversation is expanded",
+        value = maxMessages.toFloat(),
+        range = 1f..20f,
+        steps = 18,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayMaxConversationMessages(it.roundToInt()) }
+    )
+
+    SettingsSwitchItem(
+        title = "Keep Notification Center Simple",
+        description = "No header title and count, no dismiss buttons and no actions other than Reply",
+        icon = Icons.Default.ViewStream,
+        checked = simple,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlaySimpleNotificationCenter(it) }
+    )
+
+    SettingsSwitchItem(
+        title = "Pop-Up for New Messages",
+        description = "A banner with Play and Reply when a message arrives while the notification center is closed",
+        icon = Icons.Default.NotificationsActive,
+        checked = headsUp,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayHeadsUpEnabled(it) }
+    )
+
+    SettingsSwitchItem(
+        title = "Show Pictures and Stickers",
+        description = "Show photos and stickers in the cards, and sync them to the other device. Off saves data.",
+        icon = Icons.Default.Image,
+        checked = showImages,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayShowImages(it) }
+    )
+
+    val singleDevice = devices.size <= 1
+    SettingsSwitchItem(
+        title = "Hide Device Name",
+        description = if (singleDevice) "Hidden anyway while only one device is paired"
+        else "Don't show which device a notification comes from",
+        icon = Icons.Default.Badge,
+        checked = hideDeviceName || singleDevice,
+        enabled = enabled && !singleDevice,
+        onCheckedChange = { viewModel.setOverlayHideRemoteDeviceName(it) }
+    )
+}
+
+@Composable
+private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
+    val size by viewModel.overlayIconSizeDp.collectAsStateWithLifecycle()
+    val bgColorHex by viewModel.overlayIconBgColorHex.collectAsStateWithLifecycle()
+    val opacity by viewModel.overlayIconOpacity.collectAsStateWithLifecycle()
+    val form by viewModel.overlayIconForm.collectAsStateWithLifecycle()
+    val hideBackground by viewModel.overlayIconHideBackground.collectAsStateWithLifecycle()
     var showColorPicker by remember { mutableStateOf(false) }
 
-    Column(
+    // Live preview with a sample count, on a neutral surface like a home screen.
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.38f)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        SettingsHeader("Behavior & Startup")
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 96.dp)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            FloatingIconView(
+                iconSizeDp = size,
+                unseenCount = 3,
+                bgColorHex = bgColorHex,
+                opacity = opacity,
+                form = form,
+                hideBackground = hideBackground
+            )
+        }
+    }
 
-        SettingsSwitchItem(
-            title = "Auto-Start Floating Bubble",
-            description = "Automatically show the floating overlay bubble when background sync starts",
-            icon = Icons.Default.PlayArrow,
-            checked = overlayAutoStart,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayAutoStart(it) }
-        )
+    SliderSetting(
+        title = "Size",
+        valueLabel = "$size dp",
+        value = size.toFloat(),
+        range = 36f..200f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayIconSizeDp(it.roundToInt()) }
+    )
 
-        SettingsSwitchItem(
-            title = "Include Local Device Notifications",
-            description = "Show local notifications in addition to remote notifications",
-            icon = Icons.Default.PhoneAndroid,
-            checked = overlayIncludeLocalDevice,
-            enabled = enabled,
-            onCheckedChange = { newState ->
-                viewModel.setOverlayIncludeLocalDevice(newState)
-                if (newState) {
-                    val listeners = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context)
-                    if (!listeners.contains(context.packageName)) {
-                        Toast.makeText(context, "Please grant Notification Access permission to show local notifications", Toast.LENGTH_LONG).show()
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        } catch (_: Exception) {}
-                    }
-                }
-            }
-        )
+    SliderSetting(
+        title = "Opacity",
+        valueLabel = percent(opacity),
+        value = opacity,
+        range = 0.2f..1.0f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayIconOpacity(it) }
+    )
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SettingsSwitchItem(
+        title = "Hide Background",
+        description = "Only the bell and the count, without the round or square plate",
+        icon = Icons.Default.LayersClear,
+        checked = hideBackground,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayIconHideBackground(it) }
+    )
 
-        SettingsHeader("Content & Filtering")
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Show in Notification Center", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.height(2.dp))
+    // Both only shape the background plate.
+    val backgroundEnabled = enabled && !hideBackground
+    Column(modifier = Modifier.alpha(if (hideBackground) 0.38f else 1f)) {
+        if (hideBackground) {
             Text(
-                text = when (overlayTypeFilter) {
-                    OverlayTypeFilter.ALL -> "Every notification, including app and system status notifications"
-                    OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Chats plus social media notifications such as likes, follows and posts"
-                    OverlayTypeFilter.CONVERSATIONS_ONLY -> "Only chats and messages, like Android Auto"
-                },
+                "Form and color only apply to the background.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OverlayTypeFilter.entries.forEach { filter ->
-                    val label = when (filter) {
-                        OverlayTypeFilter.ALL -> "All Notifications"
-                        OverlayTypeFilter.MESSAGES_SOCIAL_ONLY -> "Messages & Social"
-                        OverlayTypeFilter.CONVERSATIONS_ONLY -> "Conversations Only"
-                    }
-                    FilterChip(
-                        selected = overlayTypeFilter == filter,
-                        enabled = enabled,
-                        onClick = { if (enabled) viewModel.setOverlayTypeFilter(filter) },
-                        label = { Text(label) }
-                    )
-                }
-            }
         }
-
-        SettingsSwitchItem(
-            title = "Keep Notification Center Simple",
-            description = "Removes the header title and count, dismiss buttons and non-reply actions",
-            icon = Icons.Default.ViewStream,
-            checked = overlaySimpleNotificationCenter,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlaySimpleNotificationCenter(it) }
+        ChipSetting(
+            title = "Form",
+            options = FloatingIconForm.entries.map { it to if (it == FloatingIconForm.CIRCLE) "Circle" else "Square" },
+            selected = form,
+            enabled = backgroundEnabled,
+            onSelect = { viewModel.setOverlayIconForm(it) }
         )
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Messages When Expanded", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("$overlayMaxConversationMessages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                "Most recent messages shown when a conversation is expanded",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Slider(
-                value = overlayMaxConversationMessages.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayMaxConversationMessages(it.roundToInt()) },
-                valueRange = 1f..20f,
-                steps = 18,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Messages When Collapsed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("$overlayCollapsedConversationMessages", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                "Most recent messages shown before a conversation is expanded (Android Auto shows 1)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Slider(
-                value = overlayCollapsedConversationMessages.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayCollapsedConversationMessages(it.roundToInt()) },
-                valueRange = 1f..10f,
-                steps = 8,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        SettingsSwitchItem(
-            title = "Tap to Expand",
-            description = "Tap a notification to expand it instead of holding it. Tapping then no longer reads it aloud; use the Play button for that",
-            icon = Icons.Default.TouchApp,
-            checked = overlayTapToExpand,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayTapToExpand(it) }
-        )
-
-        SettingsSwitchItem(
-            title = "Pop-Up for New Messages",
-            description = "Show a banner with Play and Reply when a new message arrives while the notification center is closed",
-            icon = Icons.Default.NotificationsActive,
-            checked = overlayHeadsUpEnabled,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayHeadsUpEnabled(it) }
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        SettingsHeader("Floating Icon Appearance")
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Floating Icon Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("${overlayIconSizeDp} dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = overlayIconSizeDp.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayIconSizeDp(it.toInt()) },
-                valueRange = 36f..200f,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Floating Icon Form", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                FloatingIconForm.entries.forEach { form ->
-                    val label = when (form) {
-                        FloatingIconForm.CIRCLE -> "Circle"
-                        FloatingIconForm.SQUARE -> "Square"
-                    }
-                    FilterChip(
-                        selected = overlayIconForm == form,
-                        enabled = enabled,
-                        onClick = { if (enabled) viewModel.setOverlayIconForm(form) },
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
 
         ListItem(
-            headlineContent = { Text("Floating Icon Background Color", fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) },
-            leadingContent = { Icon(Icons.Default.Palette, contentDescription = null, tint = if (enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f)) },
+            headlineContent = { Text("Background Color", fontWeight = FontWeight.Medium) },
+            leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) },
             trailingContent = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = enabled) { if (enabled) showColorPicker = true }
+                        .clickable(enabled = backgroundEnabled) { showColorPicker = true }
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -347,7 +444,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                             .clip(CircleShape)
                             .background(
                                 try {
-                                    Color(android.graphics.Color.parseColor(overlayIconBgColorHex))
+                                    Color(android.graphics.Color.parseColor(bgColorHex))
                                 } catch (_: Exception) {
                                     Color(0xFF1C1E26)
                                 }
@@ -358,265 +455,347 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 }
             }
         )
+    }
 
-        if (showColorPicker && enabled) {
-            FullColorPickerDialog(
-                initialColorHex = overlayIconBgColorHex,
-                onColorSelected = { viewModel.setOverlayIconBgColorHex(it) },
-                onDismiss = { showColorPicker = false }
-            )
-        }
+    if (showColorPicker && backgroundEnabled) {
+        FullColorPickerDialog(
+            initialColorHex = bgColorHex,
+            onColorSelected = { viewModel.setOverlayIconBgColorHex(it) },
+            onDismiss = { showColorPicker = false }
+        )
+    }
+}
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Floating Icon Opacity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("${(overlayIconOpacity * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = overlayIconOpacity,
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayIconOpacity(it) },
-                valueRange = 0.2f..1.0f,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+@Composable
+private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
+    val position by viewModel.overlayPanelPosition.collectAsStateWithLifecycle()
+    val width by viewModel.overlayPanelSizePercent.collectAsStateWithLifecycle()
+    val height by viewModel.overlayPanelHeightPercent.collectAsStateWithLifecycle()
+    val margin by viewModel.overlayPanelMarginDp.collectAsStateWithLifecycle()
+    val headerReversed by viewModel.overlayHeaderReversed.collectAsStateWithLifecycle()
+    val tapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
+    val swipeToClose by viewModel.overlaySwipeToCloseEnabled.collectAsStateWithLifecycle()
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SettingsHeader("Layout")
 
-        SettingsHeader("Panel Layout & Positioning")
+    ChipSetting(
+        title = "Position",
+        options = OverlayPanelPosition.entries.map { it to positionLabel(it) },
+        selected = position,
+        enabled = enabled,
+        onSelect = { viewModel.setOverlayPanelPosition(it) }
+    )
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Overlay Position", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OverlayPanelPosition.entries.forEach { pos ->
-                    val label = when (pos) {
-                        OverlayPanelPosition.BOTTOM_RIGHT -> "Bottom-Right"
-                        OverlayPanelPosition.BOTTOM_LEFT -> "Bottom-Left"
-                        OverlayPanelPosition.TOP_RIGHT -> "Top-Right"
-                        OverlayPanelPosition.TOP_LEFT -> "Top-Left"
-                    }
-                    FilterChip(
-                        selected = overlayPanelPosition == pos,
-                        enabled = enabled,
-                        onClick = { if (enabled) viewModel.setOverlayPanelPosition(pos) },
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
+    SliderSetting(
+        title = "Width",
+        valueLabel = "$width %",
+        value = width.toFloat(),
+        range = 40f..100f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayPanelSizePercent(it.roundToInt()) }
+    )
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Notification Center Width", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("$overlayPanelSizePercent %", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = overlayPanelSizePercent.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayPanelSizePercent(it.toInt()) },
-                valueRange = 40f..100f,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+    SliderSetting(
+        title = "Height",
+        valueLabel = "$height %",
+        value = height.toFloat(),
+        range = 30f..100f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayPanelHeightPercent(it.roundToInt()) }
+    )
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Notification Center Height", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("$overlayPanelHeightPercent %", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = overlayPanelHeightPercent.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayPanelHeightPercent(it.roundToInt()) },
-                valueRange = 30f..100f,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+    SliderSetting(
+        title = "Corner Margin",
+        valueLabel = "$margin dp",
+        value = margin.toFloat(),
+        range = 0f..48f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayPanelMarginDp(it.roundToInt()) }
+    )
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Corner Margin", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("${overlayPanelMarginDp} dp", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = overlayPanelMarginDp.toFloat(),
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayPanelMarginDp(it.toInt()) },
-                valueRange = 0f..48f,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+    SettingsSwitchItem(
+        title = "Reverse Header Order",
+        description = "Close button on the left, title on the right",
+        icon = Icons.Default.SwapHoriz,
+        checked = headerReversed,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayHeaderReversed(it) }
+    )
 
-        SettingsSwitchItem(
-            title = "Reverse Header Order",
-            description = "Mirror the top bar of the notification center: close button on the left, title on the right",
-            icon = Icons.Default.SwapHoriz,
-            checked = overlayHeaderReversed,
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SettingsHeader("Gestures")
+
+    SettingsSwitchItem(
+        title = "Tap to Expand",
+        description = "Tap a notification to expand it instead of holding it. Tapping then no longer reads it aloud; use the Play button for that",
+        icon = Icons.Default.TouchApp,
+        checked = tapToExpand,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayTapToExpand(it) }
+    )
+
+    SettingsSwitchItem(
+        title = "Swipe to Close",
+        description = "Swipe in any direction to close the notification center",
+        icon = Icons.Default.Swipe,
+        checked = swipeToClose,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlaySwipeToCloseEnabled(it) }
+    )
+}
+
+@Composable
+private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
+    val context = LocalContext.current
+    val voiceReplies by viewModel.overlayReplaceTextWithVoice.collectAsStateWithLifecycle()
+    val languages by viewModel.overlaySpeechLanguages.collectAsStateWithLifecycle()
+    val ttsVolume by viewModel.overlayTtsVolume.collectAsStateWithLifecycle()
+    val otherAudioMode by viewModel.overlayOtherAudioMode.collectAsStateWithLifecycle()
+    val speechEngine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
+    val whisperModelSize by viewModel.overlayWhisperModel.collectAsStateWithLifecycle()
+    val speechModelStates by viewModel.speechModelStates.collectAsStateWithLifecycle()
+    var showLanguagesDialog by remember { mutableStateOf(false) }
+
+    // The recognizer actually used: an on-device engine only once its model is downloaded.
+    val effectiveSpeechEngine = remember(speechEngine, whisperModelSize, speechModelStates) {
+        val model = SpeechModel.forEngine(speechEngine, whisperModelSize)
+        val usable = model != null &&
+            speechModelStates[model] == ModelState.Ready &&
+            speechModelStates[SpeechModel.SILERO_VAD] == ModelState.Ready
+        if (usable) speechEngine else SpeechEngineType.GOOGLE
+    }
+
+    // For the Test button: speaks like the overlay does, at the chosen volume and language.
+    val testTts = remember { OverlayTts(context.applicationContext) }
+    DisposableEffect(testTts) { onDispose { testTts.shutdown() } }
+    testTts.volume = ttsVolume
+    testTts.languages = if (voiceReplies) languages else emptyList()
+
+    SettingsHeader("Reading Aloud")
+
+    SliderSetting(
+        title = "Speech Volume",
+        valueLabel = percent(ttsVolume),
+        description = "Volume of messages read aloud. Above 100% boosts the loudness further. Android's navigation volume applies on top.",
+        value = ttsVolume,
+        range = 0.2f..3.0f,
+        enabled = enabled,
+        onChange = { viewModel.setOverlayTtsVolume(it) }
+    )
+    Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+        OutlinedButton(
             enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayHeaderReversed(it) }
+            onClick = { testTts.speak(null, sampleSpeech(testTts.languages.firstOrNull())) }
+        ) {
+            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Test Voice")
+        }
+    }
+
+    ChipSetting(
+        title = "Other Audio While Speaking",
+        description = "What happens to music while messages are read aloud. Android sets how far \"Lower\" turns it down; while you dictate, music is paused unless this is off.",
+        options = OverlayOtherAudioMode.entries.map {
+            it to when (it) {
+                OverlayOtherAudioMode.OFF -> "Keep Playing"
+                OverlayOtherAudioMode.LOWER -> "Lower"
+                OverlayOtherAudioMode.PAUSE -> "Pause"
+            }
+        },
+        selected = otherAudioMode,
+        enabled = enabled,
+        onSelect = { viewModel.setOverlayOtherAudioMode(it) }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SettingsHeader("Voice Replies")
+
+    SettingsSwitchItem(
+        title = "Reply by Voice",
+        description = "Like Android Auto: after reading a message, the overlay asks whether to reply, listens, and reads your message back before sending",
+        icon = Icons.Default.Mic,
+        checked = voiceReplies,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
+    )
+
+    if (voiceReplies) {
+        val summary = remember(languages) {
+            if (languages.isEmpty()) {
+                "Device language (${Locale.getDefault().displayName})"
+            } else {
+                val labels = languages.map { speechLanguageLabel(it) }
+                if (labels.size > 1) labels.first() + " (primary), " + labels.drop(1).joinToString(", ") else labels.first()
+            }
+        }
+        ListItem(
+            headlineContent = { Text("Languages", fontWeight = FontWeight.Medium) },
+            supportingContent = { Text(summary, color = MaterialTheme.colorScheme.primary) },
+            leadingContent = { Icon(Icons.Default.Language, contentDescription = null) },
+            trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            modifier = Modifier.clickable(enabled = enabled) { showLanguagesDialog = true }
         )
 
-        SettingsSwitchItem(
-            title = "Swipe to Close Notification Center",
-            description = "Swipe in any direction to close the notification center",
-            icon = Icons.Default.Swipe,
-            checked = overlaySwipeToCloseEnabled,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlaySwipeToCloseEnabled(it) }
+        SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
+    }
+
+    if (showLanguagesDialog && enabled) {
+        SpeechLanguagesDialog(
+            engine = effectiveSpeechEngine,
+            selectedLanguages = languages,
+            onLanguagesChanged = { viewModel.setOverlaySpeechLanguages(it) },
+            onDismiss = { showLanguagesDialog = false }
         )
+    }
+}
 
-        SettingsSwitchItem(
-            title = "Only Dismiss In Notification Center",
-            description = "When dismissing a notification in the overlay, keep it in the Android notification bar / remote device",
-            icon = Icons.Default.DoNotDisturb,
-            checked = overlayDismissOnlyInOverlay,
+/** A short sample in the primary language (or the device's), for the Test button. */
+private fun sampleSpeech(languageTag: String?): String {
+    val language = (languageTag?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()).language
+    return when (language) {
+        "de" -> "So laut werden deine Nachrichten vorgelesen."
+        "fr" -> "Voici le volume de lecture de vos messages."
+        "es" -> "Así de alto se leerán tus mensajes."
+        else -> "This is how loud your messages will be read."
+    }
+}
+
+@Composable
+private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
+    val dismissOnlyInOverlay by viewModel.overlayDismissOnlyInOverlay.collectAsStateWithLifecycle()
+    val delayedReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
+    val resetDelay by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
+
+    SettingsSwitchItem(
+        title = "Only Dismiss in Notification Center",
+        description = "Dismissing a notification here keeps it in the Android notification bar and on the other device",
+        icon = Icons.Default.DoNotDisturb,
+        checked = dismissOnlyInOverlay,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayDismissOnlyInOverlay(it) }
+    )
+
+    SettingsSwitchItem(
+        title = "Delayed Counter Reset",
+        description = "Only clear the unseen counter after the notification center stayed open for a while, so a quick accidental open doesn't mark everything as seen",
+        icon = Icons.Default.Timer,
+        checked = delayedReset,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayDelayedCounterReset(it) }
+    )
+
+    if (delayedReset) {
+        SliderSetting(
+            title = "Counter Reset Delay",
+            valueLabel = "$resetDelay s",
+            value = resetDelay.toFloat(),
+            range = 1f..15f,
+            steps = 13,
             enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayDismissOnlyInOverlay(it) }
+            onChange = { viewModel.setOverlayCounterResetDelaySec(it.roundToInt()) }
         )
+    }
+}
 
-        SettingsSwitchItem(
-            title = "Delayed Counter Reset",
-            description = "Only clear the unseen counter after the notification center stayed open for a while, so a quick accidental open doesn't mark everything as seen",
-            icon = Icons.Default.Timer,
-            checked = overlayDelayedCounterReset,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayDelayedCounterReset(it) }
-        )
+// ---- Building blocks ---------------------------------------------------------------------------
 
-        if (overlayDelayedCounterReset) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Counter Reset Delay", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                    Text("$overlayCounterResetDelaySec s", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                }
-                Slider(
-                    value = overlayCounterResetDelaySec.toFloat(),
-                    enabled = enabled,
-                    onValueChange = { if (enabled) viewModel.setOverlayCounterResetDelaySec(it.roundToInt()) },
-                    valueRange = 1f..15f,
-                    steps = 13,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        SettingsHeader("Voice Assistant & Speech")
-
-        SettingsSwitchItem(
-            title = "Replace Text Message With Voice",
-            description = "Use Android Auto-like voice assistant with Google Gemini voice prompts to reply via speech",
-            icon = Icons.Default.Mic,
-            checked = overlayReplaceTextWithVoice,
-            enabled = enabled,
-            onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
-        )
-
-        if (overlayReplaceTextWithVoice) {
-            SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Other Audio While Speaking", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.height(2.dp))
+@Composable
+private fun DisabledHint() {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                "What happens to music while messages are read aloud. Android sets how far \"Lower\" turns it down; while you dictate, music is paused unless this is off.",
+                "Turn on the overlay to change these settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OverlayOtherAudioMode.entries.forEach { mode ->
-                    val label = when (mode) {
-                        OverlayOtherAudioMode.OFF -> "Keep Playing"
-                        OverlayOtherAudioMode.LOWER -> "Lower"
-                        OverlayOtherAudioMode.PAUSE -> "Pause"
-                    }
-                    FilterChip(
-                        selected = overlayOtherAudioMode == mode,
-                        enabled = enabled,
-                        onClick = { if (enabled) viewModel.setOverlayOtherAudioMode(mode) },
-                        label = { Text(label) }
-                    )
-                }
-            }
         }
+    }
+}
 
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("TTS Speech Volume", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                Text("${(overlayTtsVolume * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
-            }
+/** A row that opens a settings page, with a summary of what's set there. */
+@Composable
+private fun PageRow(title: String, summary: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = LocalContentColor.current) },
+        trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick)
+    )
+}
+
+/** Title with the current value on the right, an optional description, and a slider. */
+@Composable
+private fun SliderSetting(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    description: String? = null,
+    steps: Int = 0,
+    onChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(valueLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (description != null) {
             Spacer(modifier = Modifier.height(2.dp))
-            Text("Volume of messages read aloud. Above 100% boosts the loudness further. Android's navigation volume applies on top.", style = MaterialTheme.typography.bodySmall, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f))
-            Slider(
-                value = overlayTtsVolume,
-                enabled = enabled,
-                onValueChange = { if (enabled) viewModel.setOverlayTtsVolume(it) },
-                valueRange = 0.2f..3.0f,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Slider(
+            value = value,
+            enabled = enabled,
+            onValueChange = { if (enabled) onChange(it) },
+            valueRange = range,
+            steps = steps,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
 
-        if (overlayReplaceTextWithVoice) {
-            val selectedLangSummary = remember(overlaySpeechLanguages) {
-                if (overlaySpeechLanguages.isEmpty()) {
-                    "Device language (${Locale.getDefault().displayName})"
-                } else {
-                    val labels = overlaySpeechLanguages.map { code -> speechLanguageLabel(code) }
-                    if (labels.size > 1) labels.first() + " (primary), " + labels.drop(1).joinToString(", ")
-                    else labels.first()
-                }
+/** Title, optional description and one chip per option. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChipSetting(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    description: String? = null,
+    onSelect: (T) -> Unit
+) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        if (description != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            options.forEach { (option, label) ->
+                FilterChip(
+                    selected = selected == option,
+                    enabled = enabled,
+                    onClick = { if (enabled) onSelect(option) },
+                    label = { Text(label) }
+                )
             }
-
-            ListItem(
-                headlineContent = { Text("Speech Recognition Languages", fontWeight = FontWeight.Medium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)) },
-                supportingContent = { Text(selectedLangSummary, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)) },
-                leadingContent = { Icon(Icons.Default.Language, contentDescription = null, tint = if (enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f)) },
-                trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)) },
-                modifier = Modifier.clickable(enabled = enabled) { if (enabled) showSpeechLanguagesDialog = true }
-            )
-        }
-
-        if (showSpeechLanguagesDialog && enabled) {
-            SpeechLanguagesDialog(
-                engine = effectiveSpeechEngine,
-                selectedLanguages = overlaySpeechLanguages,
-                onLanguagesChanged = { viewModel.setOverlaySpeechLanguages(it) },
-                onDismiss = { showSpeechLanguagesDialog = false }
-            )
         }
     }
 }

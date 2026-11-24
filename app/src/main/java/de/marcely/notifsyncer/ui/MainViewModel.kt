@@ -119,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
     val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
 
+    val overlayHideRemoteDeviceName = app.settingsManager.overlayHideRemoteDeviceNameFlow.asStateFlow()
+    val overlayIconHideBackground = app.settingsManager.overlayIconHideBackgroundFlow.asStateFlow()
+    val overlayShowImages = app.settingsManager.overlayShowImagesFlow.asStateFlow()
     private val _overlaySimpleNotificationCenter = MutableStateFlow(app.settingsManager.overlaySimpleNotificationCenter)
     val overlaySimpleNotificationCenter = _overlaySimpleNotificationCenter.asStateFlow()
 
@@ -487,6 +490,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOverlayCounterResetDelaySec(seconds: Int) {
         app.settingsManager.overlayCounterResetDelaySec = seconds
+    }
+
+    fun setOverlayHideRemoteDeviceName(enabled: Boolean) {
+        app.settingsManager.overlayHideRemoteDeviceName = enabled
+    }
+
+    fun setOverlayIconHideBackground(enabled: Boolean) {
+        app.settingsManager.overlayIconHideBackground = enabled
+    }
+
+    fun setOverlayShowImages(enabled: Boolean) {
+        app.settingsManager.overlayShowImages = enabled
     }
 
     fun setOverlaySimpleNotificationCenter(enabled: Boolean) {

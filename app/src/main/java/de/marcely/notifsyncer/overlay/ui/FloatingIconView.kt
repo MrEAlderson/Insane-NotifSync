@@ -51,6 +51,8 @@ fun FloatingIconView(
     hasLocalNetwork: Boolean = true,
     includeLocalDevice: Boolean = false,
     form: FloatingIconForm = FloatingIconForm.CIRCLE,
+    /** Only the bell and the count, without the background plate. */
+    hideBackground: Boolean = false,
     isDragging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -62,6 +64,8 @@ fun FloatingIconView(
     )
     val sizeDp = iconSizeDp.coerceIn(36, 200).dp
     val badgeSizeDp = (sizeDp.value * 0.42f).coerceIn(18f, 36f).dp
+    // Without the plate the bell is the whole icon, so it's drawn larger to keep about the same size.
+    val glyphSizeDp = sizeDp * (if (hideBackground) 0.8f else 0.52f)
 
     val shape = if (form == FloatingIconForm.SQUARE) RoundedCornerShape(20.dp) else CircleShape
 
@@ -71,9 +75,14 @@ fun FloatingIconView(
         Color(0xFF1C1E26)
     }
 
-    // Calculate luminance to automatically switch between black and white icon/text for contrast
+    // Calculate luminance to automatically switch between black and white icon/text for contrast.
+    // Without a plate the bell sits on anything, so it's white with a shadow instead.
     val luminance = 0.299f * surfaceColor.red + 0.587f * surfaceColor.green + 0.114f * surfaceColor.blue
-    val contentColor = if (luminance > 0.6f) Color.Black else Color(0xFFE2E2E8)
+    val contentColor = when {
+        hideBackground -> Color.White
+        luminance > 0.6f -> Color.Black
+        else -> Color(0xFFE2E2E8)
+    }
 
     // No Wi-Fi and no hotspot is shown even with local notifications included: syncing can't work.
     val showNoNetworkWarning = !isConnected && !hasLocalNetwork
@@ -85,6 +94,18 @@ fun FloatingIconView(
     }
     val displayCount = if (unseenCount > 0) unseenCount else lastNonZeroCount
 
+    val glyph = when {
+        showNoNetworkWarning -> Icons.Default.WifiOff
+        showNoDeviceWarning -> Icons.Default.CloudOff
+        else -> Icons.Default.Notifications
+    }
+    val glyphDescription = when {
+        showNoNetworkWarning -> "No Wi-Fi or hotspot"
+        showNoDeviceWarning -> "Disconnected"
+        else -> "Notifications"
+    }
+
+    // The outer box keeps its full size either way, so the bubble stays as easy to grab.
     Box(
         modifier = modifier
             .size(sizeDp + 8.dp)
@@ -92,59 +113,83 @@ fun FloatingIconView(
             .scale(dragScale)
             .alpha(if (isDragging) 1f else opacity.coerceIn(0.1f, 1.0f))
     ) {
-        // Main Bell / Disconnected Icon Surface
-        Box(
-            modifier = Modifier
-                .size(sizeDp)
-                .align(Alignment.Center)
-                .clip(shape)
-                .background(surfaceColor)
-                .border(width = 1.5.dp, color = if (luminance > 0.6f) Color.LightGray else Color(0xFF383B4A), shape = shape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = when {
-                    showNoNetworkWarning -> Icons.Default.WifiOff
-                    showNoDeviceWarning -> Icons.Default.CloudOff
-                    else -> Icons.Default.Notifications
-                },
-                contentDescription = when {
-                    showNoNetworkWarning -> "No Wi-Fi or hotspot"
-                    showNoDeviceWarning -> "Disconnected"
-                    else -> "Notifications"
-                },
-                tint = contentColor,
-                modifier = Modifier.size((sizeDp.value * 0.52f).dp)
-            )
-        }
-
-        // Unseen count chip, like the count on Android Auto's notification icon.
-        AnimatedVisibility(
-            visible = unseenCount > 0,
-            enter = scaleIn() + fadeIn(),
-            exit = scaleOut() + fadeOut(),
-            modifier = Modifier.align(Alignment.TopEnd)
-        ) {
+        if (hideBackground) {
+            Box(modifier = Modifier.size(sizeDp).align(Alignment.Center), contentAlignment = Alignment.Center) {
+                // A soft shadow keeps the white bell readable on light content.
+                Icon(
+                    imageVector = glyph,
+                    contentDescription = null,
+                    tint = Color.Black.copy(alpha = 0.45f),
+                    modifier = Modifier.size(glyphSizeDp).offset(x = 1.dp, y = 1.5.dp)
+                )
+                Icon(
+                    imageVector = glyph,
+                    contentDescription = glyphDescription,
+                    tint = contentColor,
+                    modifier = Modifier.size(glyphSizeDp)
+                )
+            }
+        } else {
+            // Main Bell / Disconnected Icon Surface
             Box(
                 modifier = Modifier
-                    .height(badgeSizeDp)
-                    .widthIn(min = badgeSizeDp)
-                    .offset(x = 2.dp, y = (-2).dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF8AB4F8))
-                    .border(width = 1.5.dp, color = surfaceColor, shape = RoundedCornerShape(50))
-                    .padding(horizontal = (badgeSizeDp.value * 0.22f).dp),
+                    .size(sizeDp)
+                    .align(Alignment.Center)
+                    .clip(shape)
+                    .background(surfaceColor)
+                    .border(width = 1.5.dp, color = if (luminance > 0.6f) Color.LightGray else Color(0xFF383B4A), shape = shape),
                 contentAlignment = Alignment.Center
             ) {
-                val badgeText = if (displayCount > 99) "99+" else displayCount.toString()
-                Text(
-                    text = badgeText,
-                    color = Color(0xFF0B0C0E),
-                    fontSize = (badgeSizeDp.value * 0.5f).sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
+                Icon(
+                    imageVector = glyph,
+                    contentDescription = glyphDescription,
+                    tint = contentColor,
+                    modifier = Modifier.size(glyphSizeDp)
                 )
+            }
+        }
+
+        // Unseen count chip, like the count on Android Auto's notification icon. Without the plate
+        // it sits on the bell itself instead of the corner of the (now invisible) bubble.
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(if (hideBackground) glyphSizeDp else sizeDp)
+        ) {
+            AnimatedVisibility(
+                visible = unseenCount > 0,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .height(badgeSizeDp)
+                        .widthIn(min = badgeSizeDp)
+                        .offset(
+                            x = if (hideBackground) -(glyphSizeDp * 0.06f) else 2.dp,
+                            y = if (hideBackground) 0.dp else (-2).dp
+                        )
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF8AB4F8))
+                        .border(
+                            width = 1.5.dp,
+                            color = if (hideBackground) Color.Black.copy(alpha = 0.35f) else surfaceColor,
+                            shape = RoundedCornerShape(50)
+                        )
+                        .padding(horizontal = (badgeSizeDp.value * 0.22f).dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val badgeText = if (displayCount > 99) "99+" else displayCount.toString()
+                    Text(
+                        text = badgeText,
+                        color = Color(0xFF0B0C0E),
+                        fontSize = (badgeSizeDp.value * 0.5f).sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

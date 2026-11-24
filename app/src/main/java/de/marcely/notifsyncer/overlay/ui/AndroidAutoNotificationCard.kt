@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -178,6 +180,7 @@ fun AndroidAutoNotificationCard(
     // One TTS engine for the whole overlay (provided by AndroidAutoOverlayView). Outside the
     // overlay there is no provider, so the card falls back to its own instance and owns it.
     val sharedTts = LocalOverlayTts.current
+    val displayOptions = LocalOverlayDisplayOptions.current
     val ownTts = remember(sharedTts) { if (sharedTts == null) OverlayTts(context) else null }
     val overlayTts = sharedTts ?: ownTts!!
     overlayTts.languages = speechLanguages
@@ -311,6 +314,10 @@ fun AndroidAutoNotificationCard(
     val busy = isPlaying || voice.isActive || isTypingReply
     LaunchedEffect(busy) { onBusyChanged(busy) }
 
+    /** A message as read aloud: an image-only message says what it is. */
+    fun spokenText(msg: OverlayConversationMessage, tts: TextToSpeech): String =
+        msg.text.ifBlank { if (msg.hasImage) OverlayVoiceTranslations.getImageMessageText(msg.isSticker, tts, speechLanguages) else "" }
+
     fun buildSpeech(tts: TextToSpeech): String {
         return if (item.isConversation) {
             val messagesToSpeak = unreadReceivedMessages.ifEmpty { localMessages.filter { !it.isFromUser } }
@@ -319,12 +326,12 @@ fun AndroidAutoNotificationCard(
                 // Group chats: name each sender, like Android Auto ("Anna says ... Ben says ...").
                 headline + ". " + messagesToSpeak.joinToString(". ") { msg ->
                     val (_, sender) = getGroupAndSender(item, msg)
-                    OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " + msg.text
+                    OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " + spokenText(msg, tts)
                 }
             } else {
                 val sender = messagesToSpeak.first().sender?.takeIf { it.isNotBlank() && it != "You" } ?: headline
                 OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " +
-                        messagesToSpeak.joinToString(". ") { it.text }
+                        messagesToSpeak.joinToString(". ") { spokenText(it, tts) }
             }
         } else {
             listOf(item.appName, item.title, item.text)
@@ -583,7 +590,7 @@ fun AndroidAutoNotificationCard(
                     val subtitle = buildList {
                         if (headline != item.appName) add(item.appName)
                         add(formatRelativeTime(item.postTime, now))
-                        if (item.isRemote) item.remoteDeviceName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (item.isRemote && displayOptions.showRemoteDeviceName) item.remoteDeviceName?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }.joinToString(" · ")
                     Text(
                         text = subtitle,
@@ -641,29 +648,48 @@ fun AndroidAutoNotificationCard(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Text(
-                                text = buildAnnotatedString {
-                                    if (showSender) {
-                                        withStyle(SpanStyle(
-                                            color = if (msg.isFromUser) colors.Accent else colors.TextPrimary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )) {
-                                            append(if (msg.isFromUser) "You" else senderName)
-                                            append(": ")
-                                        }
-                                    }
-                                    append(msg.text)
-                                },
-                                color = if (msg.isFromUser) colors.TextSecondary else bodyColor,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                maxLines = when {
-                                    compact -> 1
-                                    isExpanded -> 6
-                                    else -> 2
-                                },
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            // The image itself only where there's room for it (not in the heads-up).
+                            val showImage = msg.hasImage && displayOptions.showImages && !compact
+                            Column {
+                                // Image-only: a label instead, unless the image itself is shown.
+                                val shownText = msg.text.ifBlank {
+                                    if (msg.hasImage && !showImage) (if (msg.isSticker) "Sticker" else "Photo") else ""
+                                }
+                                if (showSender || shownText.isNotBlank()) {
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            if (showSender) {
+                                                withStyle(SpanStyle(
+                                                    color = if (msg.isFromUser) colors.Accent else colors.TextPrimary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )) {
+                                                    append(if (msg.isFromUser) "You" else senderName)
+                                                    if (shownText.isNotBlank()) append(": ")
+                                                }
+                                            }
+                                            append(shownText)
+                                        },
+                                        color = if (msg.isFromUser) colors.TextSecondary else bodyColor,
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        maxLines = when {
+                                            compact -> 1
+                                            isExpanded -> 6
+                                            else -> 2
+                                        },
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (showImage) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    NotificationImage(
+                                        bytes = msg.imageBytes,
+                                        uri = msg.imageUri,
+                                        isSticker = msg.isSticker,
+                                        maxHeight = if (msg.isSticker) 120.dp else 180.dp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -704,6 +730,16 @@ fun AndroidAutoNotificationCard(
                             else -> 2
                         },
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!compact && displayOptions.showImages && (item.pictureBitmap != null || item.pictureBytes != null)) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    NotificationImage(
+                        bitmap = item.pictureBitmap,
+                        bytes = item.pictureBytes,
+                        isSticker = false,
+                        maxHeight = if (isExpanded) 260.dp else 160.dp,
+                        fillWidth = true
                     )
                 }
                 if (!compact && !item.subText.isNullOrBlank() && item.subText != item.appName) {
@@ -925,4 +961,54 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
             }
         }
     }
+}
+
+
+/**
+ * A picture or sticker of a notification, decoded off the main thread and downsampled to its
+ * displayed size. Photos are rounded and cropped to [maxHeight]; stickers are shown whole, without
+ * a frame. Nothing is shown while loading or if it can't be read.
+ */
+@Composable
+private fun NotificationImage(
+    bitmap: android.graphics.Bitmap? = null,
+    bytes: ByteArray? = null,
+    uri: android.net.Uri? = null,
+    isSticker: Boolean,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    fillWidth: Boolean = false
+) {
+    val context = LocalContext.current
+    // Keyed by content: every update of a chat notification brings new (equal) byte arrays.
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(bitmap?.asImageBitmap(), bitmap, bytes?.contentHashCode(), uri) {
+        if (bitmap != null) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val data = bytes ?: uri?.let {
+                de.marcely.notifsyncer.network.notification.NotificationImages.loadImage(context.applicationContext, it)
+            }
+            data?.let { decodeSampled(it, 720) }?.asImageBitmap()
+        }
+    }
+    val shown = image ?: return
+    val aspect = (shown.width.toFloat() / shown.height.coerceAtLeast(1)).coerceIn(0.4f, 3f)
+    var modifier: Modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = if (isSticker) 120.dp else 240.dp)
+    modifier = modifier.heightIn(max = maxHeight)
+    if (!isSticker) modifier = modifier.clip(RoundedCornerShape(12.dp))
+    Image(
+        bitmap = shown,
+        contentDescription = if (isSticker) "Sticker" else "Picture",
+        contentScale = if (isSticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier.aspectRatio(aspect, matchHeightConstraintsFirst = !fillWidth)
+    )
+}
+
+/** Decodes [bytes] at no more than about [maxSide] pixels on the longer side. */
+private fun decodeSampled(bytes: ByteArray, maxSide: Int): android.graphics.Bitmap? = try {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+} catch (_: Exception) {
+    null
 }

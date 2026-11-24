@@ -97,9 +97,12 @@ fun SpeechEngineSettings(viewModel: MainViewModel, enabled: Boolean) {
                     }
                     Column(modifier = Modifier.padding(start = 12.dp)) {
                         Text(info.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        info.pros.forEach { BulletLine("+", it, MaterialTheme.colorScheme.primary) }
-                        info.cons.forEach { BulletLine("–", it, MaterialTheme.colorScheme.onSurfaceVariant) }
+                        // Pros and cons only for the chosen engine, so the list stays short.
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            info.pros.forEach { BulletLine("+", it, MaterialTheme.colorScheme.primary) }
+                            info.cons.forEach { BulletLine("–", it, MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
 
                         if (isSelected && engine != SpeechEngineType.GOOGLE) {
                             Spacer(modifier = Modifier.height(10.dp))

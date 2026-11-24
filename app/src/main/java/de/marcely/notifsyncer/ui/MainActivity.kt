@@ -100,7 +100,7 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
     // the start tab (Devices) -> exit. Dialogs handle back themselves (they dismiss).
     fun navigateUp() {
         when {
-            openSubmenu != null -> settingsSubmenu = null
+            openSubmenu != null -> settingsSubmenu = openSubmenu.parent
             selectedTab != TAB_DEVICES -> selectedTab = TAB_DEVICES
         }
     }

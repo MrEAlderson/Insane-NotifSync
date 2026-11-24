@@ -66,8 +66,16 @@ data class OverlayConversationMessage(
     val isFromUser: Boolean = false,
     /** Stable identity of the sender (Person key or URI), if the app provided one. */
     val senderKey: String? = null,
-    val senderAvatar: android.graphics.Bitmap? = null
-)
+    val senderAvatar: android.graphics.Bitmap? = null,
+    /** Attached image or sticker: bytes from the other device ... */
+    val imageBytes: ByteArray? = null,
+    /** ... or the source app's content URI for a local notification (read lazily by the card). */
+    val imageUri: android.net.Uri? = null,
+    val imageMime: String? = null
+) {
+    val hasImage: Boolean get() = imageBytes != null || imageUri != null
+    val isSticker: Boolean get() = de.marcely.notifsyncer.network.notification.NotificationImages.isStickerMime(imageMime)
+}
 
 data class OverlayNotificationItem(
     val key: String,
@@ -98,7 +106,10 @@ data class OverlayNotificationItem(
     val actions: List<OverlayNotificationAction> = emptyList(),
     val messages: List<OverlayConversationMessage> = emptyList(),
     val sbn: StatusBarNotification? = null,
-    val remoteState: NotificationsContainer.NotificationState? = null) {
+    val remoteState: NotificationsContainer.NotificationState? = null,
+    /** BigPictureStyle's picture: a Bitmap for local notifications, bytes from the other device. */
+    val pictureBitmap: android.graphics.Bitmap? = null,
+    val pictureBytes: ByteArray? = null) {
 
     fun getDedupeId(): String {
         val id = StringBuilder()

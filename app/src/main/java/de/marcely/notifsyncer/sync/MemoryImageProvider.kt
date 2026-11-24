@@ -25,13 +25,21 @@ class MemoryImageProvider : ContentProvider() {
         )
 
         fun addAndGetUri(context: Context, bytes: ByteArray): Uri {
-            val id = System.currentTimeMillis().toString() + "_" + bytes.contentHashCode()
+            // By content: re-rendering the same notification reuses the entry instead of adding one.
+            val id = bytes.size.toString() + "_" + bytes.contentHashCode()
             imageCache.put(id, bytes)
             return Uri.parse("content://${context.packageName}$AUTHORITY_SUFFIX/$id")
         }
 
         fun clear() {
             imageCache.evictAll()
+        }
+
+        /** WebP ("RIFF....WEBP"), PNG or else JPEG, from the file's first bytes. */
+        private fun mimeOf(bytes: ByteArray): String = when {
+            bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[8] == 'W'.code.toByte() -> "image/webp"
+            bytes.size >= 4 && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() -> "image/png"
+            else -> "image/jpeg"
         }
     }
 
@@ -45,7 +53,7 @@ class MemoryImageProvider : ContentProvider() {
         sortOrder: String?
     ): Cursor? = null
 
-    override fun getType(uri: Uri): String? = "image/jpeg"
+    override fun getType(uri: Uri): String? = uri.lastPathSegment?.let { imageCache.get(it) }?.let(::mimeOf)
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
 
@@ -63,7 +71,7 @@ class MemoryImageProvider : ContentProvider() {
         val bytes = imageCache.get(id) ?: return null
 
         return try {
-            openPipeHelper(uri, "image/jpeg", null, bytes) { output, _, _, _, data ->
+            openPipeHelper(uri, mimeOf(bytes), null, bytes) { output, _, _, _, data ->
                 try {
                     FileOutputStream(output.fileDescriptor).use { it.write(data as ByteArray) }
                 } catch (_: IOException) {

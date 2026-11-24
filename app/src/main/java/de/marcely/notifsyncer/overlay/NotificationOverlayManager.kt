@@ -14,6 +14,7 @@ import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.NetPacket
+import de.marcely.notifsyncer.network.notification.NotificationImages
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationPropsContainer
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
@@ -715,7 +716,12 @@ class NotificationOverlayManager(private val context: Context) {
             messagesList?.forEach { msgObj ->
                 val b = msgObj as? Bundle ?: return@forEach
                 val text = b.getCharSequence("text")?.toString() ?: ""
-                if (text.isBlank()) return@forEach
+                // Images and stickers: bytes sent by the other device, or the app's own URI here.
+                val imageMime = b.getString("type")?.takeIf { NotificationImages.isImageMime(it) }
+                val imageBytes = if (imageMime != null) b.getByteArray(NotificationImages.MESSAGE_IMAGE_KEY) else null
+                @Suppress("DEPRECATION")
+                val imageUri = if (imageMime != null && imageBytes == null) b.get("uri") as? android.net.Uri else null
+                if (text.isBlank() && imageBytes == null && imageUri == null) return@forEach
                 val time = b.getLong("time", defaultTime)
                 val person = readPerson(b, "sender_person")
                 val sender = b.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() } ?: person?.name
@@ -735,7 +741,10 @@ class NotificationOverlayManager(private val context: Context) {
                         timestamp = if (time > 0) time else defaultTime,
                         isFromUser = isFromUser,
                         senderKey = person?.key,
-                        senderAvatar = person?.avatar
+                        senderAvatar = person?.avatar,
+                        imageBytes = imageBytes,
+                        imageUri = imageUri,
+                        imageMime = imageMime
                     )
                 )
             }
@@ -794,9 +803,17 @@ class NotificationOverlayManager(private val context: Context) {
             } else if (drawable != null) {
                 Utils.asBitmap(drawable)
             } else {
-                (extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap)
-                    ?: (extras.get(Notification.EXTRA_PICTURE) as? Bitmap)
+                // Not EXTRA_PICTURE: a photo cropped into the small avatar; it's shown as a picture instead.
+                extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap
             }
+        } catch (_: Exception) {
+            null
+        }
+        val pictureBitmap: Bitmap? = try {
+            (extras.get(Notification.EXTRA_PICTURE) as? Bitmap)
+                ?: (extras.get(NotificationImages.EXTRA_PICTURE_ICON) as? android.graphics.drawable.Icon)
+                    ?.let { Utils.loadDrawableSafely(it, context) }
+                    ?.let { if (it is BitmapDrawable) it.bitmap else Utils.asBitmap(it) }
         } catch (_: Exception) {
             null
         }
@@ -852,7 +869,8 @@ class NotificationOverlayManager(private val context: Context) {
             actions = actions,
             messages = if (isConversation) messages else emptyList(),
             sbn = sbn,
-            remoteState = null
+            remoteState = null,
+            pictureBitmap = pictureBitmap
         )
 
         commitItem(key, item, allowHeadsUp = isLive)
@@ -935,12 +953,11 @@ class NotificationOverlayManager(private val context: Context) {
         val avatarBitmap: Bitmap? = try {
             state.props.getProp(NotificationProperty.LARGE_ICON)
                 ?: (extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap)
-                ?: (extras.get(Notification.EXTRA_PICTURE) as? Bitmap)
                 ?: (extras.getByteArray(Notification.EXTRA_LARGE_ICON)?.let { Utils.asBitmap(it) })
-                ?: (extras.getByteArray(Notification.EXTRA_PICTURE)?.let { Utils.asBitmap(it) })
         } catch (_: Exception) {
             null
         }
+        val pictureBytes = try { NotificationImages.pictureBytes(context, extras) } catch (_: Exception) { null }
 
         val messages = extractConversationMessages(extras, title.ifBlank { state.branding.name }, postTime)
 
@@ -967,7 +984,8 @@ class NotificationOverlayManager(private val context: Context) {
             actions = actions,
             messages = if (isConversation) messages else emptyList(),
             sbn = null,
-            remoteState = state
+            remoteState = state,
+            pictureBytes = pictureBytes
         )
 
         commitItem(key, item, allowHeadsUp = isRemoteArrival(extras, item))

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import de.marcely.notifsyncer.ISystemService
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
+import de.marcely.notifsyncer.network.notification.NotificationImages
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 import java.util.concurrent.atomic.AtomicReference
@@ -182,6 +183,12 @@ class MirrorRenderer(private val context: Context) {
 
         for ((type, value) in state.props) {
             type.deserializeBuilder(builder, value, context)
+        }
+
+        // Pictures and message images arrive as bytes; Android needs Bitmaps and readable URIs.
+        // On a copy: the builder holds the received state's own bundle, which the overlay reads too.
+        builder.extras?.let { received ->
+            builder.setExtras(android.os.Bundle(received).also { NotificationImages.restoreForMirror(context, it) })
         }
 
         @Suppress("UNCHECKED_CAST")

@@ -43,7 +43,10 @@ class SecurityManager(context: Context) {
             devices?.let { return it }
             for (attempt in 1..2) {
                 try {
-                    return store.load().also { devices = it }
+                    return store.load().also {
+                        devices = it
+                        _devicesVersion.update { v -> v + 1 }
+                    }
                 } catch (e: Exception) {
                     Log.w("SecurityManager", "Failed to load pairing store (attempt $attempt)", e)
                 }

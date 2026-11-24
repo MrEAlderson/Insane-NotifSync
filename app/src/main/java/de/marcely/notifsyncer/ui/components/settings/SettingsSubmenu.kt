@@ -22,11 +22,22 @@ import androidx.compose.ui.unit.dp
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 
-/** A settings page opened from the main settings list. An enum so it survives rotation/process death. */
-enum class SettingsSubmenu(val title: String) {
+/**
+ * A settings page opened from the main settings list, or from another page ([parent], where back
+ * leads). An enum so it survives rotation/process death.
+ */
+enum class SettingsSubmenu(val title: String, val parent: SettingsSubmenu? = null) {
     ShowNotifications("Show Notifications"),
     NotificationsOverlay("Notifications Overlay"),
     DestinationSharing("Destination Sharing"),
+    OverlayContent("What's Shown", NotificationsOverlay),
+    OverlayBubble("Floating Bubble", NotificationsOverlay),
+    OverlayPanel("Notification Center", NotificationsOverlay),
+    OverlayVoice("Voice & Speech", NotificationsOverlay),
+    OverlayAdvanced("Advanced", NotificationsOverlay);
+
+    /** How many pages deep this is (0 for a page opened from the settings list). */
+    val depth: Int get() = generateSequence(parent) { it.parent }.count()
 }
 
 @Composable

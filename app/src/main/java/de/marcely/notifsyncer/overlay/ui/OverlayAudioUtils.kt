@@ -189,6 +189,16 @@ object OverlayVoiceTranslations {
         }
     }
 
+    /** Read aloud for a message that is only a photo or a sticker. */
+    fun getImageMessageText(isSticker: Boolean, tts: TextToSpeech?, speechLanguages: List<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> if (isSticker) "ein Sticker" else "ein Foto"
+            "fr" -> if (isSticker) "un sticker" else "une photo"
+            "es" -> if (isSticker) "un sticker" else "una foto"
+            else -> if (isSticker) "a sticker" else "a photo"
+        }
+    }
+
     fun getDidntCatchText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
             "de" -> "Entschuldigung, das habe ich nicht verstanden"

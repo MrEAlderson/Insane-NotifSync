@@ -205,6 +205,16 @@ class OverlayTts(private val context: Context) {
     }
 }
 
+/** How cards show optional details; provided by the overlay service. */
+data class OverlayDisplayOptions(
+    /** Name the remote device on its cards (only useful with more than one paired device). */
+    val showRemoteDeviceName: Boolean = false,
+    /** Pictures and stickers in cards. */
+    val showImages: Boolean = true
+)
+
+val LocalOverlayDisplayOptions = staticCompositionLocalOf { OverlayDisplayOptions() }
+
 /** Provided by the overlay view; null outside it (cards then fall back to their own instance). */
 private const val TAG = "OverlayTts"
 

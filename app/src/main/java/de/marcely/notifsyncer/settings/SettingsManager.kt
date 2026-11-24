@@ -153,6 +153,42 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /** Never show the remote device's name on cards (it's shown only with more than one paired device anyway). */
+    val overlayHideRemoteDeviceNameFlow = MutableStateFlow(prefs.getBoolean("overlay_hide_remote_device_name", false))
+
+    var overlayHideRemoteDeviceName: Boolean
+        get() = prefs.getBoolean("overlay_hide_remote_device_name", false)
+        set(value) {
+            if (value == overlayHideRemoteDeviceName) return
+            prefs.edit().putBoolean("overlay_hide_remote_device_name", value).apply()
+            overlayHideRemoteDeviceNameFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Floating icon without its background plate: only the bell and the count. */
+    val overlayIconHideBackgroundFlow = MutableStateFlow(prefs.getBoolean("overlay_icon_hide_background", false))
+
+    var overlayIconHideBackground: Boolean
+        get() = prefs.getBoolean("overlay_icon_hide_background", false)
+        set(value) {
+            if (value == overlayIconHideBackground) return
+            prefs.edit().putBoolean("overlay_icon_hide_background", value).apply()
+            overlayIconHideBackgroundFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Show pictures and stickers in the overlay, and sync them to the other device. */
+    val overlayShowImagesFlow = MutableStateFlow(prefs.getBoolean("overlay_show_images", true))
+
+    var overlayShowImages: Boolean
+        get() = prefs.getBoolean("overlay_show_images", true)
+        set(value) {
+            if (value == overlayShowImages) return
+            prefs.edit().putBoolean("overlay_show_images", value).apply()
+            overlayShowImagesFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var overlaySimpleNotificationCenter: Boolean
         get() = prefs.getBoolean("overlay_simple_notif_center", true)
         set(value) {
