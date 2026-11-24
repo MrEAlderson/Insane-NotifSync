@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.DoNotDisturb
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -111,6 +112,7 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val overlayMaxConversationMessages by viewModel.overlayMaxConversationMessages.collectAsStateWithLifecycle()
     val overlayCollapsedConversationMessages by viewModel.overlayCollapsedConversationMessages.collectAsStateWithLifecycle()
     val overlayTapToExpand by viewModel.overlayTapToExpand.collectAsStateWithLifecycle()
+    val overlayEnhancedMic by viewModel.overlayEnhancedMic.collectAsStateWithLifecycle()
     val overlayDelayedCounterReset by viewModel.overlayDelayedCounterReset.collectAsStateWithLifecycle()
     val overlayCounterResetDelaySec by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
@@ -518,6 +520,15 @@ fun OverlaySettingsUI(viewModel: MainViewModel, enabled: Boolean) {
             checked = overlayReplaceTextWithVoice,
             enabled = enabled,
             onCheckedChange = { viewModel.setOverlayReplaceTextWithVoice(it) }
+        )
+
+        SettingsSwitchItem(
+            title = "Noise-Robust Microphone",
+            description = "Records voice replies with noise suppression and boosts quiet microphones, for noisy cars (Android 13+). Shows a \"Listening\" notification while you dictate",
+            icon = Icons.Default.GraphicEq,
+            checked = overlayEnhancedMic,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setOverlayEnhancedMic(it) }
         )
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -89,6 +89,8 @@ fun AndroidAutoHeadsUp(
                 AndroidAutoNotificationCard(
                     item = shown,
                     isUnread = true,
+                    // The banner itself already says it's new.
+                    showUnreadDot = false,
                     simpleNotificationCenter = true,
                     replaceTextWithVoice = replaceTextWithVoice,
                     speechLanguages = speechLanguages,

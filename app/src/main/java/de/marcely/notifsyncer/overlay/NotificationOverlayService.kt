@@ -33,6 +33,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoHeadsUp
+import de.marcely.notifsyncer.overlay.ui.OverlayMicHost
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
 import de.marcely.notifsyncer.overlay.ui.FloatingIconView
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +45,9 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
+
+private const val VOICE_CHANNEL_ID = "overlay_voice"
+private const val VOICE_NOTIFICATION_ID = 4711
 
 /** How long the floating icon must be held before it can be moved. */
 private const val ICON_DRAG_HOLD_MS = 600L
@@ -84,6 +88,11 @@ class NotificationOverlayService : Service() {
         lifecycleOwner.onCreate()
         lifecycleOwner.onStart()
 
+        OverlayMicHost.host = object : OverlayMicHost.Host {
+            override fun enterMicForeground(): Boolean = this@NotificationOverlayService.enterMicForeground()
+            override fun exitMicForeground() = this@NotificationOverlayService.exitMicForeground()
+        }
+
         setupViews()
 
         try {
@@ -117,6 +126,8 @@ class NotificationOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        OverlayMicHost.host = null
+        exitMicForeground()
         removeViews()
         lifecycleOwner.onDestroy()
         scope.cancel()
@@ -317,6 +328,49 @@ class NotificationOverlayService : Service() {
                 )
             }
         }
+    }
+
+    private var isMicForeground = false
+
+    /**
+     * Recording the microphone from the background needs a microphone foreground service. It runs
+     * only while a voice reply is being dictated, with a silent "Listening" notification.
+     */
+    private fun enterMicForeground(): Boolean {
+        if (isMicForeground) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(VOICE_CHANNEL_ID, "Voice Replies", android.app.NotificationManager.IMPORTANCE_LOW)
+            )
+            val notification = NotificationCompat.Builder(this, VOICE_CHANNEL_ID)
+                .setSmallIcon(de.marcely.notifsyncer.R.drawable.ic_notification)
+                .setContentTitle("Listening for your reply")
+                .setOngoing(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            androidx.core.app.ServiceCompat.startForeground(
+                this,
+                VOICE_NOTIFICATION_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+            isMicForeground = true
+            true
+        } catch (e: Exception) {
+            Log.w("NotificationOverlayService", "Microphone foreground service not allowed, using the recognizer's own microphone", e)
+            false
+        }
+    }
+
+    private fun exitMicForeground() {
+        if (!isMicForeground) return
+        isMicForeground = false
+        try {
+            androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {}
     }
 
     private fun buildHeadsUpParams(): WindowManager.LayoutParams {

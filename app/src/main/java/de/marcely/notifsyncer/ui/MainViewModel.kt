@@ -115,6 +115,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayMaxConversationMessages = app.settingsManager.overlayMaxConversationMessagesFlow.asStateFlow()
     val overlayCollapsedConversationMessages = app.settingsManager.overlayCollapsedConversationMessagesFlow.asStateFlow()
     val overlayTapToExpand = app.settingsManager.overlayTapToExpandFlow.asStateFlow()
+    val overlayEnhancedMic = app.settingsManager.overlayEnhancedMicFlow.asStateFlow()
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
     val overlayCounterResetDelaySec = app.settingsManager.overlayCounterResetDelaySecFlow.asStateFlow()
 
@@ -425,6 +426,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOverlayTapToExpand(enabled: Boolean) {
         app.settingsManager.overlayTapToExpand = enabled
+    }
+
+    fun setOverlayEnhancedMic(enabled: Boolean) {
+        app.settingsManager.overlayEnhancedMic = enabled
     }
 
     fun setOverlayHeaderReversed(enabled: Boolean) {

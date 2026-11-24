@@ -74,6 +74,11 @@ data class OverlayNotificationItem(
     val conversationTitle: String? = null,
     val shortcutId: String? = null,
     val groupKey: String? = null,
+    /**
+     * The app removed its notification after you replied; the overlay keeps the conversation (with
+     * your reply) for a while instead of letting it vanish.
+     */
+    val isRetained: Boolean = false,
     val actions: List<OverlayNotificationAction> = emptyList(),
     val messages: List<OverlayConversationMessage> = emptyList(),
     val sbn: StatusBarNotification? = null,

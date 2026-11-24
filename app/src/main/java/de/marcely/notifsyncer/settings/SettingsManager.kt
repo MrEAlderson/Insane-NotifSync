@@ -209,6 +209,19 @@ class SettingsManager(private val context: Context) {
     val overlayMaxConversationMessagesFlow = MutableStateFlow(overlayMaxConversationMessages)
     val overlayCollapsedConversationMessagesFlow = MutableStateFlow(overlayCollapsedConversationMessages)
     val overlayTapToExpandFlow = MutableStateFlow(overlayTapToExpand)
+    val overlayEnhancedMicFlow = MutableStateFlow(overlayEnhancedMic)
+
+    /**
+     * Voice replies record the microphone themselves with noise suppression and a boost for quiet
+     * microphones (Android 13+), instead of leaving the recording to the speech recognizer.
+     */
+    var overlayEnhancedMic: Boolean
+        get() = prefs.getBoolean("overlay_enhanced_mic", true)
+        set(value) {
+            prefs.edit().putBoolean("overlay_enhanced_mic", value).apply()
+            overlayEnhancedMicFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
 
     /** How many messages of a conversation a collapsed card shows. */
     var overlayCollapsedConversationMessages: Int

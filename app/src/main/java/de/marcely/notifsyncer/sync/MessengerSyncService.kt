@@ -210,14 +210,14 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
-    private fun syncNotificationInternal(sbn: StatusBarNotification) {
+    private fun syncNotificationInternal(sbn: StatusBarNotification, initialSync: Boolean = false) {
         val appWhitelist = app.settingsManager.appWhitelist
         val syncAll = app.settingsManager.syncAllApps
         if (!syncAll && !appWhitelist.contains(sbn.packageName)) {
             return
         }
 
-        val event = sendProcessor.compute(sbn) ?: return
+        val event = sendProcessor.compute(sbn, initialSync) ?: return
         app.connectionManager.sendEvent(event)
     }
 
@@ -436,7 +436,8 @@ class MessengerSyncService : NotificationListenerService() {
                         return@forEach
                     }
 
-                    syncNotificationInternal(sbn)
+                    // Already existing notifications: the receiver must not treat them as new.
+                    syncNotificationInternal(sbn, initialSync = true)
                 }
             } catch (e: CancellationException) {
                 throw e

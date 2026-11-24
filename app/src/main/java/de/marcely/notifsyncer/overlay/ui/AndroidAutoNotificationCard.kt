@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -142,6 +143,8 @@ fun AndroidAutoNotificationCard(
     speechLanguages: Set<String>,
     ttsVolume: Float = 1.5f,
     isUnread: Boolean = true,
+    /** Shows the "not seen" dot next to the name while [isUnread]. */
+    showUnreadDot: Boolean = true,
     compact: Boolean = false,
     /** Messages of a conversation shown while expanded. */
     maxMessages: Int = 4,
@@ -218,7 +221,9 @@ fun AndroidAutoNotificationCard(
         }
     }
 
-    var userReplies by remember(item.key) { mutableStateOf<List<OverlayConversationMessage>>(emptyList()) }
+    // Replies sent from the overlay live in the manager, so they survive the panel closing.
+    val sentReplies by manager.sentReplies.collectAsState()
+    val userReplies = sentReplies[item.getConversationKey()].orEmpty()
 
     val localMessages = remember(incomingMessages, userReplies) {
         val pendingReplies = mutableListOf<OverlayConversationMessage>()
@@ -287,16 +292,13 @@ fun AndroidAutoNotificationCard(
     voice.languages = speechLanguages
     voice.recipient = headline
     voice.onSend = { text ->
-        userReplies = userReplies + OverlayConversationMessage(
-            sender = "You",
-            text = text,
-            timestamp = System.currentTimeMillis(),
-            isFromUser = true
-        )
+        // Shown in the history right away; marks it read here without clearing the app's notification.
+        manager.recordSentReply(item, text)
         replyAction?.onPerform(text)
     }
     voice.onFinished = { sent ->
-        if (sent || voiceFromPlay) markRead()
+        // After Play without a reply: mark read like Android Auto (a reply already did it).
+        if (!sent && voiceFromPlay) markRead()
         voiceFromPlay = false
     }
 
@@ -386,7 +388,6 @@ fun AndroidAutoNotificationCard(
         replyText = ""
         isTypingReply = false
         onInputFocusChanged(false)
-        markRead()
     }
 
     val replyFocus = remember { FocusRequester() }
@@ -547,7 +548,7 @@ fun AndroidAutoNotificationCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (isUnread) {
+                        if (isUnread && showUnreadDot) {
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
@@ -597,7 +598,18 @@ fun AndroidAutoNotificationCard(
                         val (_, senderName) = remember(item, msg) { getGroupAndSender(item, msg) }
                         val showSender = msg.isFromUser || isGroup
                         Row(verticalAlignment = Alignment.Top) {
-                            if (isGroup && !msg.isFromUser) {
+                            if (msg.isFromUser) {
+                                // Your own message (e.g. a reply sent from here).
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Sent by you",
+                                    tint = colors.Accent,
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            } else if (isGroup) {
                                 // Group chats show who wrote each message.
                                 val senderBitmap = remember(msg.senderAvatar) { msg.senderAvatar?.asImageBitmap() }
                                 AutoAvatar(

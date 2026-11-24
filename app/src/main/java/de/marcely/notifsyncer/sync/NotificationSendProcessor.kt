@@ -22,8 +22,12 @@ class NotificationSendProcessor(private val context: Context) {
         notifications.clear()
     }
 
+    /**
+     * [initialSync] marks the notification as part of the full sync after connecting (see
+     * [NotificationProperty.EXTRA_INITIAL_SYNC]), so the receiver doesn't treat it as new.
+     */
     @Synchronized
-    fun compute(sbn: StatusBarNotification): NetPacket? {
+    fun compute(sbn: StatusBarNotification, initialSync: Boolean = false): NetPacket? {
         val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
         val notifState = notifications.getOrCreate(
             sbn.packageName,
@@ -34,11 +38,21 @@ class NotificationSendProcessor(private val context: Context) {
         val isNew = current.isEmpty()
         val old = NotificationPropsContainer(notifState.props) // copy
         readPropsInto(sbn, current)
+        if (initialSync) markInitialSync(current)
 
         return if (isNew)
             constructAbsolute(sbn, notifState, notifId)
         else
             constructDelta(notifState, old)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun markInitialSync(container: NotificationPropsContainer) {
+        val key = NotificationProperty.EXTRAS as NotificationProperty<Any>
+        val extras = container[key] as? android.os.Bundle ?: return
+        container[key] = android.os.Bundle(extras).apply {
+            putBoolean(NotificationProperty.EXTRA_INITIAL_SYNC, true)
+        }
     }
 
     private fun readPropsInto(sbn: StatusBarNotification, container: NotificationPropsContainer) {

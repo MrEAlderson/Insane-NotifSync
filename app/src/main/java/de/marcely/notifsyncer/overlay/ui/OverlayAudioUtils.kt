@@ -189,7 +189,19 @@ object OverlayVoiceTranslations {
         }
     }
 
+    fun getDidntCatchText(tts: TextToSpeech?, speechLanguages: Set<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Entschuldigung, das habe ich nicht verstanden"
+            "fr" -> "Désolé, je n'ai pas compris"
+            "es" -> "Perdona, no te he entendido"
+            else -> "Sorry, I didn't catch that"
+        }
+    }
+
     enum class Answer { YES, NO, RETRY, UNKNOWN }
+
+    /** Words the recognizer is nudged towards while waiting for a yes/no answer. */
+    val answerWords: List<String> get() = (yesWords + noWords + retryWords).toList()
 
     private val noWords = setOf(
         "no", "nope", "cancel", "don't", "dont", "stop", "never",

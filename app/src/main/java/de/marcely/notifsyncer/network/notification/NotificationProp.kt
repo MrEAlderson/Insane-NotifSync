@@ -104,12 +104,24 @@ class NotificationProperty<T>(
         /** Extras key carrying the source notification's conversation shortcut ID. */
         const val EXTRA_SOURCE_SHORTCUT_ID = "de.marcely.notifsyncer.SOURCE_SHORTCUT_ID"
 
+        /**
+         * Extras key present in everything a sender of this version sends, so a receiver knows it
+         * can rely on [EXTRA_INITIAL_SYNC] (older senders never set it).
+         */
+        const val EXTRA_SYNC_METADATA = "de.marcely.notifsyncer.SYNC_METADATA"
+        /**
+         * Extras key set on notifications sent as part of the "everything I have" sync after
+         * connecting: they already existed, they didn't just arrive. A later live update of the
+         * same notification no longer carries it.
+         */
+        const val EXTRA_INITIAL_SYNC = "de.marcely.notifsyncer.INITIAL_SYNC"
+
         private fun withOverlayMetadata(sbn: StatusBarNotification): android.os.Bundle? {
             val extras = sbn.notification.extras ?: return null
             val group = sbn.notification.group
             val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification.shortcutId else null
-            if (group == null && shortcutId == null) return extras
             return android.os.Bundle(extras).apply {
+                putBoolean(EXTRA_SYNC_METADATA, true)
                 group?.let { putString(EXTRA_SOURCE_GROUP, it) }
                 shortcutId?.let { putString(EXTRA_SOURCE_SHORTCUT_ID, it) }
             }

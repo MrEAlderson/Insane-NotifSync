@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationPropsContainer
@@ -71,6 +72,19 @@ class NotificationOverlayManager(private val context: Context) {
      */
     private val _notSeenConversations = MutableStateFlow<Set<String>>(emptySet())
     val notSeenConversations: StateFlow<Set<String>> = _notSeenConversations
+
+    /**
+     * Replies sent from the overlay, per conversation, so they stay in the conversation's history
+     * (the card and the panel come and go; this doesn't).
+     */
+    private val _sentReplies = MutableStateFlow<Map<String, List<OverlayConversationMessage>>>(emptyMap())
+    val sentReplies: StateFlow<Map<String, List<OverlayConversationMessage>>> = _sentReplies
+
+    /** When you last replied to a conversation (conversation key -> time). */
+    private val lastReplyAt = ConcurrentHashMap<String, Long>()
+
+    /** How long a conversation you replied to stays, even if the app removes its notification. */
+    private val replyRetentionMs = 30 * 60_000L
 
     /** Conversation currently shown as a heads-up banner, or null. */
     private val _headsUp = MutableStateFlow<OverlayNotificationItem?>(null)
@@ -259,7 +273,8 @@ class NotificationOverlayManager(private val context: Context) {
                             val key = "local_${sbn.key}"
                             activeKeys.add(key)
 
-                            onLocalNotificationPosted(sbn)
+                            // Already showing on the device: load it without a pop-up.
+                            onLocalNotificationPosted(sbn, isLive = false)
                         }
 
                         synchronized(this) {
@@ -269,7 +284,7 @@ class NotificationOverlayManager(private val context: Context) {
                             while (iterator.hasNext()) {
                                 val entry = iterator.next()
                                 // Items posted after the snapshot are legitimately missing from it.
-                                if (!entry.value.isRemote && !activeKeys.contains(entry.key) && entry.value.postTime <= snapshotTime) {
+                                if (!entry.value.isRemote && !entry.value.isRetained && !activeKeys.contains(entry.key) && entry.value.postTime <= snapshotTime) {
                                     iterator.remove()
                                     changed = true
                                 }
@@ -325,7 +340,7 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     /** Items are built outside the lock; only this commit step takes it. */
-    private fun commitItem(key: String, item: OverlayNotificationItem) {
+    private fun commitItem(key: String, item: OverlayNotificationItem, allowHeadsUp: Boolean = true) {
         synchronized(this) {
             val existing = _rawNotifications.value[key]
             val updatedMap = _rawNotifications.value.toMutableMap()
@@ -337,7 +352,7 @@ class NotificationOverlayManager(private val context: Context) {
             if (isNew) {
                 handleIncomingNotificationKey(key)
             }
-            updateHeadsUp(item, isNew, updatedMap)
+            updateHeadsUp(item, isNew && allowHeadsUp, updatedMap)
         }
     }
 
@@ -351,6 +366,36 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     // ---- Heads-up -------------------------------------------------------------------------------
+
+    /** When the current connection to the other device was established. */
+    @Volatile
+    private var connectedSince = 0L
+
+    init {
+        scope.launch {
+            var previous: ConnectionStatus? = null
+            app.connectionManager.connectionStatus.collect { status ->
+                // A new connection, or another peer.
+                if (status is ConnectionStatus.Connected && status != previous) {
+                    connectedSince = System.currentTimeMillis()
+                }
+                previous = status
+            }
+        }
+    }
+
+    /**
+     * Whether a remote notification just arrived (may pop up) rather than having existed already.
+     * After connecting, the other device sends all its notifications once; this version of the
+     * app marks those (EXTRA_INITIAL_SYNC). An older sender can't, so for it the notification's
+     * own time is compared with the moment of connecting instead.
+     */
+    private fun isRemoteArrival(extras: Bundle, item: OverlayNotificationItem): Boolean {
+        if (extras.getBoolean(NotificationProperty.EXTRA_SYNC_METADATA, false)) {
+            return !extras.getBoolean(NotificationProperty.EXTRA_INITIAL_SYNC, false)
+        }
+        return item.getLatestIncomingTime() >= connectedSince
+    }
 
     /** Set by the heads-up UI while the user plays or replies in it; it then isn't replaced. */
     @Volatile
@@ -429,6 +474,59 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     /**
+     * Records a reply sent from the overlay: it is shown in the conversation's history, the
+     * conversation counts as read here, and it is kept even if the app removes its notification.
+     * The app's own mark-as-read is not used: messengers clear their notification with it.
+     */
+    fun recordSentReply(item: OverlayNotificationItem, text: String) {
+        val conversationKey = item.getConversationKey()
+        val now = System.currentTimeMillis()
+        lastReplyAt[conversationKey] = now
+        synchronized(this) {
+            val current = _sentReplies.value
+            val cutoff = now - replyRetentionMs
+            val updated = current.filterKeys { (lastReplyAt[it] ?: 0L) >= cutoff }.toMutableMap()
+            updated[conversationKey] = (current[conversationKey].orEmpty() + OverlayConversationMessage(
+                sender = "You",
+                text = text,
+                timestamp = now,
+                isFromUser = true
+            )).takeLast(20)
+            _sentReplies.value = updated
+        }
+        markAsRead(item, notifySource = false)
+    }
+
+    private fun wasRepliedRecently(item: OverlayNotificationItem): Boolean =
+        item.isConversation &&
+            (lastReplyAt[item.getConversationKey()] ?: 0L) >= System.currentTimeMillis() - replyRetentionMs
+
+    /**
+     * The app removed a notification: drop it, unless it's a conversation you just replied to.
+     * Then it stays (marked as retained) so your reply remains visible.
+     */
+    @Synchronized
+    private fun removeOrRetain(key: String) {
+        val item = _rawNotifications.value[key] ?: return
+        if (!item.isRetained && wasRepliedRecently(item)) {
+            val updatedMap = _rawNotifications.value.toMutableMap()
+            updatedMap[key] = item.copy(isRetained = true)
+            _rawNotifications.value = updatedMap
+            pendingOpenReceipts.remove(key)
+            if (key in _unseenKeys.value) _unseenKeys.value = _unseenKeys.value - key
+            return
+        }
+        removeKey(key)
+    }
+
+    /** Retained conversations disappear once their retention time is over. */
+    @Synchronized
+    private fun pruneRetained() {
+        val expired = _rawNotifications.value.filterValues { it.isRetained && !wasRepliedRecently(it) }.keys
+        expired.forEach { removeKey(it) }
+    }
+
+    /**
      * Marks the conversation as read in the overlay and, like Android Auto, in the source app
      * through its mark-as-read action (if it has one). Called after Play finished or a reply.
      */
@@ -468,6 +566,7 @@ class NotificationOverlayManager(private val context: Context) {
             // Snapshot before the counter is reset below: what wasn't seen yet keeps its dot for
             // this open session. With a delayed reset, things closed too early are still unseen
             // and so get the dot again next time.
+            pruneRetained()
             val raw = _rawNotifications.value
             _notSeenConversations.value = _unseenKeys.value.mapNotNullTo(HashSet()) { raw[it]?.getConversationKey() }
 
@@ -636,8 +735,12 @@ class NotificationOverlayManager(private val context: Context) {
         return messages.filter { !it.isFromUser }.mapNotNull { it.senderKey ?: it.sender }.distinct().size > 1
     }
 
+    /**
+     * [isLive] is false when an already existing notification is loaded (startup, consistency
+     * check); only live arrivals may pop up a heads-up.
+     */
     @Suppress("DEPRECATION")
-    fun onLocalNotificationPosted(sbn: StatusBarNotification) {
+    fun onLocalNotificationPosted(sbn: StatusBarNotification, isLive: Boolean = true) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
         if (isFromShowNotificationsFeature(sbn)) return
 
@@ -731,16 +834,16 @@ class NotificationOverlayManager(private val context: Context) {
             remoteState = null
         )
 
-        commitItem(key, item)
+        commitItem(key, item, allowHeadsUp = isLive)
     }
 
     @Synchronized
     fun onLocalNotificationRemoved(sbnKey: String) {
         val key = "local_${sbnKey}"
-        removeKey(key)
-        val entry = _rawNotifications.value.entries.find { it.value.sbn?.key == sbnKey }
+        removeOrRetain(key)
+        val entry = _rawNotifications.value.entries.find { it.value.sbn?.key == sbnKey && !it.value.isRetained }
         if (entry != null) {
-            removeKey(entry.key)
+            removeOrRetain(entry.key)
         }
     }
 
@@ -846,13 +949,13 @@ class NotificationOverlayManager(private val context: Context) {
             remoteState = state
         )
 
-        commitItem(key, item)
+        commitItem(key, item, allowHeadsUp = isRemoteArrival(extras, item))
     }
 
     @Synchronized
     fun onRemoteNotificationRemoved(pkgName: String, id: Int) {
         val key = "remote_${pkgName}_${id}"
-        removeKey(key)
+        removeOrRetain(key)
     }
 
     @Synchronized
@@ -912,7 +1015,8 @@ class NotificationOverlayManager(private val context: Context) {
     private fun dismissNow(item: OverlayNotificationItem) {
         removeKey(item.key)
 
-        if (app.settingsManager.overlayDismissOnlyInOverlay) {
+        // The app already removed it; there's nothing left to dismiss there.
+        if (item.isRetained || app.settingsManager.overlayDismissOnlyInOverlay) {
             return
         }
 
