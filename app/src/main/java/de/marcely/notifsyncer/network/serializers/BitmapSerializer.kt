@@ -10,13 +10,32 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import java.io.ByteArrayOutputStream
+import java.util.WeakHashMap
 
 object BitmapSerializer : KSerializer<Bitmap> {
 
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("Bitmap", PrimitiveKind.STRING)
 
+    /**
+     * Encoded bytes per Bitmap instance (Bitmap has identity equality). The same app icon is sent
+     * with every new notification of that app, and re-encoding it to WebP each time is the most
+     * expensive part of serializing a packet. Weak keys: an entry lives only as long as its Bitmap.
+     * Bitmaps in this pipeline are never modified after creation, so a cached entry can't go stale.
+     */
+    private val encodedCache = WeakHashMap<Bitmap, ByteArray>()
+
     override fun serialize(encoder: Encoder, value: Bitmap) {
+        val bytes = synchronized(encodedCache) { encodedCache[value] }
+            ?: encode(value).also { synchronized(encodedCache) { encodedCache[value] = it } }
+
+        encoder.encodeSerializableValue(
+            kotlinx.serialization.builtins.ByteArraySerializer(),
+            bytes
+        )
+    }
+
+    private fun encode(value: Bitmap): ByteArray {
         // Hardware-Bitmap in Software-Bitmap konvertieren, falls nötig
         val safeBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && value.config == Bitmap.Config.HARDWARE) {
             value.copy(Bitmap.Config.ARGB_8888, false)
@@ -37,10 +56,7 @@ object BitmapSerializer : KSerializer<Bitmap> {
             safeBitmap.recycle()
         }
 
-        encoder.encodeSerializableValue(
-            kotlinx.serialization.builtins.ByteArraySerializer(),
-            stream.toByteArray()
-        )
+        return stream.toByteArray()
     }
 
     override fun deserialize(decoder: Decoder): Bitmap {

@@ -19,7 +19,9 @@ import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 
 class MessengerSyncService : NotificationListenerService() {
@@ -98,9 +100,14 @@ class MessengerSyncService : NotificationListenerService() {
             }
         }.launchIn(scope + pipeline)
 
-        app.settingsManager.settingsChanged.onEach {
-            updateStatusNotification(app.connectionManager.connectionStatus.value)
-        }.launchIn(scope + pipeline)
+        // settingsChanged fires for every setting (including each tick of a slider drag), but only
+        // the persistent-notification switch affects the status notification. Rebuilding it on
+        // every emission costs a startForeground() IPC and can trip the notification rate limit.
+        app.settingsManager.settingsChanged
+            .map { app.settingsManager.showPersistentNotification }
+            .distinctUntilChanged()
+            .onEach { updateStatusNotification(app.connectionManager.connectionStatus.value) }
+            .launchIn(scope + pipeline)
 
         app.settingsManager.showNotificationsFlow.onEach { enabled ->
             if (!enabled) {

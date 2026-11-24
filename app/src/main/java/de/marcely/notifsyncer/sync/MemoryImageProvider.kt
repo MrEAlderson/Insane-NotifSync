@@ -6,14 +6,23 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
+import androidx.core.util.lruCache
 import java.io.FileOutputStream
 import java.io.IOException
 
 class MemoryImageProvider : ContentProvider() {
     companion object {
         private const val AUTHORITY_SUFFIX = ".imageprovider"
-        private val imageCache = LruCache<String, ByteArray>(50)
+        /** Budget in bytes: a count limit alone could pin 50 multi-MB picture attachments. */
+        private const val MAX_CACHE_BYTES = 24 * 1024 * 1024
+        private const val MAX_ENTRIES = 50
+
+        // Each entry counts at least budget / MAX_ENTRIES, so it still never holds more than
+        // MAX_ENTRIES images (the old limit), and large images count with their real size.
+        private val imageCache = lruCache<String, ByteArray>(
+            MAX_CACHE_BYTES,
+            sizeOf = { _, value -> value.size.coerceAtLeast(MAX_CACHE_BYTES / MAX_ENTRIES) }
+        )
 
         fun addAndGetUri(context: Context, bytes: ByteArray): Uri {
             val id = System.currentTimeMillis().toString() + "_" + bytes.contentHashCode()

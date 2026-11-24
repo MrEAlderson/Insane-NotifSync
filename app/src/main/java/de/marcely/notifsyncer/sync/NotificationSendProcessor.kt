@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import de.marcely.notifsyncer.BuildConfig
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationPropDelta
@@ -95,7 +96,7 @@ class NotificationSendProcessor(private val context: Context) {
             val prev = old[type]
 
             if (prev == null) {
-                Log.i("SyncService", "-ADD: ${curr.type.name}: Before=${prev ?: "null"}, After=${curr.value}")
+                if (BuildConfig.DEBUG) Log.i("SyncService", "-ADD: ${curr.type.name}: After=${curr.value}")
                 additions.add(curr)
                 return@forEach
             }
@@ -103,7 +104,7 @@ class NotificationSendProcessor(private val context: Context) {
             val delta = type.type.getDelta().computeDelta(prev, curr.value)
 
             if (delta != null) {
-                Log.i("SyncService", "-CHANGE: ${curr.type.name}: Before=${prev}, After=${curr.value}")
+                if (BuildConfig.DEBUG) Log.i("SyncService", "-CHANGE: ${curr.type.name}: Before=${prev}, After=${curr.value}")
                 changes.add(NotificationPropDelta(type, delta))
             }
         }

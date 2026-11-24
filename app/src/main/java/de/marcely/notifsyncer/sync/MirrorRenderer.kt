@@ -197,14 +197,17 @@ class MirrorRenderer(private val context: Context) {
 
         val notification = builder.build()
 
-        Log.d(
-            "MirrorRenderer",
-            "Rendered notification: $notification ${
-                notification.extras.keySet().joinToString(separator = ", ") { key ->
-                    "$key:${notification.extras.get(key)}"
-                }
-            }"
-        )
+        // Dumping every extra is expensive (toString of bitmaps, bundles, message text): debug builds only.
+        if (de.marcely.notifsyncer.BuildConfig.DEBUG) {
+            Log.d(
+                "MirrorRenderer",
+                "Rendered notification: $notification ${
+                    notification.extras.keySet().joinToString(separator = ", ") { key ->
+                        "$key:${notification.extras.get(key)}"
+                    }
+                }"
+            )
+        }
 
         return notification
     }

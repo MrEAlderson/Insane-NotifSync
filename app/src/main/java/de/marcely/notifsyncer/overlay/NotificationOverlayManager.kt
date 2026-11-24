@@ -226,7 +226,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
-    private fun String.normalizedForMatch(): String = trim().lowercase().replace(Regex("\\s+"), " ")
+    private fun String.normalizedForMatch(): String = trim().lowercase().replace(whitespaceRun, " ")
 
     fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == context.packageName) return true
@@ -1124,6 +1124,15 @@ class NotificationOverlayManager(private val context: Context) {
         if (extras.containsKey(Notification.EXTRA_MESSAGES) || extras.containsKey(Notification.EXTRA_CONVERSATION_TITLE)) {
             return true
         }
+        return socialPackages.contains(packageName.lowercase())
+    }
+
+    // Static so they exist before the eager stateIn flows above can call into the filter code
+    // from another thread, and are built once instead of on every call.
+    private companion object {
+        /** Used by [normalizedForMatch], which runs in nested loops on every notification change. */
+        val whitespaceRun = Regex("\\s+")
+
         val socialPackages = setOf(
             "com.whatsapp", "com.whatsapp.w4b",
             "org.telegram.messenger", "org.telegram.plus",
@@ -1138,7 +1147,6 @@ class NotificationOverlayManager(private val context: Context) {
             "com.tencent.mm", "jp.naver.line.android",
             "com.linkedin.android", "com.tiktok.m2.app"
         )
-        return socialPackages.contains(packageName.lowercase())
     }
 
     private fun getAppName(packageName: String): String {

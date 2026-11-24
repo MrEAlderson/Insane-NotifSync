@@ -36,3 +36,12 @@
 # Compile-time-only annotations referenced by Tink; not needed at runtime.
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
+
+# --- Logging ---
+# Strip verbose/debug/info logging from release builds: it runs for every notification and would
+# otherwise write message content to logcat. Warnings and errors are kept.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

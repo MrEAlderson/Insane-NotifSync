@@ -75,7 +75,7 @@ interface ValueDelta<T> {
                         .toList()
 
                     // output result
-                    Log.i("ValueDelta", "addOrChange: $addOrChange, removals: $removals")
+                    if (de.marcely.notifsyncer.BuildConfig.DEBUG) Log.i("ValueDelta", "addOrChange: $addOrChange, removals: $removals")
 
                     return if ((addOrChange == null || addOrChange.isEmpty()) && removals.isEmpty())
                         null

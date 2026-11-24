@@ -31,19 +31,31 @@ class SettingsManager(private val context: Context) {
 
     var automationMaxSearchSeconds: Int
         get() = prefs.getInt("automation_max_search_seconds", 15)
-        set(value) = prefs.edit().putInt("automation_max_search_seconds", value).apply()
+        set(value) {
+            if (value == automationMaxSearchSeconds) return
+            prefs.edit().putInt("automation_max_search_seconds", value).apply()
+        }
 
     var autoStartMode: AutoStartMode
         get() = enumOrDefault(prefs.getString("auto_start", null), AutoStartMode.ALWAYS)
-        set(value) = prefs.edit().putString("auto_start", value.name).apply()
+        set(value) {
+            if (value == autoStartMode) return
+            prefs.edit().putString("auto_start", value.name).apply()
+        }
 
     var appTheme: AppTheme
         get() = enumOrDefault(prefs.getString("theme", null), AppTheme.SYSTEM)
-        set(value) = prefs.edit().putString("theme", value.name).apply()
+        set(value) {
+            if (value == appTheme) return
+            prefs.edit().putString("theme", value.name).apply()
+        }
 
     var ssidWhitelist: Set<String>
         get() = prefs.getStringSet("ssid_whitelist", emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet("ssid_whitelist", value).apply()
+        set(value) {
+            if (value == ssidWhitelist) return
+            prefs.edit().putStringSet("ssid_whitelist", value).apply()
+        }
 
     fun addSsid(ssid: String) {
         val current = ssidWhitelist.toMutableSet()
@@ -66,25 +78,38 @@ class SettingsManager(private val context: Context) {
 
     var syncAllApps: Boolean
         get() = prefs.getBoolean("sync_all", true)
-        set(value) = prefs.edit().putBoolean("sync_all", value).apply()
+        set(value) {
+            if (value == syncAllApps) return
+            prefs.edit().putBoolean("sync_all", value).apply()
+        }
 
     var appWhitelist: Set<String>
         get() = prefs.getStringSet("whitelist", emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet("whitelist", value).apply()
+        set(value) {
+            if (value == appWhitelist) return
+            prefs.edit().putStringSet("whitelist", value).apply()
+        }
 
     var showPersistentNotification: Boolean
         get() = prefs.getBoolean("show_notif", true)
-        set(value) = prefs.edit().putBoolean("show_notif", value).apply()
+        set(value) {
+            if (value == showPersistentNotification) return
+            prefs.edit().putBoolean("show_notif", value).apply()
+        }
 
     var swipeSyncEnabled: Boolean
         get() = prefs.getBoolean("swipe_sync", true)
-        set(value) = prefs.edit().putBoolean("swipe_sync", value).apply()
+        set(value) {
+            if (value == swipeSyncEnabled) return
+            prefs.edit().putBoolean("swipe_sync", value).apply()
+        }
 
     val showNotificationsFlow = MutableStateFlow(showNotifications)
 
     var showNotifications: Boolean
         get() = prefs.getBoolean("show_notifications", true)
         set(value) {
+            if (value == showNotifications) return
             prefs.edit().putBoolean("show_notifications", value).apply()
             showNotificationsFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -105,6 +130,7 @@ class SettingsManager(private val context: Context) {
     var overlayTtsVolume: Float
         get() = prefs.getFloat("overlay_tts_volume", 1.5f)
         set(value) {
+            if (value == overlayTtsVolume) return
             prefs.edit().putFloat("overlay_tts_volume", value).apply()
             overlayTtsVolumeFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -113,6 +139,7 @@ class SettingsManager(private val context: Context) {
     var overlayAutoStart: Boolean
         get() = prefs.getBoolean("overlay_auto_start", true)
         set(value) {
+            if (value == overlayAutoStart) return
             prefs.edit().putBoolean("overlay_auto_start", value).apply()
             overlayAutoStartFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -121,6 +148,7 @@ class SettingsManager(private val context: Context) {
     var overlaySimpleNotificationCenter: Boolean
         get() = prefs.getBoolean("overlay_simple_notif_center", true)
         set(value) {
+            if (value == overlaySimpleNotificationCenter) return
             prefs.edit().putBoolean("overlay_simple_notif_center", value).apply()
             overlaySimpleNotificationCenterFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -129,6 +157,7 @@ class SettingsManager(private val context: Context) {
     var overlayReplaceTextWithVoice: Boolean
         get() = prefs.getBoolean("overlay_replace_text_with_voice", true)
         set(value) {
+            if (value == overlayReplaceTextWithVoice) return
             prefs.edit().putBoolean("overlay_replace_text_with_voice", value).apply()
             overlayReplaceTextWithVoiceFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -144,6 +173,7 @@ class SettingsManager(private val context: Context) {
             return if (single.isNotBlank()) setOf(single) else emptySet()
         }
         set(value) {
+            if (value == overlaySpeechLanguages) return
             prefs.edit().putStringSet("overlay_speech_languages", value).apply()
             overlaySpeechLanguagesFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -152,6 +182,7 @@ class SettingsManager(private val context: Context) {
     var overlayEnabled: Boolean
         get() = prefs.getBoolean("overlay_enabled", false)
         set(value) {
+            if (value == overlayEnabled) return
             prefs.edit().putBoolean("overlay_enabled", value).apply()
             overlayEnabledFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -160,6 +191,7 @@ class SettingsManager(private val context: Context) {
     var overlayIncludeLocalDevice: Boolean
         get() = prefs.getBoolean("overlay_include_local", true)
         set(value) {
+            if (value == overlayIncludeLocalDevice) return
             prefs.edit().putBoolean("overlay_include_local", value).apply()
             overlayIncludeLocalDeviceFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -183,6 +215,7 @@ class SettingsManager(private val context: Context) {
             }
         }
         set(value) {
+            if (value == overlayTypeFilter) return
             prefs.edit().putString("overlay_content_filter", value.name).apply()
             overlayTypeFilterFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -198,6 +231,7 @@ class SettingsManager(private val context: Context) {
     var overlayDismissOnlyInOverlay: Boolean
         get() = prefs.getBoolean("overlay_dismiss_only_in_overlay", true)
         set(value) {
+            if (value == overlayDismissOnlyInOverlay) return
             prefs.edit().putBoolean("overlay_dismiss_only_in_overlay", value).apply()
             overlayDismissOnlyInOverlayFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -218,6 +252,7 @@ class SettingsManager(private val context: Context) {
     var overlayEnhancedMic: Boolean
         get() = prefs.getBoolean("overlay_enhanced_mic", true)
         set(value) {
+            if (value == overlayEnhancedMic) return
             prefs.edit().putBoolean("overlay_enhanced_mic", value).apply()
             overlayEnhancedMicFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -227,6 +262,7 @@ class SettingsManager(private val context: Context) {
     var overlayCollapsedConversationMessages: Int
         get() = prefs.getInt("overlay_collapsed_conversation_messages", 1)
         set(value) {
+            if (value == overlayCollapsedConversationMessages) return
             prefs.edit().putInt("overlay_collapsed_conversation_messages", value).apply()
             overlayCollapsedConversationMessagesFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -236,6 +272,7 @@ class SettingsManager(private val context: Context) {
     var overlayTapToExpand: Boolean
         get() = prefs.getBoolean("overlay_tap_to_expand", false)
         set(value) {
+            if (value == overlayTapToExpand) return
             prefs.edit().putBoolean("overlay_tap_to_expand", value).apply()
             overlayTapToExpandFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -245,6 +282,7 @@ class SettingsManager(private val context: Context) {
     var overlayPanelHeightPercent: Int
         get() = prefs.getInt("overlay_panel_height_percent", 100)
         set(value) {
+            if (value == overlayPanelHeightPercent) return
             prefs.edit().putInt("overlay_panel_height_percent", value).apply()
             overlayPanelHeightPercentFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -254,6 +292,7 @@ class SettingsManager(private val context: Context) {
     var overlayMaxConversationMessages: Int
         get() = prefs.getInt("overlay_max_conversation_messages", 4)
         set(value) {
+            if (value == overlayMaxConversationMessages) return
             prefs.edit().putInt("overlay_max_conversation_messages", value).apply()
             overlayMaxConversationMessagesFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -272,6 +311,7 @@ class SettingsManager(private val context: Context) {
             return if (prefs.getBoolean("overlay_duck_audio", true)) OverlayOtherAudioMode.LOWER else OverlayOtherAudioMode.OFF
         }
         set(value) {
+            if (value == overlayOtherAudioMode) return
             prefs.edit().putString("overlay_other_audio_mode", value.name).apply()
             overlayOtherAudioModeFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -281,6 +321,7 @@ class SettingsManager(private val context: Context) {
     var overlayHeadsUpEnabled: Boolean
         get() = prefs.getBoolean("overlay_heads_up_enabled", true)
         set(value) {
+            if (value == overlayHeadsUpEnabled) return
             prefs.edit().putBoolean("overlay_heads_up_enabled", value).apply()
             overlayHeadsUpEnabledFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -292,6 +333,7 @@ class SettingsManager(private val context: Context) {
     var overlayHeaderReversed: Boolean
         get() = prefs.getBoolean("overlay_header_reversed", false)
         set(value) {
+            if (value == overlayHeaderReversed) return
             prefs.edit().putBoolean("overlay_header_reversed", value).apply()
             overlayHeaderReversedFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -304,6 +346,7 @@ class SettingsManager(private val context: Context) {
     var overlayDelayedCounterReset: Boolean
         get() = prefs.getBoolean("overlay_delayed_counter_reset", false)
         set(value) {
+            if (value == overlayDelayedCounterReset) return
             prefs.edit().putBoolean("overlay_delayed_counter_reset", value).apply()
             overlayDelayedCounterResetFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -312,6 +355,7 @@ class SettingsManager(private val context: Context) {
     var overlayCounterResetDelaySec: Int
         get() = prefs.getInt("overlay_counter_reset_delay_sec", 2)
         set(value) {
+            if (value == overlayCounterResetDelaySec) return
             prefs.edit().putInt("overlay_counter_reset_delay_sec", value).apply()
             overlayCounterResetDelaySecFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -320,6 +364,7 @@ class SettingsManager(private val context: Context) {
     var overlayIconSizeDp: Int
         get() = prefs.getInt("overlay_icon_size", 56)
         set(value) {
+            if (value == overlayIconSizeDp) return
             prefs.edit().putInt("overlay_icon_size", value).apply()
             overlayIconSizeDpFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -332,6 +377,7 @@ class SettingsManager(private val context: Context) {
             OverlayPanelPosition.BOTTOM_RIGHT
         }
         set(value) {
+            if (value == overlayPanelPosition) return
             prefs.edit().putString("overlay_panel_position", value.name).apply()
             overlayPanelPositionFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -340,6 +386,7 @@ class SettingsManager(private val context: Context) {
     var overlayPanelSizePercent: Int
         get() = prefs.getInt("overlay_panel_size_percent", 75)
         set(value) {
+            if (value == overlayPanelSizePercent) return
             prefs.edit().putInt("overlay_panel_size_percent", value).apply()
             overlayPanelSizePercentFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -348,6 +395,7 @@ class SettingsManager(private val context: Context) {
     var overlayPanelMarginDp: Int
         get() = prefs.getInt("overlay_panel_margin_dp", 0)
         set(value) {
+            if (value == overlayPanelMarginDp) return
             prefs.edit().putInt("overlay_panel_margin_dp", value).apply()
             overlayPanelMarginDpFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -355,15 +403,22 @@ class SettingsManager(private val context: Context) {
 
     var overlayIconX: Int
         get() = prefs.getInt("overlay_icon_x", -1)
-        set(value) = prefs.edit().putInt("overlay_icon_x", value).apply()
+        set(value) {
+            if (value == overlayIconX) return
+            prefs.edit().putInt("overlay_icon_x", value).apply()
+        }
 
     var overlayIconY: Int
         get() = prefs.getInt("overlay_icon_y", -1)
-        set(value) = prefs.edit().putInt("overlay_icon_y", value).apply()
+        set(value) {
+            if (value == overlayIconY) return
+            prefs.edit().putInt("overlay_icon_y", value).apply()
+        }
 
     var overlayIconBgColorHex: String
         get() = prefs.getString("overlay_icon_bg_color", "#1C1E26") ?: "#1C1E26"
         set(value) {
+            if (value == overlayIconBgColorHex) return
             prefs.edit().putString("overlay_icon_bg_color", value).apply()
             overlayIconBgColorHexFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -376,6 +431,7 @@ class SettingsManager(private val context: Context) {
             FloatingIconForm.CIRCLE
         }
         set(value) {
+            if (value == overlayIconForm) return
             prefs.edit().putString("overlay_icon_form", value.name).apply()
             overlayIconFormFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -384,6 +440,7 @@ class SettingsManager(private val context: Context) {
     var overlaySwipeToCloseEnabled: Boolean
         get() = prefs.getBoolean("overlay_swipe_to_close", true)
         set(value) {
+            if (value == overlaySwipeToCloseEnabled) return
             prefs.edit().putBoolean("overlay_swipe_to_close", value).apply()
             overlaySwipeToCloseEnabledFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -392,6 +449,7 @@ class SettingsManager(private val context: Context) {
     var overlayIconOpacity: Float
         get() = prefs.getFloat("overlay_icon_opacity", 1.0f)
         set(value) {
+            if (value == overlayIconOpacity) return
             prefs.edit().putFloat("overlay_icon_opacity", value).apply()
             overlayIconOpacityFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -403,6 +461,7 @@ class SettingsManager(private val context: Context) {
     var destinationSharingEnabled: Boolean
         get() = prefs.getBoolean("destination_sharing_enabled", true)
         set(value) {
+            if (value == destinationSharingEnabled) return
             prefs.edit().putBoolean("destination_sharing_enabled", value).apply()
             destinationSharingEnabledFlow.value = value
             _settingsChanged.tryEmit(Unit)
@@ -411,6 +470,7 @@ class SettingsManager(private val context: Context) {
     var destinationSharingTimeoutMinutes: Int
         get() = prefs.getInt("destination_sharing_timeout_minutes", 20)
         set(value) {
+            if (value == destinationSharingTimeoutMinutes) return
             prefs.edit().putInt("destination_sharing_timeout_minutes", value).apply()
             destinationSharingTimeoutMinutesFlow.value = value
             _settingsChanged.tryEmit(Unit)
