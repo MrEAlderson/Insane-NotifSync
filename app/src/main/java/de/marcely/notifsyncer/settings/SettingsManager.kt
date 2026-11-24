@@ -76,11 +76,15 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /** "Sync all apps" or the app whitelist changed: the service re-evaluates what the peer gets. */
+    val syncFilterChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
     var syncAllApps: Boolean
         get() = prefs.getBoolean("sync_all", true)
         set(value) {
             if (value == syncAllApps) return
             prefs.edit().putBoolean("sync_all", value).apply()
+            syncFilterChanged.tryEmit(Unit)
         }
 
     var appWhitelist: Set<String>
@@ -88,6 +92,7 @@ class SettingsManager(private val context: Context) {
         set(value) {
             if (value == appWhitelist) return
             prefs.edit().putStringSet("whitelist", value).apply()
+            syncFilterChanged.tryEmit(Unit)
         }
 
     var showPersistentNotification: Boolean
@@ -95,6 +100,7 @@ class SettingsManager(private val context: Context) {
         set(value) {
             if (value == showPersistentNotification) return
             prefs.edit().putBoolean("show_notif", value).apply()
+            _settingsChanged.tryEmit(Unit)
         }
 
     var swipeSyncEnabled: Boolean

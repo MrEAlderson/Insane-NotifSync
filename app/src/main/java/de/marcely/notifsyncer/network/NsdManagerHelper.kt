@@ -57,6 +57,19 @@ class NsdManagerHelper(context: Context) {
         return result
     }
 
+    /** True if [host] (IPv4 or IPv6, optionally bracketed or with a scope) is one of our own addresses. */
+    fun isOwnAddress(host: String): Boolean {
+        val bare = host.removePrefix("[").removeSuffix("]").substringBefore('%')
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return false
+            interfaces.asSequence().flatMap { it.inetAddresses.asSequence() }.any {
+                it.hostAddress?.substringBefore('%').equals(bare, ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun getLocalIpAddress(): String {
         val addrs = getLocalInetAddresses().mapNotNull { it.hostAddress }
         return if (addrs.isNotEmpty()) addrs.joinToString(", ") else "127.0.0.1"
@@ -131,7 +144,7 @@ class NsdManagerHelper(context: Context) {
                     serviceType = serviceTypeNative
                     setPort(port)
                     setAttribute("id", app.effectiveDeviceId)
-                    setAttribute("nm", Build.MODEL)
+                    setAttribute("nm", Build.MODEL.trim())
                 }
 
                 val listener = object : NsdManager.RegistrationListener {
@@ -157,7 +170,7 @@ class NsdManagerHelper(context: Context) {
                     try {
                         val instance = JmDNS.create(address, serviceName)
                         jmdnsInstances.add(instance)
-                        val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL)
+                        val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL.trim())
                         val info = ServiceInfo.create(serviceTypeJmDns, serviceName, port, 0, 0, props)
                         instance.registerService(info)
                         registeredServices.add(Pair(instance, info))
@@ -231,6 +244,13 @@ class NsdManagerHelper(context: Context) {
 
     private fun notifyResolved(host: String, port: Int, peerId: String, peerName: String) {
         if (peerId.isEmpty() || peerId == app.effectiveDeviceId) return
+        // A record pointing at one of our own addresses is us, even if it carries another ID: a
+        // stale advertisement from an earlier install (older device-ID format) can linger in the
+        // mDNS caches and would otherwise show this phone in its own pairing list.
+        if (isOwnAddress(host)) {
+            Log.d("NsdManagerHelper", "Ignoring service $peerId at own address $host")
+            return
+        }
         val key = "$peerId@$host:$port"
         val now = System.currentTimeMillis()
         val last = recentResolutions[key] ?: 0L

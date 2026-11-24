@@ -59,11 +59,15 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
         return installedApps
             .asSequence()
             .filter { app ->
+                if (app.packageName == myPackageName) return@filter false
+                val hasLauncher = pm.getLaunchIntentForPackage(app.packageName) != null
                 val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                if (isSystem || app.packageName == myPackageName) return@filter false
+                // Preinstalled apps users talk through (SMS, Phone, mail on many OEM builds) are
+                // system apps; list those that have a launcher entry, skip the invisible plumbing.
+                if (isSystem) return@filter hasLauncher
 
                 // Cheap check first, the permission lookup is comparatively expensive
-                pm.getLaunchIntentForPackage(app.packageName) != null || requestsNotifications(pm, app.packageName)
+                hasLauncher || requestsNotifications(pm, app.packageName)
             }
             .map { app ->
                 AppInfo(

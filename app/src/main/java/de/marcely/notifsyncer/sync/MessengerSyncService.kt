@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import de.marcely.notifsyncer.security.SecurityManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -19,6 +20,7 @@ import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -48,8 +50,10 @@ class MessengerSyncService : NotificationListenerService() {
     companion object {
         const val STATUS_NOTIFICATION_ID = 100
         const val ACTION_REMOTE_INPUT = "de.marcely.notifsyncer.ACTION_REMOTE_INPUT"
+        private val OS_STATUS_PACKAGES = setOf("android", "com.android.systemui")
     }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
         app = application as MessengerApp
@@ -60,6 +64,8 @@ class MessengerSyncService : NotificationListenerService() {
         notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
         createNotificationChannels()
+        // Nothing is mirrored yet in this process; anything still showing is left over.
+        cancelOrphanedMirrors()
         registerNetworkReceiver()
 
         app.overlayManager.syncService = this
@@ -88,7 +94,10 @@ class MessengerSyncService : NotificationListenerService() {
                 is NetPacket.NotificationSwipeRequest -> handleSwipeRequest(event.id)
                 is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
                 is NetPacket.SyncSettings -> {
+                    // The peer stopped sending: drop its mirrors. It started again: fetch everything,
+                    // since it sent nothing while it was off.
                     if (!event.isEnabled) clearMirroredNotifications()
+                    else app.connectionManager.sendEvent(NetPacket.RequestAll)
                 }
                 is NetPacket.RequestAll -> {
                     sendActiveNotifications()
@@ -107,6 +116,11 @@ class MessengerSyncService : NotificationListenerService() {
             .map { app.settingsManager.showPersistentNotification }
             .distinctUntilChanged()
             .onEach { updateStatusNotification(app.connectionManager.connectionStatus.value) }
+            .launchIn(scope + pipeline)
+
+        app.settingsManager.syncFilterChanged
+            .debounce(500)
+            .onEach { onSyncFilterChanged() }
             .launchIn(scope + pipeline)
 
         app.settingsManager.showNotificationsFlow.onEach { enabled ->
@@ -180,13 +194,15 @@ class MessengerSyncService : NotificationListenerService() {
         val peerId = app.connectionManager.currentPeerId ?: return
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
 
-        if (peerInfo?.isSyncEnabled == true)
+        // isPeerSyncEnabled is the peer's own "Sending" switch for us (it tells us via SyncSettings).
+        if (peerInfo?.isPeerSyncEnabled == true)
             receiveProcessor.handle(event)
         else
             Log.w("SyncService", "Received absolute data for ${event.packageName} although we don't want any from the peer?!")
     }
 
     private fun handleIncomingDelta(event: NetPacket.NotificationDelta) {
+        if (!isSyncWithCurrentPeer { it.isPeerSyncEnabled }) return
         receiveProcessor.handle(event)
     }
 
@@ -217,10 +233,40 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
+    private fun isAllowedBySyncFilter(pkg: String): Boolean {
+        return if (app.settingsManager.syncAllApps) {
+            // "Sync all" means all apps, not the OS's own status notifications (USB, wireless
+            // debugging, "app is running in background"...), which only make sense on this device.
+            pkg !in OS_STATUS_PACKAGES
+        } else {
+            pkg in app.settingsManager.appWhitelist
+        }
+    }
+
+    /**
+     * The app filter changed while connected: withdraw what the peer may no longer see, then
+     * resend the rest so newly included apps show up without waiting for a reconnect.
+     */
+    private fun onSyncFilterChanged() {
+        if (app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) return
+        for ((pkg, id) in sendProcessor.removeWhere { !isAllowedBySyncFilter(it) }) {
+            app.connectionManager.sendEvent(NetPacket.NotificationRemoved(pkg, id))
+        }
+        sendActiveNotifications()
+    }
+
+    private inline fun isSyncWithCurrentPeer(flag: (SecurityManager.DeviceInfo) -> Boolean): Boolean {
+        val peerId = app.connectionManager.currentPeerId ?: return false
+        val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId } ?: return false
+        return flag(peerInfo)
+    }
+
     private fun syncNotificationInternal(sbn: StatusBarNotification, initialSync: Boolean = false) {
-        val appWhitelist = app.settingsManager.appWhitelist
-        val syncAll = app.settingsManager.syncAllApps
-        if (!syncAll && !appWhitelist.contains(sbn.packageName)) {
+        // Our "Sending" switch for the connected device.
+        if (!isSyncWithCurrentPeer { it.isSyncEnabled }) return
+        if (!isAllowedBySyncFilter(sbn.packageName)) return
+        // Summaries the system bundles on its own (hidden FLAG_AUTOGROUP_SUMMARY) carry no content.
+        if (sbn.notification.flags and 0x400 != 0) {
             return
         }
 
@@ -299,6 +345,9 @@ class MessengerSyncService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         super.onNotificationRemoved(sbn, rankingMap, reason)
+        if (reason == REASON_CANCEL || reason == REASON_CANCEL_ALL) {
+            syncMirroredDismissal(sbn)
+        }
         scope.launch(Dispatchers.Default) {
             try {
                 app.overlayManager.onLocalNotificationRemoved(sbn.key)
@@ -316,6 +365,22 @@ class MessengerSyncService : NotificationListenerService() {
                 Log.e("SyncService", "Failed to sync notification removal", e)
             }
         }
+    }
+
+    /**
+     * The user dismissed one of our mirrored notifications in the shade. With Swipe Sync on, ask
+     * the source device to dismiss the original too (same key format the overlay uses).
+     */
+    private fun syncMirroredDismissal(sbn: StatusBarNotification) {
+        if (sbn.packageName != packageName) return
+        val extras = sbn.notification.extras ?: return
+        if (!extras.getBoolean(MirrorRenderer.EXTRA_IS_MIRRORED, false)) return
+        val sourcePkg = extras.getString(MirrorRenderer.EXTRA_SOURCE_PKG) ?: return
+        if (!extras.containsKey(MirrorRenderer.EXTRA_SOURCE_ID)) return
+        val sourceId = extras.getInt(MirrorRenderer.EXTRA_SOURCE_ID)
+        if (!app.settingsManager.swipeSyncEnabled) return
+        if (app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) return
+        app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest("remote_${sourcePkg}_$sourceId"))
     }
 
     private fun checkAndStartOverlayService() {
@@ -458,9 +523,37 @@ class MessengerSyncService : NotificationListenerService() {
         return app.settingsManager.stealthModeEnabled
     }
 
+    /**
+     * Mirrors posted by an earlier process (app update, crash, low-memory kill) aren't in
+     * [receiveProcessor] any more, so nothing would ever remove them. Sweep everything we posted
+     * that carries the mirrored marker.
+     */
+    private fun cancelOrphanedMirrors() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            for (sbn in notificationManager.activeNotifications) {
+                if (sbn.notification.extras?.getBoolean(MirrorRenderer.EXTRA_IS_MIRRORED, false) == true) {
+                    if (sbn.notification.flags and de.marcely.notifsyncer.network.notification.NotificationProperty.UNCANCELABLE_SYSTEM_FLAGS != 0) {
+                        // Older builds copied flags the system won't let us cancel; overwrite the
+                        // record with a plain one first so the cancel below goes through.
+                        val plain = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                            android.app.Notification.Builder(this, sbn.notification.channelId)
+                        else
+                            @Suppress("DEPRECATION") android.app.Notification.Builder(this)
+                        notificationManager.notify(sbn.tag, sbn.id, plain.setSmallIcon(de.marcely.notifsyncer.R.drawable.ic_notification).build())
+                    }
+                    notificationManager.cancel(sbn.tag, sbn.id)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("SyncService", "Failed to sweep orphaned mirrored notifications", e)
+        }
+    }
+
     private fun clearMirroredNotifications(updateStatus: Boolean = true) {
         sendProcessor.reset()
         receiveProcessor.removeAll()
+        cancelOrphanedMirrors()
         if (updateStatus) updateStatusNotification(app.connectionManager.connectionStatus.value)
         MemoryImageProvider.clear()
     }

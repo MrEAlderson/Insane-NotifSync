@@ -243,7 +243,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
-                Build.MODEL,
+                Build.MODEL.trim(),
                 isProbe = false
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
@@ -295,6 +295,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             }
 
             val remotePeerId = firstEvent.deviceId
+            if (remotePeerId in app.connectionManager.userClosedPeers) {
+                Log.d("SyncEngine", "Not connecting to $remotePeerId: closed by the user")
+                return
+            }
             val isAuthorized = app.securityManager.isDeviceAuthorized(remotePeerId)
             val isPairingActive = isPairingDiscoveryActive || isPairingUserInitiated ||
                     connectionStatus.value is ConnectionStatus.PairingRequested ||
@@ -317,7 +321,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             if (key != null) {
                 acquired.peerKey = key
                 updateStatus(ConnectionStatus.Handshaking(resolvedPeerName, isAuthorized = true))
-                sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL, nonce), acquired)
+                sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL.trim(), nonce), acquired)
             } else {
                 acquired.peerKey = null
                 updateStatus(ConnectionStatus.Handshaking(resolvedPeerName, isAuthorized = false, pin = null))
@@ -435,6 +439,25 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
                 val pin = app.securityManager.computePin(derivedAesKey)
                 updateStatus(ConnectionStatus.PairingRequested(event, pin))
+                // Let the initiator show the same PIN while the user here compares it.
+                val localPubKeyStr = Base64.encodeToString(localKeyPair.public.encoded, Base64.NO_WRAP)
+                sendEventInternal(NetPacket.PairingKey(effectiveDeviceId, Build.MODEL.trim(), localPubKeyStr), conn)
+            }
+            is NetPacket.PairingKey -> {
+                val localKeyPair = conn.pendingLocalEcKeyPair
+                if (localKeyPair == null) {
+                    Log.w("SyncEngine", "PairingKey received without a pending pairing request")
+                    return
+                }
+                val derivedKey = app.securityManager.deriveEcdhSharedKey(
+                    localPrivateKey = localKeyPair.private,
+                    remotePublicKeyBytes = Base64.decode(event.publicKey, Base64.NO_WRAP),
+                    deviceIdA = effectiveDeviceId,
+                    deviceIdB = event.deviceId
+                )
+                conn.pendingKey = derivedKey
+                val pin = app.securityManager.computePin(derivedKey)
+                updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = false, pin = pin))
             }
             is NetPacket.PairingResponse -> {
                 if (event.accepted) {
@@ -462,7 +485,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                         updateStatus(ConnectionStatus.Handshaking(event.deviceName, isAuthorized = true))
                         val nonce = app.securityManager.generateNonce()
                         conn.sentNonce = nonce
-                        sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL, nonce), conn)
+                        sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL.trim(), nonce), conn)
                     } else {
                         Log.e("SyncEngine", "PairingResponse accepted but derived key is null!")
                     }
@@ -486,7 +509,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                     }
                     _incomingEvents.tryEmit(NetPacket.Ping)
                     if (app.securityManager.getAuthorizedDevices().isEmpty()) {
-                        withContext(Dispatchers.Main) {
+                        // stop() cancels this engine's scope, i.e. the coroutine running this
+                        // handler; post it so the disconnect below still runs first.
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
                             app.connectionManager.stop()
                         }
                     }
@@ -572,17 +597,17 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             conn.pendingLocalEcKeyPair = null
 
             updateStatus(ConnectionStatus.Handshaking(request.deviceName, isAuthorized = true))
-            sendEventInternal(NetPacket.PairingResponse(accepted = true, deviceId = effectiveDeviceId, deviceName = Build.MODEL, publicKey = localPubKeyStr), conn)
+            sendEventInternal(NetPacket.PairingResponse(accepted = true, deviceId = effectiveDeviceId, deviceName = Build.MODEL.trim(), publicKey = localPubKeyStr), conn)
             val nonce = app.securityManager.generateNonce()
             conn.sentNonce = nonce
-            sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL, nonce), conn)
+            sendEventInternal(NetPacket.AuthChallenge(effectiveDeviceId, Build.MODEL.trim(), nonce), conn)
         }
     }
 
     fun declinePairing() {
         scope.launch {
             val conn = connection
-            sendEventInternal(NetPacket.PairingResponse(accepted = false, deviceId = effectiveDeviceId, deviceName = Build.MODEL), conn)
+            sendEventInternal(NetPacket.PairingResponse(accepted = false, deviceId = effectiveDeviceId, deviceName = Build.MODEL.trim()), conn)
             conn?.pendingKey = null
             conn?.pendingLocalEcKeyPair = null
             isPairingUserInitiated = false
@@ -617,7 +642,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 ?: "Peer Device"
             updateStatus(ConnectionStatus.Handshaking(peer, isAuthorized = false, pin = null))
 
-            sendEventInternal(NetPacket.PairingRequest(effectiveDeviceId, Build.MODEL, localPubKeyStr), conn)
+            sendEventInternal(NetPacket.PairingRequest(effectiveDeviceId, Build.MODEL.trim(), localPubKeyStr), conn)
         }
     }
 

@@ -23,6 +23,16 @@ class NotificationSendProcessor(private val context: Context) {
         notifications.clear()
     }
 
+    /** Forgets and returns (package, id) of everything sent so far that [predicate] matches. */
+    @Synchronized
+    fun removeWhere(predicate: (pkg: String) -> Boolean): List<Pair<String, Int>> {
+        val matched = notifications.getAll()
+            .filter { predicate(it.branding.pkgName) }
+            .map { it.branding.pkgName to it.id }
+        matched.forEach { (pkg, id) -> notifications.remove(pkg, id) }
+        return matched
+    }
+
     /**
      * [initialSync] marks the notification as part of the full sync after connecting (see
      * [NotificationProperty.EXTRA_INITIAL_SYNC]), so the receiver doesn't treat it as new.

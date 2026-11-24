@@ -4,6 +4,10 @@ import android.content.Context
 import android.os.UserManager
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -60,6 +64,11 @@ class SecurityManager(context: Context) {
     }
 
     /** Applies [change] to a copy of the pairings and persists it. */
+    private val _devicesVersion = MutableStateFlow(0L)
+
+    /** Bumped on every change to the paired devices, so the UI refreshes whoever made the change. */
+    val devicesVersion: StateFlow<Long> = _devicesVersion.asStateFlow()
+
     private fun update(change: (LinkedHashMap<String, PairingStore.Device>) -> Unit) {
         synchronized(lock) {
             val current = devices() ?: return
@@ -71,6 +80,7 @@ class SecurityManager(context: Context) {
                 Log.e("SecurityManager", "Failed to persist pairing store", e)
             }
         }
+        _devicesVersion.update { it + 1 }
     }
 
     @Volatile private var pendingResetNotice: String? = null

@@ -743,13 +743,17 @@ class NotificationOverlayManager(private val context: Context) {
     fun onLocalNotificationPosted(sbn: StatusBarNotification, isLive: Boolean = true) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
         if (isFromShowNotificationsFeature(sbn)) return
+        // Android's own status notifications (USB, "app is displaying over other apps", ...) and
+        // the summaries it bundles by itself (hidden FLAG_AUTOGROUP_SUMMARY) aren't messages.
+        if (sbn.packageName == "android" || sbn.packageName == "com.android.systemui") return
+        if (sbn.notification.flags and 0x400 != 0) return
 
         val extras = sbn.notification.extras ?: Bundle()
 
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
-            ?: getAppName(sbn.packageName)
+        val title = rawTitle ?: getAppName(sbn.packageName)
 
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
@@ -759,7 +763,8 @@ class NotificationOverlayManager(private val context: Context) {
             ?: sbn.notification.tickerText?.toString()
             ?: ""
 
-        if (title.isBlank() && text.isBlank()) return
+        // Without a title or text of its own the card would only show the app name.
+        if (rawTitle.isNullOrBlank() && text.isBlank()) return
         if (title.equals("You", ignoreCase = true) || title.equals("Me", ignoreCase = true)) return
 
         val key = "local_${sbn.key}"

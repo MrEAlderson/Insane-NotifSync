@@ -73,11 +73,17 @@ class NotificationProperty<T>(
             { builder, value, _ -> builder.setNumber(value) }
         )
 
+        /** FLAG_FOREGROUND_SERVICE, hidden FLAG_AUTOGROUP_SUMMARY (0x400), FLAG_USER_INITIATED_JOB (0x8000). */
+        const val UNCANCELABLE_SYSTEM_FLAGS = 0x40 or 0x400 or 0x8000
+
         val FLAGS = from(
             6,
             VT.INT,
             { it.notification.flags },
-            { builder, value, _ ->
+            { builder, rawValue, _ ->
+                // System-managed flags must not be copied: the system won't let an app cancel a
+                // notification carrying them, so the mirror could never be removed again.
+                val value = rawValue and UNCANCELABLE_SYSTEM_FLAGS.inv()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                     builder.setFlag(value, true)
                 else {

@@ -157,11 +157,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshAuthorizedDevices()
 
+        // Covers every change, including ones made by the peer (Deauthorize, SyncSettings) or
+        // while the engine is being torn down, when engine events no longer reach us.
         viewModelScope.launch {
-            incomingEvents.collect { event ->
-                if ((event is NetPacket.SyncSettings) || (event is NetPacket.Deauthorize)) {
-                    refreshAuthorizedDevices()
-                }
+            app.securityManager.devicesVersion.drop(1).collect {
+                refreshAuthorizedDevices()
             }
         }
 
@@ -241,7 +241,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnect() {
-        app.connectionManager.disconnect()
+        app.connectionManager.closeByUser()
     }
 
     fun stopAll() {
@@ -292,8 +292,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (app.connectionManager.currentPeerId == deviceId) {
                 app.connectionManager.sendDeauthorize()
                 delay(300.milliseconds)
-                disconnect()
+                app.connectionManager.disconnect()
             }
+            app.connectionManager.userClosedPeers.remove(deviceId)
             app.securityManager.removeDevice(deviceId)
 
             refreshJobs[deviceId]?.cancel()

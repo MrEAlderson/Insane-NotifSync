@@ -27,6 +27,9 @@ class MirrorRenderer(private val context: Context) {
         const val EXTRA_SUBSTITUTE_APP_NAME = "android.substName"
         const val EXTRA_SUBSTITUTE_APP_PACKAGE = "android.substPkg"
         const val EXTRA_IS_MIRRORED = "de.marcely.notifsyncer.IS_MIRRORED"
+        /** Source package and remote notification ID, so a dismissal in the shade can be synced back. */
+        const val EXTRA_SOURCE_PKG = "de.marcely.notifsyncer.SOURCE_PKG"
+        const val EXTRA_SOURCE_ID = "de.marcely.notifsyncer.SOURCE_ID"
 
         /**
          * Local notification ID for a mirrored notification. Remote IDs are only unique per sending
@@ -188,6 +191,8 @@ class MirrorRenderer(private val context: Context) {
 
         val mirroredExtras = android.os.Bundle().apply {
             putBoolean(EXTRA_IS_MIRRORED, true)
+            putString(EXTRA_SOURCE_PKG, state.branding.pkgName)
+            putInt(EXTRA_SOURCE_ID, state.id)
             if (isStealthMode()) {
                 putString(EXTRA_SUBSTITUTE_APP_NAME, state.branding.name)
                 putString(EXTRA_SUBSTITUTE_APP_PACKAGE, state.branding.pkgName)

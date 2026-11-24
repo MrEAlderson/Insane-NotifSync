@@ -42,6 +42,15 @@ class MainActivity : ComponentActivity() {
                 SettingsManager.AppTheme.LIGHT -> false
             }
 
+            // The window theme follows the system setting; when the in-app choice differs, the
+            // status/navigation bar icons must flip too or they vanish against the background.
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDarkTheme
+                    isAppearanceLightNavigationBars = !isDarkTheme
+                }
+            }
+
             MaterialTheme(colorScheme = if (isDarkTheme) darkColorScheme() else lightColorScheme()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),

@@ -147,6 +147,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             onServiceResolved = { host: String, portRes: Int, peerId: String, peerName: String ->
                 if (peerId == effectiveDeviceId) return@discoverServices
                 val peer = PairingPeer(host, portRes, peerId, peerName)
+                Log.d("P2pSyncEngine", "Pairing peer via NSD: $peer")
                 _discoveredPairingPeers.update { list ->
                     if (list.any { it.peerId == peerId || (it.host == host && it.port == portRes) }) list else list + peer
                 }
@@ -200,7 +201,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
-                Build.MODEL,
+                Build.MODEL.trim(),
                 isProbe = true
             )
             val bytes = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
@@ -222,6 +223,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             if (respEvent is NetPacket.Handshake) {
                 if (respEvent.deviceId != effectiveDeviceId && respEvent.magic == ConnectionManager.PROTOCOL_MAGIC) {
                     val peer = PairingPeer(host, port, respEvent.deviceId, respEvent.deviceName)
+                    Log.d("P2pSyncEngine", "Pairing peer via probe: $peer")
                     _discoveredPairingPeers.update { list ->
                         if (list.any { it.peerId == peer.peerId || (it.host == peer.host && it.port == peer.port) }) list else list + peer
                     }
@@ -364,6 +366,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
                     if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected())
                         return@discoverServices
+                    if (peerId in app.connectionManager.userClosedPeers)
+                        return@discoverServices
                     if (connectedPeers.value.contains(peerId) || currentPeerId == peerId)
                         return@discoverServices
                     if (connectionStatus.value is ConnectionStatus.Handshaking || connectionStatus.value is ConnectionStatus.Connected)
@@ -409,7 +413,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         val authorized = app.securityManager.getAuthorizedDevices()
         if (authorized.isEmpty()) return false
         val connected = connectedPeers.value
-        return authorized.all { connected.contains(it.id) }
+        val closedByUser = app.connectionManager.userClosedPeers
+        return authorized.all { connected.contains(it.id) || it.id in closedByUser }
     }
 
     /** Returns true if a socket was established and handed off to its own connection coroutine. */

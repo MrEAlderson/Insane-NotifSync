@@ -45,8 +45,23 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value = null
     }
 
+    /**
+     * Peers the user disconnected by hand ("Close connection"). Neither side's automatic search
+     * would otherwise respect that: ours reconnects on its next round, theirs connects to us.
+     * Cleared per device by an explicit reconnect, and when the process restarts.
+     */
+    val userClosedPeers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     fun disconnect() {
         _engine.value?.disconnect()
+    }
+
+    /** "Close connection": disconnect and keep it closed until the user reconnects. */
+    fun closeByUser() {
+        _engine.value?.let { engine ->
+            engine.currentPeerId?.let { userClosedPeers.add(it) }
+            engine.disconnect()
+        }
     }
 
     fun connectAll() {
@@ -61,6 +76,7 @@ class ConnectionManager(private val app: MessengerApp) {
 
     fun connectToDevice(deviceId: String) {
         if (!app.securityManager.isDeviceAuthorized(deviceId)) return
+        userClosedPeers.remove(deviceId)
         if (_engine.value == null) {
             start()
         }

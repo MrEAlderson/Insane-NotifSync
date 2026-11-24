@@ -32,7 +32,7 @@ fun AppWhitelistScreen(whitelist: Set<String>, viewModel: MainViewModel, appList
 
     Column {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -56,7 +56,7 @@ fun AppWhitelistScreen(whitelist: Set<String>, viewModel: MainViewModel, appList
 private fun AllSyncDisabledWarning() {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth()
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.SyncDisabled, contentDescription = null, tint = MaterialTheme.colorScheme.error)
@@ -82,7 +82,7 @@ private fun AppListWithSearch(
     OutlinedTextField(
         value = searchQuery,
         onValueChange = { appListViewModel.setSearchQuery(it) },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         placeholder = { Text("Search apps...") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (searchQuery.isNotEmpty()) {
@@ -91,7 +91,11 @@ private fun AppListWithSearch(
         singleLine = true,
     )
 
-    Text("App Whitelist (${whitelist.size} enabled)", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "App Whitelist (${whitelist.size} enabled)",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
     Spacer(modifier = Modifier.height(8.dp))
     
     if (whitelist.isEmpty() && !isLoading) {
@@ -99,7 +103,7 @@ private fun AppListWithSearch(
     }
 
     if (isLoading) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
     }
     
     LazyColumn {
@@ -125,7 +129,7 @@ private fun AppListWithSearch(
 private fun NoAppsSelectedWarning() {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
@@ -143,7 +147,7 @@ private fun NoAppsSelectedWarning() {
 private fun SyncAllActiveInfo() {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.padding(vertical = 16.dp).fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -152,7 +156,7 @@ private fun SyncAllActiveInfo() {
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Text(
-                "All incoming notifications from user apps will be mirrored to your other device.",
+                "Notifications from all apps will be mirrored to your other device (Android's own system status notifications excluded).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )

@@ -139,6 +139,20 @@ sealed class NetPacket {
         override fun isProtocolEvent(): Boolean = true
     }
 
+    /**
+     * Sent by the receiver of a [PairingRequest] right away (before the user decides), so the
+     * initiator can derive the same key and show the PIN too. Without it the initiator only
+     * learns the PIN after acceptance, and the "verify on both devices" step can't be done.
+     */
+    @Serializable
+    data class PairingKey(
+        val deviceId: String,
+        val deviceName: String,
+        val publicKey: String
+    ) : NetPacket() {
+        override fun isProtocolEvent(): Boolean = true
+    }
+
     @Serializable
     data class AuthChallenge(
         val deviceId: String,
