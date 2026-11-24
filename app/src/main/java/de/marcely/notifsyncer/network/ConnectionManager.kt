@@ -26,9 +26,13 @@ class ConnectionManager(private val app: MessengerApp) {
 
     val currentPeerId: String? get() = _engine.value?.currentPeerId
 
-    /** Devices the running search is looking for, or null while no search runs. */
+    /** The running search for devices, or null while none runs. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val searchTargets: StateFlow<Set<String>?> = _engine.flatMapLatest { it?.searchTargets ?: flowOf(null) }
+    val search: StateFlow<P2pSyncEngine.SearchState?> = _engine.flatMapLatest { it?.search ?: flowOf(null) }
+        .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, null)
+
+    /** Devices the running search is looking for, or null while no search runs. */
+    val searchTargets: StateFlow<Set<String>?> = search.map { it?.targets }
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, null)
 
     /** Stops the running search; automatic retries pause until the next trigger. */

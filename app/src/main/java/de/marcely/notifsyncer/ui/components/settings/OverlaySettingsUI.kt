@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
@@ -62,6 +63,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -98,6 +100,7 @@ import de.marcely.notifsyncer.overlay.stt.ModelState
 import de.marcely.notifsyncer.overlay.stt.SpeechModel
 import de.marcely.notifsyncer.overlay.ui.FloatingIconView
 import de.marcely.notifsyncer.overlay.ui.OverlayTts
+import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -429,29 +432,40 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
             headlineContent = { Text("Background Color", fontWeight = FontWeight.Medium) },
             leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) },
             trailingContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(enabled = backgroundEnabled) { showColorPicker = true }
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Only once a color was picked: back to the default.
+                    if (!bgColorHex.equals(SettingsManager.DEFAULT_ICON_BG_COLOR, ignoreCase = true)) {
+                        IconButton(
+                            enabled = backgroundEnabled,
+                            onClick = { viewModel.setOverlayIconBgColorHex(SettingsManager.DEFAULT_ICON_BG_COLOR) }
+                        ) {
+                            Icon(Icons.Default.RestartAlt, contentDescription = "Reset to default color", modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(
-                                try {
-                                    Color(android.graphics.Color.parseColor(bgColorHex))
-                                } catch (_: Exception) {
-                                    Color(0xFF1C1E26)
-                                }
-                            )
-                            .border(1.dp, Color.White, CircleShape)
-                    )
-                    Text("Select Color", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = backgroundEnabled) { showColorPicker = true }
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    try {
+                                        Color(android.graphics.Color.parseColor(bgColorHex))
+                                    } catch (_: Exception) {
+                                        Color(0xFF1C1E26)
+                                    }
+                                )
+                                .border(1.dp, Color.White, CircleShape)
+                        )
+                        Text("Select Color", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         )

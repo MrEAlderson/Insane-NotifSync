@@ -14,6 +14,11 @@ import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.WhisperModelSize
 
 class SettingsManager(private val context: Context) {
+    companion object {
+        /** The floating icon's background color until the user picks another. */
+        const val DEFAULT_ICON_BG_COLOR = "#1C1E26"
+    }
+
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     
     private val _settingsChanged = MutableSharedFlow<Unit>(replay = 1, extraBufferCapacity = 64)
@@ -275,7 +280,7 @@ class SettingsManager(private val context: Context) {
         }
 
     val overlayIconSizeDpFlow = MutableStateFlow(prefs.getInt("overlay_icon_size", 56))
-    val overlayIconBgColorHexFlow = MutableStateFlow(prefs.getString("overlay_icon_bg_color", "#1C1E26") ?: "#1C1E26")
+    val overlayIconBgColorHexFlow = MutableStateFlow(prefs.getString("overlay_icon_bg_color", DEFAULT_ICON_BG_COLOR) ?: DEFAULT_ICON_BG_COLOR)
     val overlayIconOpacityFlow = MutableStateFlow(prefs.getFloat("overlay_icon_opacity", 1.0f))
     val overlayIconFormFlow = MutableStateFlow(try { FloatingIconForm.valueOf(prefs.getString("overlay_icon_form", FloatingIconForm.CIRCLE.name)!!) } catch (_: Exception) { FloatingIconForm.CIRCLE })
     val overlaySwipeToCloseEnabledFlow = MutableStateFlow(prefs.getBoolean("overlay_swipe_to_close", true))
@@ -477,7 +482,7 @@ class SettingsManager(private val context: Context) {
         }
 
     var overlayIconBgColorHex: String
-        get() = prefs.getString("overlay_icon_bg_color", "#1C1E26") ?: "#1C1E26"
+        get() = prefs.getString("overlay_icon_bg_color", DEFAULT_ICON_BG_COLOR) ?: DEFAULT_ICON_BG_COLOR
         set(value) {
             if (value == overlayIconBgColorHex) return
             prefs.edit().putString("overlay_icon_bg_color", value).apply()

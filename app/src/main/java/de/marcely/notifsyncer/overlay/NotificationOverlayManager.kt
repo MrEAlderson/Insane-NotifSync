@@ -888,7 +888,10 @@ class NotificationOverlayManager(private val context: Context) {
 
     @Suppress("DEPRECATION")
     fun onRemoteNotificationUpdated(state: NotificationsContainer.NotificationState) {
-        val key = "remote_${state.branding.pkgName}_${state.id}"
+        // The device is part of the key, so two devices' notifications with the same app and ID
+        // never replace each other.
+        val peerId = app.connectionManager.currentPeerId
+        val key = remoteKey(peerId, state.branding.pkgName, state.id)
         val extras: Bundle = state.props.getProp(NotificationProperty.EXTRAS) ?: Bundle()
 
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
@@ -925,7 +928,6 @@ class NotificationOverlayManager(private val context: Context) {
             )
         }
 
-        val peerId = app.connectionManager.currentPeerId
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
         val peerName = peerInfo?.name ?: "Remote Device"
 
@@ -974,6 +976,7 @@ class NotificationOverlayManager(private val context: Context) {
             postTime = postTime,
             isRemote = true,
             remoteDeviceName = peerName,
+            remotePeerId = peerId,
             isSocialMedia = isSocial,
             isConversation = isConversation,
             isGroupSummary = isGroupSummary(flags),
@@ -993,9 +996,12 @@ class NotificationOverlayManager(private val context: Context) {
 
     @Synchronized
     fun onRemoteNotificationRemoved(pkgName: String, id: Int) {
-        val key = "remote_${pkgName}_${id}"
-        removeOrRetain(key)
+        // Removals come from the connected device; only its own cards are affected.
+        removeOrRetain(remoteKey(app.connectionManager.currentPeerId, pkgName, id))
     }
+
+    /** Overlay key of a remote notification: per device, app and notification ID. */
+    private fun remoteKey(peerId: String?, pkgName: String, id: Int) = "remote_${peerId ?: "unknown"}_${pkgName}_${id}"
 
     /**
      * The remote device is gone: drop every remote card at once, including the ones kept after a
@@ -1101,9 +1107,11 @@ class NotificationOverlayManager(private val context: Context) {
                     service.renderer.cancel(item.remoteState.branding.pkgName, item.remoteState.id)
                 } catch (_: Exception) {}
             }
-            // The peer resolves this "remote_<pkg>_<id>" key against its active notifications
-            // (see MessengerSyncService.handleSwipeRequest).
-            app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest(item.key))
+            // The peer resolves a "remote_<pkg>_<id>" key (without the device: that's the peer
+            // itself) against its active notifications (see MessengerSyncService.handleSwipeRequest).
+            val wireKey = item.remoteState?.let { "remote_${it.branding.pkgName}_${it.id}" }
+                ?: "remote_${item.packageName}_${item.notificationId}"
+            app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest(wireKey))
         }
     }
 

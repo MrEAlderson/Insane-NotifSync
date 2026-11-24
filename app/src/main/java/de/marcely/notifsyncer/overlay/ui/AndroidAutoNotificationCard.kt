@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -653,7 +654,7 @@ fun AndroidAutoNotificationCard(
                             Column {
                                 // Image-only: a label instead, unless the image itself is shown.
                                 val shownText = msg.text.ifBlank {
-                                    if (msg.hasImage && !showImage) (if (msg.isSticker) "Sticker" else "Photo") else ""
+                                    if (msg.hasImage && !showImage) OverlayVoiceTranslations.getImageLabel(msg.isSticker, null, speechLanguages) else ""
                                 }
                                 if (showSender || shownText.isNotBlank()) {
                                     Text(
@@ -686,7 +687,8 @@ fun AndroidAutoNotificationCard(
                                         bytes = msg.imageBytes,
                                         uri = msg.imageUri,
                                         isSticker = msg.isSticker,
-                                        maxHeight = if (msg.isSticker) 120.dp else 180.dp
+                                        maxHeight = if (msg.isSticker) 120.dp else if (isExpanded) 320.dp else 180.dp,
+                                        onClick = { isExpanded = !isExpanded }
                                     )
                                 }
                             }
@@ -738,8 +740,9 @@ fun AndroidAutoNotificationCard(
                         bitmap = item.pictureBitmap,
                         bytes = item.pictureBytes,
                         isSticker = false,
-                        maxHeight = if (isExpanded) 260.dp else 160.dp,
-                        fillWidth = true
+                        maxHeight = if (isExpanded) 320.dp else 160.dp,
+                        fillWidth = true,
+                        onClick = { isExpanded = !isExpanded }
                     )
                 }
                 if (!compact && !item.subText.isNullOrBlank() && item.subText != item.appName) {
@@ -976,7 +979,9 @@ private fun NotificationImage(
     uri: android.net.Uri? = null,
     isSticker: Boolean,
     maxHeight: androidx.compose.ui.unit.Dp,
-    fillWidth: Boolean = false
+    fillWidth: Boolean = false,
+    /** Tapping the picture: expands or collapses the card (and with it the picture). */
+    onClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     // Keyed by content: every update of a chat notification brings new (equal) byte arrays.
@@ -991,9 +996,10 @@ private fun NotificationImage(
     }
     val shown = image ?: return
     val aspect = (shown.width.toFloat() / shown.height.coerceAtLeast(1)).coerceIn(0.4f, 3f)
-    var modifier: Modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = if (isSticker) 120.dp else 240.dp)
+    var modifier: Modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier.widthIn(max = if (isSticker) 120.dp else if (maxHeight > 180.dp) 320.dp else 240.dp)
     modifier = modifier.heightIn(max = maxHeight)
     if (!isSticker) modifier = modifier.clip(RoundedCornerShape(12.dp))
+    if (onClick != null) modifier = modifier.clickable(onClick = onClick)
     Image(
         bitmap = shown,
         contentDescription = if (isSticker) "Sticker" else "Picture",

@@ -27,6 +27,7 @@ import de.marcely.notifsyncer.ui.MainViewModel
 fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set<String>, viewModel: MainViewModel) {
     val refreshingDeviceIds by viewModel.refreshingDeviceIds.collectAsStateWithLifecycle()
     val isSearchingDevices by viewModel.isSearchingDevices.collectAsStateWithLifecycle()
+    val deviceSearch by viewModel.deviceSearch.collectAsStateWithLifecycle()
     val isPairingDialogOpen by viewModel.isPairingDialogOpen.collectAsStateWithLifecycle()
     val discoveredPairingPeers by viewModel.discoveredPairingPeers.collectAsStateWithLifecycle()
     val connectionStatus by viewModel.connectionStatus.collectAsStateWithLifecycle()
@@ -58,6 +59,14 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
         Spacer(modifier = Modifier.height(12.dp))
 
         if (!isNetworkConnected) {
+            // Some devices (head units in particular) don't report every network change: while
+            // the warning shows, look again every few seconds. Stops as soon as it's gone.
+            LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(3_000)
+                    viewModel.recheckNetwork()
+                }
+            }
             NetworkNotConnectedBanner()
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -87,7 +96,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
             }
             if (isSearchingDevices) {
                 Spacer(modifier = Modifier.height(6.dp))
-                SearchingHint(onCancel = { viewModel.cancelConnecting() })
+                SearchingHint(search = deviceSearch, onCancel = { viewModel.cancelConnecting() })
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
@@ -204,9 +213,17 @@ private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
     }
 }
 
-/** Shown while devices are being searched for, with a way to stop it. */
+/** Shown while devices are being searched for, with the time left and a way to stop it. */
 @Composable
-private fun SearchingHint(onCancel: () -> Unit) {
+private fun SearchingHint(search: P2pSyncEngine.SearchState?, onCancel: () -> Unit) {
+    // Ticks once a second while shown; a new search restarts it.
+    val now by produceState(System.currentTimeMillis(), search) {
+        while (true) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    val secondsLeft = search?.let { (it.maxSeconds - (now - it.startedAt) / 1000).coerceAtLeast(0) }
     Surface(
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
@@ -224,7 +241,11 @@ private fun SearchingHint(onCancel: () -> Unit) {
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Searching for your devices…",
+                text = if (secondsLeft != null && secondsLeft > 0) {
+                    "Searching for your devices… %d:%02d left".format(secondsLeft / 60, secondsLeft % 60)
+                } else {
+                    "Searching for your devices…"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)

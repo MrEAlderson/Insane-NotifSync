@@ -38,19 +38,22 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
      * The devices a running search (automatic or requested) is looking for, or null while none
      * runs. Lets the UI show that connecting is in progress, and offer to cancel it.
      */
-    private val _searchTargets = MutableStateFlow<Set<String>?>(null)
-    val searchTargets = _searchTargets.asStateFlow()
+    private val _search = MutableStateFlow<SearchState?>(null)
+    val search = _search.asStateFlow()
+
+    /** A running search: whom it looks for, and since when / for how long at most. */
+    data class SearchState(val targets: Set<String>, val startedAt: Long, val maxSeconds: Int)
 
     /** The user cancelled the automatic search: the retry loop waits for a new trigger. */
     @Volatile private var autoSearchPaused = false
 
-    /** Starts [block] as the current search, tracked in [searchTargets]. */
-    private fun launchSearch(targets: Set<String>, block: suspend () -> Unit): Job {
+    /** Starts [block] as the current search (at most [maxSeconds] long), tracked in [search]. */
+    private fun launchSearch(targets: Set<String>, maxSeconds: Int, block: suspend () -> Unit): Job {
         val job = scope.launch(start = CoroutineStart.LAZY) { block() }
         searchJob = job
-        _searchTargets.value = targets
+        _search.value = SearchState(targets, System.currentTimeMillis(), maxSeconds)
         // Only if no newer search replaced it in the meantime.
-        job.invokeOnCompletion { if (searchJob === job) _searchTargets.value = null }
+        job.invokeOnCompletion { if (searchJob === job) _search.value = null }
         job.start()
         return job
     }
@@ -70,7 +73,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     fun cancelSearch() {
         autoSearchPaused = true
         searchJob?.cancel()
-        _searchTargets.value = null
+        _search.value = null
     }
     @Volatile private var pairingDiscoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
     @Volatile override var isPairingDiscoveryActive = false
@@ -283,7 +286,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         autoSearchPaused = false
         if (searchJob?.isActive == true) return
 
-        launchSearch(setOf(targetDeviceId)) {
+        launchSearch(setOf(targetDeviceId), app.settingsManager.automationMaxSearchSeconds) {
             searchForPeer(targetDeviceId)
         }
     }
@@ -292,7 +295,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) return
         autoSearchPaused = false
         if (searchJob?.isActive == true) return
-        launchSearch(missingDevices()) {
+        launchSearch(missingDevices(), maxSeconds) {
             searchForPeers(maxSeconds)
         }
     }
@@ -304,8 +307,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             while (scope.isActive && !stopped) {
                 if (!autoSearchPaused && app.securityManager.getAuthorizedDevices().isNotEmpty() && !areAllDevicesConnected()) {
                     if (searchJob?.isActive != true) {
-                        launchSearch(missingDevices()) {
-                            searchForPeers(app.settingsManager.automationMaxSearchSeconds)
+                        val maxSeconds = app.settingsManager.automationMaxSearchSeconds
+                        launchSearch(missingDevices(), maxSeconds) {
+                            searchForPeers(maxSeconds)
                         }.join()
                     }
                     retryDelaySeconds = (retryDelaySeconds * 2).coerceAtMost(300L)

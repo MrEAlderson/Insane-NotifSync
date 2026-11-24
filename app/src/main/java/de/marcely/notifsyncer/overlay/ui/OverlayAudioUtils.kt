@@ -189,6 +189,19 @@ object OverlayVoiceTranslations {
         }
     }
 
+    /**
+     * Shown on a card in place of a photo or sticker that isn't displayed itself. Same language
+     * choice as the read-aloud prompts (primary speech language, else the device's).
+     */
+    fun getImageLabel(isSticker: Boolean, tts: TextToSpeech?, speechLanguages: List<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> if (isSticker) "Sticker" else "Foto"
+            "fr" -> if (isSticker) "Sticker" else "Photo"
+            "es" -> if (isSticker) "Sticker" else "Foto"
+            else -> if (isSticker) "Sticker" else "Photo"
+        }
+    }
+
     /** Read aloud for a message that is only a photo or a sticker. */
     fun getImageMessageText(isSticker: Boolean, tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {

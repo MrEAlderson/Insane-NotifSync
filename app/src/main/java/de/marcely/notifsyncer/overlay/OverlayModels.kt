@@ -90,6 +90,8 @@ data class OverlayNotificationItem(
     val postTime: Long = System.currentTimeMillis(),
     val isRemote: Boolean,
     val remoteDeviceName: String? = null,
+    /** The device a remote notification came from (part of its [key]). */
+    val remotePeerId: String? = null,
     val isSocialMedia: Boolean,
     val isConversation: Boolean = false,
     val isGroupSummary: Boolean = false,

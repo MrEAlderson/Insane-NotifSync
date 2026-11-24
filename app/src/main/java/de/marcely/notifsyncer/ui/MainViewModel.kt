@@ -32,6 +32,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Same signal as the overlay's network warning (Wi-Fi/Ethernet or hotspot), so both agree. */
     val isNetworkConnected: StateFlow<Boolean> = app.syncController.hasLocalNetwork
 
+    /** Looks at the network again, for devices whose network callbacks don't always arrive. */
+    fun recheckNetwork() {
+        app.syncController.onNetworkChanged()
+    }
+
     private val _isPairingDialogOpen = MutableStateFlow(false)
     val isPairingDialogOpen = _isPairingDialogOpen.asStateFlow()
 
@@ -155,6 +160,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.connectionManager.connectedPeers
     ) { tapped, searched, connected -> (tapped + searched.orEmpty()) - connected }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** The running search for devices, for its remaining time. */
+    val deviceSearch = app.connectionManager.search
 
     /** A search for devices is running (automatic or requested). */
     val isSearchingDevices: StateFlow<Boolean> = app.connectionManager.searchTargets
