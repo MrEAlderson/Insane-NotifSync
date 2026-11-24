@@ -47,6 +47,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         // Observe connected peers to send queued destinations when target device connects
         scope.launch {
             app.connectionManager.connectedPeers.collect { connectedSet ->
+                if (!app.settingsManager.destinationSharingEnabled) return@collect
                 for (deviceId in connectedSet) {
                     val queued = queuedDestinations[deviceId]
                     if (queued != null) {
@@ -102,6 +103,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     fun queueDestination(targetDeviceId: String, urlOrText: String) {
+        if (!app.settingsManager.destinationSharingEnabled) return
         val deviceName = app.securityManager.getDeviceName(targetDeviceId)
         val timeoutMinutes = app.settingsManager.destinationSharingTimeoutMinutes
         val expiresAt = System.currentTimeMillis() + (timeoutMinutes * 60 * 1000L)
@@ -198,6 +200,10 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     fun handleIncomingSharedDestination(event: NetPacket.SharedDestination) {
+        if (!app.settingsManager.destinationSharingEnabled) {
+            Log.i("DestinationSharing", "Ignored shared destination: destination sharing is disabled.")
+            return
+        }
         scope.launch(Dispatchers.Main) {
             val urlOrText = event.urlOrText
             Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()

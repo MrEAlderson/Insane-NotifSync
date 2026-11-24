@@ -189,6 +189,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.destinationSharingEnabled = enabled
         _destinationSharingEnabled.value = enabled
         app.destinationSharingManager.updateShortcuts()
+        // Destinations still waiting for their device must not go out once the feature is off.
+        if (!enabled) app.destinationSharingManager.cancelAll()
     }
 
     fun setDestinationSharingTimeoutMinutes(minutes: Int) {

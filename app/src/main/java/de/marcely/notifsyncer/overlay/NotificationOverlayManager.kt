@@ -432,7 +432,7 @@ class NotificationOverlayManager(private val context: Context) {
             }
             return
         }
-        if (!app.settingsManager.overlayHeadsUpEnabled || _isOverlayOpen.value) return
+        if (!app.settingsManager.overlayEnabled || !app.settingsManager.overlayHeadsUpEnabled || _isOverlayOpen.value) return
         if (isHeadsUpBusy && current != null && current.getConversationKey() != item.getConversationKey()) return
 
         // Only conversations the notification center would show, as the copy it would show.

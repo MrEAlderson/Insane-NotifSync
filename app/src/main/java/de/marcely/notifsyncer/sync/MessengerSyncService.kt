@@ -110,10 +110,11 @@ class MessengerSyncService : NotificationListenerService() {
         }.launchIn(scope + pipeline)
 
         // settingsChanged fires for every setting (including each tick of a slider drag), but only
-        // the persistent-notification switch affects the status notification. Rebuilding it on
-        // every emission costs a startForeground() IPC and can trip the notification rate limit.
+        // the persistent-notification switch (and its parent "Show Notifications") affects the status
+        // notification. Rebuilding it on every emission costs a startForeground() IPC and can trip
+        // the notification rate limit.
         app.settingsManager.settingsChanged
-            .map { app.settingsManager.showPersistentNotification }
+            .map { app.settingsManager.showNotifications && app.settingsManager.showPersistentNotification }
             .distinctUntilChanged()
             .onEach { updateStatusNotification(app.connectionManager.connectionStatus.value) }
             .launchIn(scope + pipeline)
@@ -378,13 +379,18 @@ class MessengerSyncService : NotificationListenerService() {
         val sourcePkg = extras.getString(MirrorRenderer.EXTRA_SOURCE_PKG) ?: return
         if (!extras.containsKey(MirrorRenderer.EXTRA_SOURCE_ID)) return
         val sourceId = extras.getInt(MirrorRenderer.EXTRA_SOURCE_ID)
-        if (!app.settingsManager.swipeSyncEnabled) return
+        if (!app.settingsManager.showNotifications || !app.settingsManager.swipeSyncEnabled) return
         if (app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) return
         app.connectionManager.sendEvent(NetPacket.NotificationSwipeRequest("remote_${sourcePkg}_$sourceId"))
     }
 
+    /**
+     * Background sync started: show the bubble if "Auto-Start Floating Bubble" is on. With it off,
+     * the bubble still comes up when the app is opened (see MessengerApp) or the overlay is enabled.
+     */
     private fun checkAndStartOverlayService() {
-        if (app.settingsManager.overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
+        val settings = app.settingsManager
+        if (settings.overlayEnabled && settings.overlayAutoStart && android.provider.Settings.canDrawOverlays(this)) {
             try {
                 val intent = Intent(this, de.marcely.notifsyncer.overlay.NotificationOverlayService::class.java)
                 startService(intent)
@@ -431,7 +437,7 @@ class MessengerSyncService : NotificationListenerService() {
             notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         }
 
-        if (!app.settingsManager.showPersistentNotification || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+        if (!app.settingsManager.showNotifications || !app.settingsManager.showPersistentNotification || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } catch (_: Exception) {}
