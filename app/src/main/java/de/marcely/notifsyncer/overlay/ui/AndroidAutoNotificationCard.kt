@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -388,6 +394,21 @@ fun AndroidAutoNotificationCard(
         replyText = ""
         isTypingReply = false
         onInputFocusChanged(false)
+    }
+
+    fun cancelTypedReply() {
+        isTypingReply = false
+        replyText = ""
+        onInputFocusChanged(false)
+    }
+
+    // The panel window is focusable only while a reply is typed, and a focusable overlay takes the
+    // back key (and keyboard) from the app underneath. If this card leaves the list mid-reply
+    // (notification removed, panel closed), hand focus back so the window doesn't stay focusable.
+    val currentIsTypingReply by rememberUpdatedState(isTypingReply)
+    val currentOnInputFocusChanged by rememberUpdatedState(onInputFocusChanged)
+    DisposableEffect(Unit) {
+        onDispose { if (currentIsTypingReply) currentOnInputFocusChanged(false) }
     }
 
     val replyFocus = remember { FocusRequester() }
@@ -793,6 +814,13 @@ fun AndroidAutoNotificationCard(
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(replyFocus)
+                            // Back first closes the keyboard (the IME takes it); the next back
+                            // cancels the reply, like the Cancel button, instead of being swallowed.
+                            .onPreviewKeyEvent { event ->
+                                if (event.key != Key.Back) return@onPreviewKeyEvent false
+                                if (event.type == KeyEventType.KeyUp) cancelTypedReply()
+                                true
+                            }
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))

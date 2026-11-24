@@ -22,10 +22,11 @@ import androidx.compose.ui.unit.dp
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 
-sealed class SettingsSubmenu {
-    object ShowNotifications : SettingsSubmenu()
-    object NotificationsOverlay : SettingsSubmenu()
-    object DestinationSharing : SettingsSubmenu()
+/** A settings page opened from the main settings list. An enum so it survives rotation/process death. */
+enum class SettingsSubmenu(val title: String) {
+    ShowNotifications("Show Notifications"),
+    NotificationsOverlay("Notifications Overlay"),
+    DestinationSharing("Destination Sharing"),
 }
 
 @Composable

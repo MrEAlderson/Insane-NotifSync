@@ -548,6 +548,9 @@ class NotificationOverlayService : Service() {
                 }
             }
         } else {
+            // A closed panel must never keep the focusable flag from an unfinished reply, or it
+            // would keep taking the back key and keyboard from the app underneath.
+            setPanelFocusMode(false)
             isPanelExpanded = false
             app.overlayManager.setOverlayOpen(false)
             scope.launch {

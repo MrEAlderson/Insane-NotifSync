@@ -5,23 +5,28 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.components.*
+import de.marcely.notifsyncer.ui.components.settings.SettingsSubmenu
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -61,6 +66,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val TAB_DEVICES = 0
+private const val TAB_APPS = 1
+private const val TAB_SETTINGS = 2
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onOpenSettings: () -> Unit) {
@@ -72,7 +81,27 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
     val ssidWhitelist by viewModel.ssidWhitelist.collectAsStateWithLifecycle()
     val appWhitelist by viewModel.appWhitelist.collectAsStateWithLifecycle()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    // Saveable so rotation or process death doesn't throw the user back to the start.
+    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_DEVICES) }
+    // Hoisted out of SettingsScreen so it survives switching tabs and drives the top bar.
+    var settingsSubmenu by rememberSaveable { mutableStateOf<SettingsSubmenu?>(null) }
+    val openSubmenu = settingsSubmenu.takeIf { selectedTab == TAB_SETTINGS }
+
+    // Back walks up the hierarchy before leaving the app: settings page -> settings list ->
+    // the start tab (Devices) -> exit. Dialogs handle back themselves (they dismiss).
+    fun navigateUp() {
+        when {
+            openSubmenu != null -> settingsSubmenu = null
+            selectedTab != TAB_DEVICES -> selectedTab = TAB_DEVICES
+        }
+    }
+    BackHandler(enabled = openSubmenu != null || selectedTab != TAB_DEVICES) { navigateUp() }
+
+    fun selectTab(tab: Int) {
+        // Re-tapping the current tab returns to its top level, like most Android apps.
+        if (tab == selectedTab && tab == TAB_SETTINGS) settingsSubmenu = null
+        selectedTab = tab
+    }
 
     LaunchedEffect(Unit) {
         viewModel.uiFeedback.collect { message ->
@@ -83,7 +112,14 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Insane NotifSyncer") },
+                title = { Text(openSubmenu?.title ?: "Insane NotifSyncer") },
+                navigationIcon = {
+                    if (openSubmenu != null) {
+                        IconButton(onClick = { navigateUp() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
                 actions = {
                     val notificationGranted by viewModel.isNotificationAccessGranted.collectAsStateWithLifecycle()
                     if (!notificationGranted) {
@@ -96,17 +132,23 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text("Devices") })
-                NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text("Apps") })
-                NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = selectedTab == TAB_DEVICES, onClick = { selectTab(TAB_DEVICES) }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text("Devices") })
+                NavigationBarItem(selected = selectedTab == TAB_APPS, onClick = { selectTab(TAB_APPS) }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text("Apps") })
+                NavigationBarItem(selected = selectedTab == TAB_SETTINGS, onClick = { selectTab(TAB_SETTINGS) }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text("Settings") })
             }
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
             when (selectedTab) {
-                0 -> DevicesScreen(devices, connectedPeers, viewModel)
-                1 -> AppWhitelistScreen(appWhitelist, viewModel, appListViewModel)
-                2 -> SettingsScreen(autoMode, ssidWhitelist, viewModel)
+                TAB_DEVICES -> DevicesScreen(devices, connectedPeers, viewModel)
+                TAB_APPS -> AppWhitelistScreen(appWhitelist, viewModel, appListViewModel)
+                TAB_SETTINGS -> SettingsScreen(
+                    autoMode = autoMode,
+                    ssidWhitelist = ssidWhitelist,
+                    viewModel = viewModel,
+                    currentSubmenu = openSubmenu,
+                    onOpenSubmenu = { settingsSubmenu = it },
+                )
             }
         }
 
@@ -122,7 +164,9 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
 @Composable
 private fun PairingRequestDialog(s: ConnectionStatus.PairingRequested, viewModel: MainViewModel) {
     AlertDialog(
+        // Back declines (an explicit choice), but a stray tap outside must not.
         onDismissRequest = { viewModel.declinePairing() },
+        properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text("Secure Pairing Request") },
         text = { 
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {

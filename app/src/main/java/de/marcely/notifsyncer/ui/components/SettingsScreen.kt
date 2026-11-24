@@ -4,6 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,30 +24,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -61,9 +59,14 @@ import de.marcely.notifsyncer.ui.components.settings.SettingsSwitchItem
 import de.marcely.notifsyncer.ui.components.settings.ThemeSelector
 import de.marcely.notifsyncer.ui.components.settings.WifiWhitelistUI
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<String>, viewModel: MainViewModel) {
+fun SettingsScreen(
+    autoMode: SettingsManager.AutoStartMode,
+    ssidWhitelist: Set<String>,
+    viewModel: MainViewModel,
+    currentSubmenu: SettingsSubmenu?,
+    onOpenSubmenu: (SettingsSubmenu) -> Unit,
+) {
     val context = LocalContext.current
     val showNotification by viewModel.showPersistentNotification.collectAsStateWithLifecycle()
     val showNotifications by viewModel.showNotifications.collectAsStateWithLifecycle()
@@ -73,32 +76,19 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
     val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsStateWithLifecycle()
     val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsStateWithLifecycle()
 
-    var currentSubmenu by remember { mutableStateOf<SettingsSubmenu?>(null) }
-
-    if (currentSubmenu != null) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            when (currentSubmenu) {
-                                SettingsSubmenu.ShowNotifications -> "Show Notifications"
-                                SettingsSubmenu.NotificationsOverlay -> "Notifications Overlay"
-                                SettingsSubmenu.DestinationSharing -> "Destination Sharing"
-                                null -> ""
-                            }
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { currentSubmenu = null }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                )
-            }
-        ) { paddingValues ->
-            Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
-                when (currentSubmenu) {
+    AnimatedContent(
+        targetState = currentSubmenu,
+        transitionSpec = {
+            // Opening a page slides it in from the end; going back slides it out the same way.
+            val forward = targetState != null
+            (slideInHorizontally { w -> if (forward) w / 4 else -w / 4 } + fadeIn())
+                .togetherWith(slideOutHorizontally { w -> if (forward) -w / 4 else w / 4 } + fadeOut())
+        },
+        label = "settingsSubmenu",
+    ) { submenu ->
+        if (submenu != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (submenu) {
                     SettingsSubmenu.ShowNotifications -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -190,155 +180,154 @@ fun SettingsScreen(autoMode: SettingsManager.AutoStartMode, ssidWhitelist: Set<S
                             }
                         }
                     }
-                    null -> {}
                 }
             }
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 32.dp)
-        ) {
-            item {
-                SettingsHeader("Features")
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                item {
+                    SettingsHeader("Features")
 
-                SettingsNavigationItem(
-                    title = "Show Notifications",
-                    description = "Manage notification sync and display settings",
-                    icon = Icons.Default.Notifications,
-                    checked = showNotifications,
-                    onCheckedChange = { viewModel.setShowNotifications(it) },
-                    onClick = { currentSubmenu = SettingsSubmenu.ShowNotifications }
-                )
+                    SettingsNavigationItem(
+                        title = "Show Notifications",
+                        description = "Manage notification sync and display settings",
+                        icon = Icons.Default.Notifications,
+                        checked = showNotifications,
+                        onCheckedChange = { viewModel.setShowNotifications(it) },
+                        onClick = { onOpenSubmenu(SettingsSubmenu.ShowNotifications) }
+                    )
 
-                SettingsNavigationItem(
-                    title = "Notifications Overlay",
-                    description = "Floating notification overlay settings",
-                    icon = Icons.Default.Layers,
-                    checked = overlayEnabled,
-                    onCheckedChange = { newState ->
-                        if (newState && !Settings.canDrawOverlays(context)) {
-                            Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            context.startActivity(intent)
-                        } else {
-                            viewModel.setOverlayEnabled(newState)
-                            if (newState) {
-                                val intent = Intent(context, NotificationOverlayService::class.java)
-                                context.startService(intent)
+                    SettingsNavigationItem(
+                        title = "Notifications Overlay",
+                        description = "Floating notification overlay settings",
+                        icon = Icons.Default.Layers,
+                        checked = overlayEnabled,
+                        onCheckedChange = { newState ->
+                            if (newState && !Settings.canDrawOverlays(context)) {
+                                Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                                context.startActivity(intent)
+                            } else {
+                                viewModel.setOverlayEnabled(newState)
+                                if (newState) {
+                                    val intent = Intent(context, NotificationOverlayService::class.java)
+                                    context.startService(intent)
+                                }
                             }
-                        }
-                    },
-                    onClick = { currentSubmenu = SettingsSubmenu.NotificationsOverlay }
-                )
-
-                SettingsNavigationItem(
-                    title = "Destination Sharing",
-                    description = "Share Google Maps destinations to authorized devices",
-                    icon = Icons.Default.Navigation,
-                    checked = destinationSharingEnabled,
-                    onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
-                    onClick = { currentSubmenu = SettingsSubmenu.DestinationSharing }
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingsHeader("Privileged Features")
-
-                Column {
-                    SettingsActionItem(
-                        title = "High Stealth Mode",
-                        description = "Disabled (Currently unstable)",
-                        icon = Icons.Default.Security,
-                        action = {
-                            Switch(
-                                checked = false,
-                                enabled = false,
-                                onCheckedChange = {}
-                            )
                         },
-                        onClick = {}
+                        onClick = { onOpenSubmenu(SettingsSubmenu.NotificationsOverlay) }
                     )
-                    Text(
-                        text = "Warning: High Stealth Mode is currently unstable and has been disabled.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 4.dp)
+
+                    SettingsNavigationItem(
+                        title = "Destination Sharing",
+                        description = "Share Google Maps destinations to authorized devices",
+                        icon = Icons.Default.Navigation,
+                        checked = destinationSharingEnabled,
+                        onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
+                        onClick = { onOpenSubmenu(SettingsSubmenu.DestinationSharing) }
                     )
-                }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingsHeader("Appearance")
-                
-                ListItem(
-                    headlineContent = { Text("Theme", fontWeight = FontWeight.Medium) },
-                    supportingContent = { ThemeSelector(appTheme, viewModel) },
-                    leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) }
-                )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader("Privileged Features")
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SettingsHeader("Automation")
-            }
-
-            items(SettingsManager.AutoStartMode.entries) { mode ->
-                val label = when (mode) {
-                    SettingsManager.AutoStartMode.ALWAYS -> "Always"
-                    SettingsManager.AutoStartMode.MANUAL -> "Manual"
-                    SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Wi-Fi Whitelist"
-                    SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Hotspot Detection"
-                }
-                val desc = when (mode) {
-                    SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
-                    SettingsManager.AutoStartMode.MANUAL -> "Start and stop syncing manually"
-                    SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
-                    SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when hotspot is active"
-                }
-                
-                ListItem(
-                    headlineContent = { Text(label) },
-                    supportingContent = { Text(desc) },
-                    leadingContent = {
-                        RadioButton(selected = autoMode == mode, onClick = { viewModel.setAutoStartMode(mode) })
-                    },
-                    modifier = Modifier.clickable { viewModel.setAutoStartMode(mode) }
-                )
-            }
-
-            item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) {
-                        BackgroundLocationPrompt()
-                        WifiWhitelistUI(ssidWhitelist, viewModel)
-                    }
-                    
-                    if (autoMode == SettingsManager.AutoStartMode.HOTSPOT_WHITELIST) {
-                        HotspotSettingsUI()
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("Max Search Duration", style = MaterialTheme.typography.titleSmall)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "Max time to search when automation triggers before stopping",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Slider(
-                            value = maxSearchSeconds.toFloat(),
-                            onValueChange = { viewModel.setAutomationMaxSearchSeconds(it.toInt()) },
-                            valueRange = 5f..60f,
-                            steps = 10,
-                            modifier = Modifier.weight(1f)
+                    Column {
+                        SettingsActionItem(
+                            title = "High Stealth Mode",
+                            description = "Disabled (Currently unstable)",
+                            icon = Icons.Default.Security,
+                            action = {
+                                Switch(
+                                    checked = false,
+                                    enabled = false,
+                                    onCheckedChange = {}
+                                )
+                            },
+                            onClick = {}
                         )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text("${maxSearchSeconds}s", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Warning: High Stealth Mode is currently unstable and has been disabled.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 4.dp)
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader("Appearance")
+                
+                    ListItem(
+                        headlineContent = { Text("Theme", fontWeight = FontWeight.Medium) },
+                        supportingContent = { ThemeSelector(appTheme, viewModel) },
+                        leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) }
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader("Automation")
+                }
+
+                items(SettingsManager.AutoStartMode.entries) { mode ->
+                    val label = when (mode) {
+                        SettingsManager.AutoStartMode.ALWAYS -> "Always"
+                        SettingsManager.AutoStartMode.MANUAL -> "Manual"
+                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Wi-Fi Whitelist"
+                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Hotspot Detection"
+                    }
+                    val desc = when (mode) {
+                        SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
+                        SettingsManager.AutoStartMode.MANUAL -> "Start and stop syncing manually"
+                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
+                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when hotspot is active"
+                    }
+                
+                    ListItem(
+                        headlineContent = { Text(label) },
+                        supportingContent = { Text(desc) },
+                        leadingContent = {
+                            RadioButton(selected = autoMode == mode, onClick = { viewModel.setAutoStartMode(mode) })
+                        },
+                        modifier = Modifier.clickable { viewModel.setAutoStartMode(mode) }
+                    )
+                }
+
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) {
+                            BackgroundLocationPrompt()
+                            WifiWhitelistUI(ssidWhitelist, viewModel)
+                        }
+                    
+                        if (autoMode == SettingsManager.AutoStartMode.HOTSPOT_WHITELIST) {
+                            HotspotSettingsUI()
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Max Search Duration", style = MaterialTheme.typography.titleSmall)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Max time to search when automation triggers before stopping",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Slider(
+                                value = maxSearchSeconds.toFloat(),
+                                onValueChange = { viewModel.setAutomationMaxSearchSeconds(it.toInt()) },
+                                valueRange = 5f..60f,
+                                steps = 10,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text("${maxSearchSeconds}s", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
