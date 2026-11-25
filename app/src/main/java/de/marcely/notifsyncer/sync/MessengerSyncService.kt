@@ -51,6 +51,8 @@ class MessengerSyncService : NotificationListenerService() {
         const val STATUS_NOTIFICATION_ID = 100
         const val ACTION_REMOTE_INPUT = "de.marcely.notifsyncer.ACTION_REMOTE_INPUT"
         private val OS_STATUS_PACKAGES = setOf("android", "com.android.systemui")
+        private const val RECENT_ACTIONS_MAX = 50
+        private const val RECENT_ACTIONS_KEEP_MS = 12 * 60 * 60 * 1000L
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -330,13 +332,48 @@ class MessengerSyncService : NotificationListenerService() {
         return START_STICKY
     }
 
+    /**
+     * Experimental car apps: reply actions of conversations whose notification is gone, so the
+     * other device can still answer them from its recent conversations. Kept only while the
+     * connected device can ask for them, at most [RECENT_ACTIONS_MAX], for [RECENT_ACTIONS_KEEP_MS].
+     */
+    private class RecentActions(val actions: Array<android.app.Notification.Action>, val at: Long)
+    private val recentReplyActions = object : LinkedHashMap<String, RecentActions>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RecentActions>?) = size > RECENT_ACTIONS_MAX
+    }
+
+    private fun rememberReplyActions(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
+        if (!app.connectionManager.peerSupports(de.marcely.notifsyncer.network.ConnectionManager.FEATURE_CAR_RECENT_REPLIES)) return
+        val actions = sbn.notification.actions ?: return
+        if (actions.none { !it.remoteInputs.isNullOrEmpty() }) return
+        val key = "${sbn.packageName}:${de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)}"
+        synchronized(recentReplyActions) {
+            recentReplyActions[key] = RecentActions(actions, System.currentTimeMillis())
+        }
+    }
+
     private fun handleRemoteAction(request: NetPacket.NotificationActionRequest) {
         val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return
-        val sbn = activeNotifs.find {
+        val exact = activeNotifs.find {
             it.packageName == request.packageName &&
             (de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(it) == request.notificationId || it.id == request.notificationId)
-        } ?: activeNotifs.find { it.packageName == request.packageName } ?: return
-        val actions = sbn.notification.actions ?: return
+        }
+        val actions: Array<android.app.Notification.Action> = if (request.fromRecent) {
+            // A recent conversation: this notification or its remembered actions, never another
+            // conversation of the same app.
+            exact?.notification?.actions ?: synchronized(recentReplyActions) {
+                recentReplyActions["${request.packageName}:${request.notificationId}"]
+                    ?.takeIf { System.currentTimeMillis() - it.at < RECENT_ACTIONS_KEEP_MS }
+                    ?.actions
+            } ?: run {
+                Log.w("SyncService", "Reply to a recent conversation of ${request.packageName} not possible anymore")
+                return
+            }
+        } else {
+            val sbn = exact ?: activeNotifs.find { it.packageName == request.packageName } ?: return
+            sbn.notification.actions ?: return
+        }
         val action = actions.getOrNull(request.actionIndex) ?: return
 
         try {
@@ -378,6 +415,7 @@ class MessengerSyncService : NotificationListenerService() {
             syncMirroredDismissal(sbn)
         }
         de.marcely.notifsyncer.overlay.ClockViews.forget(sbn.key)
+        try { rememberReplyActions(sbn) } catch (e: Exception) { Log.w("SyncService", "Couldn't remember reply actions", e) }
         scope.launch(Dispatchers.Default) {
             try {
                 app.overlayManager.onLocalNotificationRemoved(sbn.key)

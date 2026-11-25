@@ -34,6 +34,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -114,7 +115,12 @@ fun AndroidAutoAppsHeader(
 fun AndroidAutoAppsGrid(
     apps: List<LauncherApp>,
     emptyText: String,
-    onAppClick: (LauncherApp) -> Unit
+    onAppClick: (LauncherApp) -> Unit,
+    /** A line above the grid (e.g. that the other device doesn't share). */
+    notice: String? = null,
+    /** Label each tile with its device: both devices' apps can be in the grid. */
+    showDevices: Boolean = false,
+    otherDeviceName: String = "Other device"
 ) {
     if (apps.isEmpty()) {
         Column(
@@ -139,25 +145,43 @@ fun AndroidAutoAppsGrid(
         return
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 96.dp),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(apps, key = { it.packageName }) { app ->
-            AppTile(app = app, onClick = { onAppClick(app) })
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (notice != null) {
+            Text(
+                text = notice,
+                color = AutoColors.TextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 96.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(apps, key = { it.packageName }) { app ->
+                val deviceLabel = when {
+                    !showDevices -> null
+                    app.onBothDevices -> "Both devices"
+                    app.onThisDevice -> "This device"
+                    else -> otherDeviceName
+                }
+                AppTile(app = app, deviceLabel = deviceLabel, onClick = { onAppClick(app) })
+            }
         }
     }
 }
 
 @Composable
-private fun AppTile(app: LauncherApp, onClick: () -> Unit) {
+private fun AppTile(app: LauncherApp, deviceLabel: String?, onClick: () -> Unit) {
     val icon = rememberLauncherIcon(app)
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            // Not usable here (needs a real Android Auto host): shown, but dimmed.
+            .alpha(if (app.unsupported) 0.45f else 1f)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -225,6 +249,17 @@ private fun AppTile(app: LauncherApp, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+        val secondLine = if (app.unsupported) "Not available" else deviceLabel
+        if (secondLine != null) {
+            Text(
+                text = secondLine,
+                color = AutoColors.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

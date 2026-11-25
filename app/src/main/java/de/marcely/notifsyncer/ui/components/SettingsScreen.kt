@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
@@ -247,6 +249,27 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
                         onClick = { onOpenSubmenu(SettingsSubmenu.DestinationSharing) }
                     )
+
+                    // Experimental car apps, on the phone that has the apps. Here rather than in
+                    // the overlay settings: that phone usually doesn't use the overlay.
+                    val carAppsShare by viewModel.carAppsShareEnabled.collectAsStateWithLifecycle()
+                    val carAppsImagesOnMobileData by viewModel.carAppsImagesOnMobileData.collectAsStateWithLifecycle()
+                    SettingsSwitchItem(
+                        title = "Share Apps & Media (Experimental)",
+                        description = "Lets the connected device list this phone's Android Auto apps, see and control what plays, and browse media apps (Car Apps in its overlay)",
+                        icon = Icons.Default.Apps,
+                        checked = carAppsShare,
+                        onCheckedChange = { viewModel.setCarAppsShareEnabled(it) }
+                    )
+                    if (carAppsShare) {
+                        SettingsSwitchItem(
+                            title = "Load Pictures Over Mobile Data",
+                            description = "Album and playlist pictures for the other device may be downloaded over mobile data",
+                            icon = Icons.Default.SignalCellularAlt,
+                            checked = carAppsImagesOnMobileData,
+                            onCheckedChange = { viewModel.setCarAppsImagesOnMobileData(it) }
+                        )
+                    }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     SettingsHeader("Privileged Features")

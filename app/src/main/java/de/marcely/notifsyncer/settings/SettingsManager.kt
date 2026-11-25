@@ -608,6 +608,34 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /**
+     * Experimental car apps, on the device that has the apps: the connected device may list this
+     * device's apps, see and control its media and browse its media apps. Off by default; while
+     * off, such requests are answered with "sharing is off" and nothing is scanned or watched.
+     */
+    val carAppsShareEnabledFlow = MutableStateFlow(prefs.getBoolean("car_apps_share", false))
+
+    var carAppsShareEnabled: Boolean
+        get() = prefs.getBoolean("car_apps_share", false)
+        set(value) {
+            if (value == carAppsShareEnabled) return
+            prefs.edit().putBoolean("car_apps_share", value).apply()
+            carAppsShareEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Experimental car apps: media apps' pictures may be downloaded over mobile data. */
+    val carAppsImagesOnMobileDataFlow = MutableStateFlow(prefs.getBoolean("car_apps_images_mobile_data", true))
+
+    var carAppsImagesOnMobileData: Boolean
+        get() = prefs.getBoolean("car_apps_images_mobile_data", true)
+        set(value) {
+            if (value == carAppsImagesOnMobileData) return
+            prefs.edit().putBoolean("car_apps_images_mobile_data", value).apply()
+            carAppsImagesOnMobileDataFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var overlayHeadsUpEnabled: Boolean
         get() = prefs.getBoolean("overlay_heads_up_enabled", true)
         set(value) {

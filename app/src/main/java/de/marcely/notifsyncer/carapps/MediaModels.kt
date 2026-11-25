@@ -13,7 +13,13 @@ enum class MediaCommandType {
     /** Play what matches [de.marcely.notifsyncer.network.NetPacket.MediaCommand.query]. */
     SEARCH,
     /** Play a browse item ([de.marcely.notifsyncer.network.NetPacket.MediaCommand.mediaId]). Needs browsing. */
-    PLAY_ITEM;
+    PLAY_ITEM,
+    /** Jump to [de.marcely.notifsyncer.network.NetPacket.MediaCommand.positionMs]. */
+    SEEK_TO,
+    /** One of the app's own buttons ([de.marcely.notifsyncer.network.NetPacket.MediaCommand.customAction]). */
+    CUSTOM_ACTION,
+    /** Play [de.marcely.notifsyncer.network.NetPacket.MediaCommand.queueItemId] from the queue. */
+    SKIP_TO_QUEUE_ITEM;
 
     companion object {
         fun fromName(name: String): MediaCommandType? = entries.firstOrNull { it.name == name }
@@ -37,7 +43,13 @@ data class MediaUiState(
     /** SystemClock.elapsedRealtime() when this arrived. */
     val receivedAt: Long,
     /** Playing on this device rather than the connected one. */
-    val isLocal: Boolean
+    val isLocal: Boolean,
+    /** The app's own buttons (like, shuffle, skip 30 s …). */
+    val customActions: List<MediaCustomActionUi> = emptyList(),
+    /** "Up next", as far as the app shares it. */
+    val queue: List<MediaQueueItemUi> = emptyList(),
+    val queueTitle: String? = null,
+    val activeQueueItemId: Long = -1
 ) {
     val isPlaying: Boolean get() = isActivePlaybackState(state)
 
@@ -52,6 +64,21 @@ data class MediaUiState(
         return if (durationMs > 0) moved.coerceIn(0, durationMs) else moved.coerceAtLeast(0)
     }
 }
+
+/** A media command from the overlay, with what it needs. */
+data class MediaCommandRequest(
+    val type: MediaCommandType,
+    val query: String? = null,
+    val mediaId: String? = null,
+    val customAction: String? = null,
+    val positionMs: Long = -1,
+    val queueItemId: Long = -1
+)
+
+/** One of a media app's own buttons. */
+data class MediaCustomActionUi(val action: String, val name: String, val icon: Bitmap?)
+
+data class MediaQueueItemUi(val id: Long, val title: String?, val subtitle: String?)
 
 /** Playing or about to (buffering, connecting, skipping). */
 fun isActivePlaybackState(state: Int): Boolean = when (state) {
@@ -74,12 +101,19 @@ fun playbackRank(state: Int): Int = when {
 }
 
 /**
- * The other device's and this device's media, one entry per app. An app on both: the one that's
- * playing, else the other device's (that's the one the overlay is mainly for).
+ * The other device's and this device's media, one entry per app. An app on both: the device the
+ * user picked for it ([preferLocal]: package → this device), else the one that's playing, else the
+ * other device's (that's the one the overlay is mainly for).
  */
-fun mergeMediaStates(remote: List<MediaUiState>, local: List<MediaUiState>): Map<String, MediaUiState> {
+fun mergeMediaStates(
+    remote: List<MediaUiState>,
+    local: List<MediaUiState>,
+    preferLocal: Map<String, Boolean> = emptyMap()
+): Map<String, MediaUiState> {
     val merged = LinkedHashMap<String, MediaUiState>()
     for (state in remote + local) {
+        val preferred = preferLocal[state.packageName]
+        if (preferred != null && preferred != state.isLocal) continue
         val existing = merged[state.packageName]
         if (existing == null || playbackRank(state.state) > playbackRank(existing.state)) {
             merged[state.packageName] = state
@@ -115,9 +149,20 @@ data class MediaBrowsePage(
     val grid: Boolean = false,
     /** SystemClock.elapsedRealtime() of the request or the answer. */
     val updatedAt: Long,
-    val isLocal: Boolean
+    val isLocal: Boolean,
+    /** The app has more items than arrived so far ("Load more"). */
+    val hasMore: Boolean = false,
+    /** "Load more" is underway. */
+    val loadingMore: Boolean = false
 ) {
     enum class Status { LOADING, READY, ERROR }
+}
+
+/** [page] with the next items of the same level appended (a "Load more" answer at [offset]). */
+fun appendBrowseItems(page: MediaBrowsePage, offset: Int, items: List<MediaBrowseItemUi>, hasMore: Boolean, at: Long): MediaBrowsePage {
+    // Keep what was there up to the offset; a repeated answer replaces instead of duplicating.
+    val kept = page.items.take(offset.coerceIn(0, page.items.size))
+    return page.copy(items = kept + items, hasMore = hasMore, loadingMore = false, updatedAt = at)
 }
 
 /** The key of a page in the cache: an app plus a parent (null: root) or a search. */

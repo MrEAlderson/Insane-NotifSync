@@ -881,7 +881,7 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
     val carAppsEnabled by viewModel.experimentalCarAppsEnabled.collectAsStateWithLifecycle()
     SettingsSwitchItem(
         title = "Car Apps (Experimental)",
-        description = "Adds an Apps button to the notification center that lists the other device's Android Auto apps: messengers such as WhatsApp, and media apps such as Spotify with playback controls, search and their library. Both devices need this app version",
+        description = "Adds an Apps button to the notification center that lists the other device's Android Auto apps: messengers such as WhatsApp, and media apps such as Spotify with playback controls, search and their library. The other device needs this app version with \"Share Apps & Media\" turned on",
         icon = Icons.Default.Apps,
         checked = carAppsEnabled,
         enabled = enabled,

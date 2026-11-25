@@ -119,7 +119,13 @@ sealed class NetPacket {
         val packageName: String,
         val notificationId: Int,
         val actionIndex: Int,
-        val replyText: String? = null
+        val replyText: String? = null,
+        /**
+         * Experimental car apps: a reply to a recent conversation whose notification may be gone.
+         * Only this exact notification (or its remembered reply action) may be used, never another
+         * one of the app. Only sent to peers with [ConnectionManager.FEATURE_CAR_RECENT_REPLIES].
+         */
+        val fromRecent: Boolean = false
     ) : NetPacket()
 
     @Serializable
@@ -222,7 +228,9 @@ sealed class NetPacket {
     /** Experimental car apps: the Android Auto apps installed on the sending device. Feature-gated. */
     @Serializable
     data class CarAppsList(
-        val apps: List<CarAppInfo>
+        val apps: List<CarAppInfo>,
+        /** The sending device doesn't share its apps and media (its own setting). */
+        val sharingDisabled: Boolean = false
     ) : NetPacket()
 
     @Serializable
@@ -238,7 +246,12 @@ sealed class NetPacket {
      */
     @Serializable
     data class MediaSubscribe(
-        val active: Boolean
+        val active: Boolean,
+        /**
+         * Still watching (sent every minute): keeps the subscription alive without resending
+         * everything. A subscription that isn't renewed runs out.
+         */
+        val renew: Boolean = false
     ) : NetPacket()
 
     /** Experimental car media: every app with an active media session on the sending device. */
@@ -264,7 +277,30 @@ sealed class NetPacket {
         val actions: Long = 0,
         /** Identifies the artwork; [art] is only sent the first time a key comes up. */
         val artKey: String? = null,
-        val art: ByteArray? = null
+        val art: ByteArray? = null,
+        /** The app's own buttons (like, shuffle, skip 30 s …), as Android Auto shows them. */
+        val customActions: List<MediaCustomAction> = emptyList(),
+        /** Identifies the queue; [queue] is only filled ([queueIncluded]) when it changed. */
+        val queueKey: String? = null,
+        val queueIncluded: Boolean = false,
+        val queue: List<MediaQueueItem> = emptyList(),
+        val queueTitle: String? = null,
+        val activeQueueItemId: Long = -1
+    )
+
+    @Serializable
+    data class MediaCustomAction(
+        val action: String,
+        val name: String,
+        /** A small PNG of the app's icon for it. */
+        val icon: ByteArray? = null
+    )
+
+    @Serializable
+    data class MediaQueueItem(
+        val id: Long,
+        val title: String? = null,
+        val subtitle: String? = null
     )
 
     /** Experimental car media: a playback command for one app. */
@@ -275,7 +311,13 @@ sealed class NetPacket {
         val command: String,
         val query: String? = null,
         /** For PLAY_ITEM: the browse item to play. */
-        val mediaId: String? = null
+        val mediaId: String? = null,
+        /** For CUSTOM_ACTION: [MediaCustomAction.action]. */
+        val customAction: String? = null,
+        /** For SEEK_TO. */
+        val positionMs: Long = -1,
+        /** For SKIP_TO_QUEUE_ITEM: [MediaQueueItem.id]. */
+        val queueItemId: Long = -1
     ) : NetPacket()
 
     /**
@@ -287,7 +329,9 @@ sealed class NetPacket {
         val requestId: Int,
         val packageName: String,
         val parentId: String? = null,
-        val query: String? = null
+        val query: String? = null,
+        /** Items before this were already received ("Load more"). */
+        val offset: Int = 0
     ) : NetPacket()
 
     @Serializable
@@ -295,6 +339,10 @@ sealed class NetPacket {
         val requestId: Int,
         val packageName: String,
         val items: List<MediaBrowseItem> = emptyList(),
+        /** Where [items] start in the full list. */
+        val offset: Int = 0,
+        /** More items follow; ask with offset = offset + items.size. */
+        val hasMore: Boolean = false,
         /** Why there are no items (the app refused, timed out …); null on success. */
         val error: String? = null,
         /** The app only allowed its "recent" root (what Android's media resumption sees). */

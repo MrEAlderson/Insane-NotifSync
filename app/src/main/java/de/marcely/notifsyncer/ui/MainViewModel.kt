@@ -557,6 +557,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.experimentalCarAppsEnabled = enabled
     }
 
+    val carAppsShareEnabled = app.settingsManager.carAppsShareEnabledFlow.asStateFlow()
+
+    fun setCarAppsShareEnabled(enabled: Boolean) {
+        app.settingsManager.carAppsShareEnabled = enabled
+    }
+
+    val carAppsImagesOnMobileData = app.settingsManager.carAppsImagesOnMobileDataFlow.asStateFlow()
+
+    fun setCarAppsImagesOnMobileData(enabled: Boolean) {
+        app.settingsManager.carAppsImagesOnMobileData = enabled
+    }
+
     val overlayCloseOnOutsideTap = app.settingsManager.overlayCloseOnOutsideTapFlow.asStateFlow()
 
     fun setOverlayCloseOnOutsideTap(enabled: Boolean) {

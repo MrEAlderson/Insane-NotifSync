@@ -315,6 +315,18 @@ class NotificationOverlayService : Service() {
                 val carBrowsePages = if (carAppsEnabled) {
                     app.carAppsManager.browsePages.collectAsStateWithLifecycle().value
                 } else emptyMap()
+                val carAppsSharingDisabled = if (carAppsEnabled) {
+                    app.carAppsManager.remoteSharingDisabled.collectAsStateWithLifecycle().value
+                } else false
+                val carPreferLocal = if (carAppsEnabled) {
+                    app.carAppsManager.preferLocal.collectAsStateWithLifecycle().value
+                } else emptyMap()
+                val carRecentConversations = if (carAppsEnabled) {
+                    app.carAppsManager.recentConversations.collectAsStateWithLifecycle().value
+                } else emptyList()
+                val otherDeviceName = remember(carAppsEnabled, isConnected) {
+                    app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: "Other device"
+                }
                 // Media is only watched (here and on the other device) while the Apps view shows.
                 // Re-applied on reconnects: the other device forgets the subscription.
                 var carAppsShown by remember { mutableStateOf(false) }
@@ -373,14 +385,27 @@ class NotificationOverlayService : Service() {
                     carAppsEnabled = carAppsEnabled,
                     carApps = carApps,
                     carAppsPeerSupported = carAppsPeerSupported,
+                    carAppsSharingDisabled = carAppsSharingDisabled,
                     onCarAppsOpened = { app.carAppsManager.refresh(includeLocal = includeLocalDevice) },
+                    otherDeviceName = otherDeviceName,
                     carMediaAvailable = carMediaPeerSupported || (carAppsEnabled && includeLocalDevice),
                     mediaStates = carMediaStates,
                     mediaError = carMediaError,
-                    onMediaCommand = { pkg, command, query, mediaId -> app.carAppsManager.sendMediaCommand(pkg, command, query, mediaId) },
+                    onMediaCommand = { pkg, request ->
+                        app.carAppsManager.sendMediaCommand(
+                            pkg, request.type, request.query, request.mediaId,
+                            request.customAction, request.positionMs, request.queueItemId
+                        )
+                    },
+                    // Not remembered: whether the other device can be browsed changes with reconnects.
                     canBrowse = { pkg -> carAppsEnabled && app.carAppsManager.canBrowse(pkg) },
                     browsePages = carBrowsePages,
                     onBrowse = { pkg, parentId, query, force -> app.carAppsManager.requestBrowse(pkg, parentId, query, force) },
+                    onLoadMoreBrowse = { pkg, parentId, query -> app.carAppsManager.loadMoreBrowse(pkg, parentId, query) },
+                    preferLocal = carPreferLocal,
+                    onPickDevice = { pkg, isLocal -> app.carAppsManager.setPreferredDevice(pkg, isLocal) },
+                    recentConversations = carRecentConversations,
+                    onDismissRecent = { app.carAppsManager.dismissRecent(it) },
                     onCarAppsShownChanged = { carAppsShown = it }
                 )
                 }

@@ -3,10 +3,7 @@ package de.marcely.notifsyncer.carapps
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.session.MediaSession
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +11,6 @@ import android.os.SystemClock
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.util.Log
-import androidx.core.graphics.scale
 import de.marcely.notifsyncer.network.NetPacket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,11 +18,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.math.max
 
 /**
  * Experimental car media browsing, on the device that has the apps: walks a media app's library
@@ -37,25 +28,28 @@ import kotlin.math.max
  *   items can be browsed.
  * - One connection per app, kept for a while so walking the tree stays quick, and so items can
  *   be played through the same session ([sessionToken]).
- * - Icons come from the item's bitmap or its URI (content or http/https), scaled down to JPEGs.
+ * - Icons come from the item's bitmap or its URI ([MediaImages]), scaled down.
+ * - At most [MAX_ITEMS] items per answer; the rest come with "Load more" (an offset).
  *
  * Call from the main thread; results arrive on a background thread.
  */
 class MediaBrowseBridge(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val images: MediaImages,
+    /** Picks an app's browser service; tests use it to choose between fakes in one package. */
+    private val resolveService: (packageName: String) -> ComponentName? = { null }
 ) {
 
     companion object {
         private const val TAG = "MediaBrowseBridge"
         private const val CONNECT_TIMEOUT_MS = 8_000L
-        private const val LOAD_TIMEOUT_MS = 12_000L
+        /** Some apps answer slowly on a cold start (Lissen took 45 s once); their first list has time. */
+        private const val LOAD_TIMEOUT_MS = 30_000L
         private const val IDLE_DISCONNECT_MS = 90_000L
         private const val MAX_ITEMS = 100
         private const val MAX_ICONS = 60
         private const val ICON_PX = 160
-        private const val MAX_ICON_BYTES = 3 * 1024 * 1024
-        private const val ICON_TIMEOUT_MS = 4_000
 
         private const val SERVICE_INTERFACE = "android.media.browse.MediaBrowserService"
         /** MediaBrowserServiceCompat.BrowserRoot.EXTRA_RECENT */
@@ -72,10 +66,12 @@ class MediaBrowseBridge(
         val error: String? = null,
         val recentOnly: Boolean = false,
         val searchSupported: Boolean = false,
-        val grid: Boolean = false
+        val grid: Boolean = false,
+        val offset: Int = 0,
+        val hasMore: Boolean = false
     )
 
-    private class Connection(val browser: MediaBrowserCompat, val recentOnly: Boolean) {
+    private class Connection(val browser: MediaBrowserCompat, val component: ComponentName, val recentOnly: Boolean) {
         var lastUsed = SystemClock.elapsedRealtime()
     }
 
@@ -98,17 +94,53 @@ class MediaBrowseBridge(
         } catch (_: Exception) { null }
     }
 
-    /** The children of [parentId] (null: root), or with [query] the app's search results. */
-    fun browse(pkg: String, parentId: String?, query: String?, onResult: (Result) -> Unit) {
+    /**
+     * The children of [parentId] (null: root), or with [query] the app's search results, from
+     * [offset] on.
+     */
+    fun browse(pkg: String, parentId: String?, query: String?, offset: Int = 0, onResult: (Result) -> Unit) {
         connect(pkg) { connection, error ->
             if (connection == null) {
                 onResult(Result(error = error ?: "${label(pkg)} can't be browsed"))
                 return@connect
             }
             connection.lastUsed = SystemClock.elapsedRealtime()
-            if (query != null) search(pkg, connection, query, onResult)
-            else load(pkg, connection, parentId ?: connection.browser.root, onResult)
+            when {
+                query != null -> search(pkg, connection, query, offset, onResult)
+                // The top level: an empty one usually means "you're not a client I know" (many
+                // apps let strangers connect only for play/pause): ask for the recent items instead.
+                parentId == null && offset == 0 && !connection.recentOnly -> load(pkg, connection, connection.browser.root, 0) { result ->
+                    if (result.error == null && result.items.isEmpty()) {
+                        main.post { browseRecentInstead(pkg, connection, onResult) }
+                    } else {
+                        onResult(result)
+                    }
+                }
+                else -> load(pkg, connection, parentId ?: connection.browser.root, offset, onResult)
+            }
         }
+    }
+
+    /** The full library came back empty: reconnect for the recent root, else say why it's empty. */
+    private fun browseRecentInstead(pkg: String, previous: Connection, onResult: (Result) -> Unit) {
+        val closed = "${label(pkg)} only shows its library to apps it trusts, like Android Auto. Search and the play buttons still work"
+        Log.d(TAG, "$pkg shows an empty library, trying its recent root")
+        if (connections[pkg] === previous) connections.remove(pkg)
+        try { previous.browser.disconnect() } catch (_: Exception) {}
+
+        val callback: (Connection?, String?) -> Unit = { connection, _ ->
+            if (connection == null) {
+                onResult(Result(error = closed))
+            } else {
+                load(pkg, connection, connection.browser.root, 0) { result ->
+                    if (result.error == null && result.items.isEmpty()) onResult(Result(error = closed, recentOnly = true))
+                    else onResult(result)
+                }
+            }
+        }
+        waiting[pkg]?.let { it += callback; return }
+        waiting[pkg] = mutableListOf(callback)
+        tryConnect(pkg, previous.component, recent = true)
     }
 
     fun release() {
@@ -132,14 +164,15 @@ class MediaBrowseBridge(
         waiting[pkg]?.let { it += callback; return }
         waiting[pkg] = mutableListOf(callback)
 
-        val service = try {
+        val component = resolveService(pkg) ?: try {
             pm.queryIntentServices(Intent(SERVICE_INTERFACE).setPackage(pkg), 0).firstOrNull()?.serviceInfo
+                ?.let { ComponentName(it.packageName, it.name) }
         } catch (_: Exception) { null }
-        if (service == null) {
+        if (component == null) {
             finishConnect(pkg, null, "${label(pkg)} has no library to browse")
             return
         }
-        tryConnect(pkg, ComponentName(service.packageName, service.name), recent = false)
+        tryConnect(pkg, component, recent = false)
     }
 
     private fun tryConnect(pkg: String, component: ComponentName, recent: Boolean) {
@@ -169,8 +202,9 @@ class MediaBrowseBridge(
                 done = true
                 main.removeCallbacks(timeout)
                 val connected = browser ?: return
-                val connection = Connection(connected, recentOnly = recent)
+                val connection = Connection(connected, component, recentOnly = recent)
                 connections[pkg] = connection
+                Log.d(TAG, "Connected to $pkg (${if (recent) "recent root" else "full library"}), root ${connected.root}")
                 scheduleIdleCheck(pkg)
                 finishConnect(pkg, connection, null)
             }
@@ -223,7 +257,7 @@ class MediaBrowseBridge(
 
     // ---- Loading ---------------------------------------------------------------------------------
 
-    private fun load(pkg: String, connection: Connection, parentId: String, onResult: (Result) -> Unit) {
+    private fun load(pkg: String, connection: Connection, parentId: String, offset: Int, onResult: (Result) -> Unit) {
         val browser = connection.browser
         var done = false
         lateinit var callback: MediaBrowserCompat.SubscriptionCallback
@@ -233,10 +267,11 @@ class MediaBrowseBridge(
             done = true
             // Only this answer is wanted, not later updates of the same level.
             main.post { try { browser.unsubscribe(parentId, callback) } catch (_: Exception) {} }
+            Log.d(TAG, "$pkg: " + (children?.let { "${it.size} items under $parentId" } ?: "no items under $parentId ($error)"))
             if (children == null) {
                 onResult(Result(error = error, recentOnly = connection.recentOnly))
             } else {
-                buildResult(connection, children, onResult)
+                buildResult(connection, children, offset, onResult)
             }
         }
         val timeout = Runnable { finish(null, "${label(pkg)} didn't answer") }
@@ -273,13 +308,13 @@ class MediaBrowseBridge(
         }
     }
 
-    private fun search(pkg: String, connection: Connection, query: String, onResult: (Result) -> Unit) {
+    private fun search(pkg: String, connection: Connection, query: String, offset: Int, onResult: (Result) -> Unit) {
         var done = false
         fun finish(items: List<MediaBrowserCompat.MediaItem>?, error: String?) {
             if (done) return
             done = true
             if (items == null) onResult(Result(error = error, recentOnly = connection.recentOnly))
-            else buildResult(connection, items, onResult)
+            else buildResult(connection, items, offset, onResult)
         }
         val timeout = Runnable { finish(null, "${label(pkg)} didn't answer") }
         main.postDelayed(timeout, LOAD_TIMEOUT_MS)
@@ -302,13 +337,16 @@ class MediaBrowseBridge(
         }
     }
 
-    private fun buildResult(connection: Connection, children: List<MediaBrowserCompat.MediaItem>, onResult: (Result) -> Unit) {
+    private fun buildResult(connection: Connection, children: List<MediaBrowserCompat.MediaItem>, offset: Int, onResult: (Result) -> Unit) {
         // Read on the main thread, where the browser lives.
         val rootExtras = try { connection.browser.extras } catch (_: Exception) { null }
         val searchSupported = rootExtras.safeBoolean(EXTRA_SEARCH_SUPPORTED)
         val browsableStyle = rootExtras.safeInt(CONTENT_STYLE_BROWSABLE_HINT)
         val playableStyle = rootExtras.safeInt(CONTENT_STYLE_PLAYABLE_HINT)
-        val list = children.filter { it.mediaId != null }.take(MAX_ITEMS)
+        val all = children.filter { it.mediaId != null }
+        val start = offset.coerceIn(0, all.size)
+        val list = all.subList(start, minOf(all.size, start + MAX_ITEMS))
+        val hasMore = start + list.size < all.size
 
         scope.launch(Dispatchers.IO) {
             val items = coroutineScope {
@@ -336,95 +374,18 @@ class MediaBrowseBridge(
             }
             val mostlyPlayable = items.count { it.playable } * 2 > items.size
             val grid = isGridContentStyle(if (mostlyPlayable) playableStyle else browsableStyle)
-            onResult(Result(items, null, connection.recentOnly, searchSupported, grid))
+            onResult(Result(items, null, connection.recentOnly, searchSupported, grid, start, hasMore))
         }
     }
 
     // ---- Icons -----------------------------------------------------------------------------------
 
     private fun loadIcon(description: MediaDescriptionCompat): ByteArray? = try {
-        val bitmap = description.iconBitmap ?: description.iconUri?.let { loadUri(it) }
-        bitmap?.let { encode(it) }
+        val bitmap = description.iconBitmap ?: description.iconUri?.let { images.fromUri(it, ICON_PX) }
+        bitmap?.let { images.encode(it, ICON_PX) }
     } catch (e: Exception) {
         Log.d(TAG, "No icon for ${description.mediaId}: ${e.message}")
         null
-    }
-
-    private fun loadUri(uri: Uri): Bitmap? = when (uri.scheme?.lowercase()) {
-        // Usually vector drawables (tab icons), which can't be decoded as images.
-        "android.resource" -> loadResource(uri)
-            ?: context.contentResolver.openInputStream(uri)?.use { decodeScaled(readLimited(it)) }
-        "content", "file" -> context.contentResolver.openInputStream(uri)?.use { decodeScaled(readLimited(it)) }
-        "http", "https" -> {
-            val connection = URL(uri.toString()).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = ICON_TIMEOUT_MS
-                connection.readTimeout = ICON_TIMEOUT_MS
-                connection.instanceFollowRedirects = true
-                if (connection.responseCode !in 200..299) null
-                else connection.inputStream.use { decodeScaled(readLimited(it)) }
-            } finally {
-                connection.disconnect()
-            }
-        }
-        else -> null
-    }
-
-    /** android.resource://package/123 or android.resource://package/type/name */
-    private fun loadResource(uri: Uri): Bitmap? {
-        val pkg = uri.authority ?: return null
-        val resources = pm.getResourcesForApplication(pkg)
-        val segments = uri.pathSegments
-        @android.annotation.SuppressLint("DiscouragedApi")
-        val id = when (segments.size) {
-            1 -> segments[0].toIntOrNull() ?: 0
-            2 -> resources.getIdentifier(segments[1], segments[0], pkg)
-            else -> 0
-        }
-        if (id == 0) return null
-        val drawable = androidx.core.content.res.ResourcesCompat.getDrawable(resources, id, null) ?: return null
-        val size = ICON_PX
-        val bitmap = androidx.core.graphics.createBitmap(size, size)
-        val canvas = android.graphics.Canvas(bitmap)
-        drawable.setBounds(0, 0, size, size)
-        drawable.draw(canvas)
-        return bitmap
-    }
-
-    private fun readLimited(input: InputStream): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_ICON_BYTES) return null
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
-
-    private fun decodeScaled(bytes: ByteArray?): Bitmap? {
-        if (bytes == null) return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ICON_PX) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
-
-    private fun encode(bitmap: Bitmap): ByteArray {
-        val longest = max(bitmap.width, bitmap.height)
-        val scaled = if (longest > ICON_PX) {
-            val f = ICON_PX.toFloat() / longest
-            bitmap.scale((bitmap.width * f).toInt().coerceAtLeast(1), (bitmap.height * f).toInt().coerceAtLeast(1))
-        } else bitmap
-        val out = ByteArrayOutputStream()
-        // Transparent icons (tab symbols) would turn black as JPEG.
-        if (scaled.hasAlpha()) scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
-        else scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
-        return out.toByteArray()
     }
 
     private fun label(pkg: String): String =

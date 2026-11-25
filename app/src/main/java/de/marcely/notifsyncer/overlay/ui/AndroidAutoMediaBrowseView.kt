@@ -1,5 +1,6 @@
 package de.marcely.notifsyncer.overlay.ui
 
+import android.media.session.PlaybackState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -39,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.marcely.notifsyncer.carapps.MediaBrowseItemUi
 import de.marcely.notifsyncer.carapps.MediaBrowsePage
+import de.marcely.notifsyncer.carapps.MediaCommandRequest
 import de.marcely.notifsyncer.carapps.MediaCommandType
 import de.marcely.notifsyncer.carapps.MediaError
 import de.marcely.notifsyncer.carapps.MediaUiState
@@ -63,7 +68,7 @@ import de.marcely.notifsyncer.carapps.mediaBrowseKey
 import de.marcely.notifsyncer.carapps.mediaBrowseTabs
 
 /** A level of the library the user went into: an item's children, or search results. */
-private data class BrowseNode(
+data class BrowseNode(
     val parentId: String?,
     val title: String,
     val query: String? = null,
@@ -71,17 +76,38 @@ private data class BrowseNode(
     val grid: Boolean? = null
 )
 
-private enum class MediaPageMode { NOW_PLAYING, BROWSE }
+enum class MediaPageMode { NOW_PLAYING, BROWSE, QUEUE }
 
 /**
- * Experimental car media: a media app's page. "Now playing" (controls, search) and, where the
- * app can be browsed, "Browse" (its library, like Android Auto: tabs, lists or grids, search
- * results). Playing something from the library goes back to Now playing.
+ * Where the user is on a media app's page (mode, library level, tab). Kept by the notification
+ * center per app, so it survives closing the panel, and so the header's back arrow can go up a
+ * library level first.
+ */
+@Stable
+class MediaPageState(initialMode: MediaPageMode) {
+    var mode by mutableStateOf(initialMode)
+    var stack by mutableStateOf(emptyList<BrowseNode>())
+    var selectedTab by mutableIntStateOf(0)
+
+    /** Back within the page (up a library level, out of the queue). False: nothing left to go back to. */
+    fun goBack(): Boolean = when {
+        mode == MediaPageMode.BROWSE && stack.isNotEmpty() -> { stack = stack.dropLast(1); true }
+        mode == MediaPageMode.QUEUE -> { mode = MediaPageMode.NOW_PLAYING; true }
+        else -> false
+    }
+}
+
+/**
+ * Experimental car media: a media app's page. "Now playing" (controls, search), where the app can
+ * be browsed "Browse" (its library, like Android Auto: tabs, lists or grids, search results), and
+ * "Up next" when it shares its queue. Playing something from the library or the queue goes back to
+ * Now playing.
  */
 @Composable
 fun AndroidAutoMediaPage(
     packageName: String,
     appName: String,
+    pageState: MediaPageState,
     state: MediaUiState?,
     error: MediaError?,
     overlayTts: OverlayTts,
@@ -89,44 +115,69 @@ fun AndroidAutoMediaPage(
     canBrowse: Boolean,
     browsePages: Map<String, MediaBrowsePage>,
     onBrowse: (parentId: String?, query: String?, force: Boolean) -> Unit,
-    onCommand: (MediaCommandType, query: String?, mediaId: String?) -> Unit,
+    onLoadMore: (parentId: String?, query: String?) -> Unit,
+    onCommand: (MediaCommandRequest) -> Unit,
     onInputFocusChanged: (Boolean) -> Unit,
+    /** The app is on both devices: which one is shown, and how to switch. */
+    deviceChoice: DeviceChoice?,
     modifier: Modifier = Modifier,
-    /** Shown under Now playing (the app's conversations). */
-    belowNowPlaying: @Composable () -> Unit = {}
+    /** The Now playing tab's scrolling list, with the card as its first entry ([header]). */
+    nowPlayingContent: @Composable (header: @Composable () -> Unit) -> Unit
 ) {
-    var mode by remember(packageName) {
-        mutableStateOf(if (canBrowse && state?.isPlaying != true) MediaPageMode.BROWSE else MediaPageMode.NOW_PLAYING)
+    val hasQueue = state?.queue?.isNotEmpty() == true
+    val shownMode = when {
+        pageState.mode == MediaPageMode.BROWSE && !canBrowse -> MediaPageMode.NOW_PLAYING
+        pageState.mode == MediaPageMode.QUEUE && !hasQueue -> MediaPageMode.NOW_PLAYING
+        else -> pageState.mode
     }
-    val shownMode = if (canBrowse) mode else MediaPageMode.NOW_PLAYING
-    var stack by remember(packageName) { mutableStateOf(emptyList<BrowseNode>()) }
-    var selectedTab by remember(packageName) { mutableIntStateOf(0) }
 
     // The root tells whether the app can search and whether it has tabs, so load it right away.
-    LaunchedEffect(packageName, canBrowse) {
+    LaunchedEffect(packageName, canBrowse, deviceChoice?.shownLocally) {
         if (canBrowse) onBrowse(null, null, false)
     }
     val rootPage = browsePages[mediaBrowseKey(packageName, null, null)]
     val showSearchResults: ((String) -> Unit)? = if (canBrowse && rootPage?.searchSupported == true) {
         { query ->
-            stack = listOf(BrowseNode(parentId = null, title = "“$query”", query = query))
-            mode = MediaPageMode.BROWSE
+            pageState.stack = listOf(BrowseNode(parentId = null, title = "“$query”", query = query))
+            pageState.mode = MediaPageMode.BROWSE
         }
     } else null
 
     Column(modifier = modifier) {
-        if (canBrowse) {
+        if (deviceChoice != null) {
             Row(
-                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ModeChip("Now playing", selected = shownMode == MediaPageMode.NOW_PLAYING) { mode = MediaPageMode.NOW_PLAYING }
-                ModeChip("Browse", selected = shownMode == MediaPageMode.BROWSE) { mode = MediaPageMode.BROWSE }
+                ModeChip(deviceChoice.otherDeviceName, selected = !deviceChoice.shownLocally) { deviceChoice.onPick(false) }
+                ModeChip("This device", selected = deviceChoice.shownLocally) { deviceChoice.onPick(true) }
+            }
+        }
+        if (canBrowse || hasQueue) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ModeChip("Now playing", selected = shownMode == MediaPageMode.NOW_PLAYING) { pageState.mode = MediaPageMode.NOW_PLAYING }
+                if (canBrowse) {
+                    ModeChip("Browse", selected = shownMode == MediaPageMode.BROWSE) { pageState.mode = MediaPageMode.BROWSE }
+                }
+                if (hasQueue) {
+                    ModeChip(state?.queueTitle?.takeIf { it.isNotBlank() } ?: "Up next", selected = shownMode == MediaPageMode.QUEUE) {
+                        pageState.mode = MediaPageMode.QUEUE
+                    }
+                }
             }
         }
 
         when (shownMode) {
-            MediaPageMode.NOW_PLAYING -> {
+            MediaPageMode.NOW_PLAYING -> nowPlayingContent {
                 AndroidAutoMediaPanel(
                     packageName = packageName,
                     appName = appName,
@@ -134,39 +185,78 @@ fun AndroidAutoMediaPage(
                     error = error,
                     overlayTts = overlayTts,
                     speechLanguages = speechLanguages,
-                    onCommand = { type, query -> onCommand(type, query, null) },
+                    onCommand = onCommand,
                     onInputFocusChanged = onInputFocusChanged,
-                    onTypedSearch = showSearchResults
+                    onTypedSearch = showSearchResults,
+                    // It's the first entry of a list that has its own side padding.
+                    sidePadding = 0.dp
                 )
-                belowNowPlaying()
             }
             MediaPageMode.BROWSE -> {
                 MediaBrowseView(
                     packageName = packageName,
                     appName = appName,
                     pages = browsePages,
-                    stack = stack,
-                    onStackChange = { stack = it },
-                    selectedTab = selectedTab,
-                    onTabSelected = { selectedTab = it },
+                    pageState = pageState,
+                    overlayTts = overlayTts,
+                    speechLanguages = speechLanguages,
                     onBrowse = onBrowse,
+                    onLoadMore = onLoadMore,
                     onPlay = { mediaId ->
-                        onCommand(MediaCommandType.PLAY_ITEM, null, mediaId)
-                        mode = MediaPageMode.NOW_PLAYING
+                        onCommand(MediaCommandRequest(MediaCommandType.PLAY_ITEM, mediaId = mediaId))
+                        pageState.mode = MediaPageMode.NOW_PLAYING
+                    },
+                    onSpokenSearch = { query ->
+                        onCommand(MediaCommandRequest(MediaCommandType.SEARCH, query = query))
+                        pageState.mode = MediaPageMode.NOW_PLAYING
+                    },
+                    onTypedSearch = { query ->
+                        val showResults = showSearchResults
+                        if (showResults != null) {
+                            showResults(query)
+                        } else {
+                            onCommand(MediaCommandRequest(MediaCommandType.SEARCH, query = query))
+                            pageState.mode = MediaPageMode.NOW_PLAYING
+                        }
+                    },
+                    onInputFocusChanged = onInputFocusChanged,
+                    modifier = Modifier.weight(1f)
+                )
+                if (state != null) {
+                    MiniPlayer(
+                        state = state,
+                        onOpen = { pageState.mode = MediaPageMode.NOW_PLAYING },
+                        onPlayPause = { onCommand(MediaCommandRequest(if (state.isPlaying) MediaCommandType.PAUSE else MediaCommandType.PLAY)) }
+                    )
+                }
+            }
+            MediaPageMode.QUEUE -> {
+                MediaQueueView(
+                    state = state,
+                    onPlay = { id ->
+                        onCommand(MediaCommandRequest(MediaCommandType.SKIP_TO_QUEUE_ITEM, queueItemId = id))
+                        pageState.mode = MediaPageMode.NOW_PLAYING
                     },
                     modifier = Modifier.weight(1f)
                 )
                 if (state != null) {
                     MiniPlayer(
                         state = state,
-                        onOpen = { mode = MediaPageMode.NOW_PLAYING },
-                        onPlayPause = { onCommand(if (state.isPlaying) MediaCommandType.PAUSE else MediaCommandType.PLAY, null, null) }
+                        onOpen = { pageState.mode = MediaPageMode.NOW_PLAYING },
+                        onPlayPause = { onCommand(MediaCommandRequest(if (state.isPlaying) MediaCommandType.PAUSE else MediaCommandType.PLAY)) }
                     )
                 }
             }
         }
     }
 }
+
+/** For an app on both devices: which one the page shows and controls. */
+class DeviceChoice(
+    val otherDeviceName: String,
+    val shownLocally: Boolean,
+    val onPick: (isLocal: Boolean) -> Unit
+)
 
 @Composable
 private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -184,8 +274,51 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
             text = label,
             color = if (selected) colors.OnAccent else colors.TextPrimary,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun MediaQueueView(state: MediaUiState?, onPlay: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val colors = AutoColors
+    val queue = state?.queue.orEmpty()
+    val canJump = state != null && (state.actions == 0L || state.supports(PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM))
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        items(queue) { item ->
+            val current = item.id == state?.activeQueueItemId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (current) colors.ButtonBgActive else colors.PanelBg)
+                    .clickable(enabled = canJump && !current) { onPlay(item.id) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title ?: "",
+                        color = colors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!item.subtitle.isNullOrBlank()) {
+                        Text(item.subtitle, color = colors.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (current) {
+                    Icon(Icons.Default.GraphicEq, contentDescription = "Playing", tint = colors.Accent, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
     }
 }
 
@@ -194,18 +327,22 @@ private fun MediaBrowseView(
     packageName: String,
     appName: String,
     pages: Map<String, MediaBrowsePage>,
-    stack: List<BrowseNode>,
-    onStackChange: (List<BrowseNode>) -> Unit,
-    selectedTab: Int,
-    onTabSelected: (Int) -> Unit,
+    pageState: MediaPageState,
+    overlayTts: OverlayTts,
+    speechLanguages: List<String>,
     onBrowse: (parentId: String?, query: String?, force: Boolean) -> Unit,
+    onLoadMore: (parentId: String?, query: String?) -> Unit,
     onPlay: (mediaId: String) -> Unit,
+    onSpokenSearch: (String) -> Unit,
+    onTypedSearch: (String) -> Unit,
+    onInputFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AutoColors
+    val stack = pageState.stack
     val rootPage = pages[mediaBrowseKey(packageName, null, null)]
     val tabs = rootPage?.takeIf { it.status != MediaBrowsePage.Status.ERROR }?.let { mediaBrowseTabs(it.items) }
-    val tabIndex = if (tabs != null) selectedTab.coerceIn(0, tabs.lastIndex) else 0
+    val tabIndex = if (tabs != null) pageState.selectedTab.coerceIn(0, tabs.lastIndex) else 0
 
     val node = stack.lastOrNull()
         ?: tabs?.get(tabIndex)?.let { BrowseNode(it.mediaId, it.title.orEmpty(), grid = it.childrenGrid) }
@@ -218,19 +355,30 @@ private fun MediaBrowseView(
 
     fun open(item: MediaBrowseItemUi) {
         when {
-            item.browsable -> onStackChange(stack + BrowseNode(item.mediaId, item.title.orEmpty(), grid = item.childrenGrid))
+            item.browsable -> pageState.stack = stack + BrowseNode(item.mediaId, item.title.orEmpty(), grid = item.childrenGrid)
             item.playable -> onPlay(item.mediaId)
         }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        MediaSearchBar(
+            packageName = packageName,
+            appName = appName,
+            overlayTts = overlayTts,
+            speechLanguages = speechLanguages,
+            onTyped = onTypedSearch,
+            onSpoken = onSpokenSearch,
+            onInputFocusChanged = onInputFocusChanged,
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+        )
+
         when {
             stack.isNotEmpty() -> Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .clickable { onStackChange(stack.dropLast(1)) }
+                    .clickable { pageState.stack = stack.dropLast(1) }
                     .padding(vertical = 6.dp, horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -263,7 +411,7 @@ private fun MediaBrowseView(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (selected) colors.ButtonBgActive else colors.ButtonBg)
-                            .clickable { onTabSelected(index) }
+                            .clickable { pageState.selectedTab = index }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
@@ -325,6 +473,11 @@ private fun MediaBrowseView(
                 items(page.items) { item ->
                     BrowseGridTile(item = item, onClick = { open(item) })
                 }
+                if (page.hasMore) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LoadMoreButton(page.loadingMore) { onLoadMore(node.parentId, node.query) }
+                    }
+                }
             }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -334,6 +487,38 @@ private fun MediaBrowseView(
                 items(page.items) { item ->
                     BrowseRow(item = item, onClick = { open(item) }, onPlay = { onPlay(item.mediaId) })
                 }
+                if (page.hasMore) {
+                    item {
+                        LoadMoreButton(page.loadingMore) { onLoadMore(node.parentId, node.query) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreButton(loading: Boolean, onClick: () -> Unit) {
+    val colors = AutoColors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = colors.Accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+        } else {
+            Box(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.ButtonBg)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Load more", color = colors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

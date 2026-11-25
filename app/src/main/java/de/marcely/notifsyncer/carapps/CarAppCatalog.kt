@@ -19,14 +19,21 @@ enum class CarAppKind {
     TEMPLATE;
 
     companion object {
-        /** Maps the `name` values of `<uses>` in automotive_app_desc.xml; unknown ones are dropped. */
-        fun fromUses(names: Iterable<String>): Set<CarAppKind> = names.mapNotNullTo(LinkedHashSet()) { name ->
-            when (name.trim().lowercase()) {
-                "notification", "sms" -> MESSAGING
-                "media" -> MEDIA
-                "template" -> TEMPLATE
-                else -> null
-            }
+        /**
+         * Maps the `name` values of `<uses>` in automotive_app_desc.xml; unknown ones are dropped.
+         *
+         * "notification" alone doesn't make a messenger: navigation apps declare it for their
+         * alerts next to "projection" (Google Maps) or "template" (Waze). Those only count as
+         * messengers if they also declare "sms" (Google Messages).
+         */
+        fun fromUses(names: Iterable<String>): Set<CarAppKind> {
+            val uses = names.mapTo(HashSet()) { it.trim().lowercase() }
+            val kinds = LinkedHashSet<CarAppKind>()
+            val navigationLike = "projection" in uses || "template" in uses
+            if ("sms" in uses || ("notification" in uses && !navigationLike)) kinds += MESSAGING
+            if ("media" in uses) kinds += MEDIA
+            if ("template" in uses) kinds += TEMPLATE
+            return kinds
         }
 
         fun fromNames(names: Iterable<String>): Set<CarAppKind> =
@@ -58,19 +65,25 @@ class CarAppCatalog(private val context: Context) {
             Log.w(TAG, "Couldn't list installed apps", e)
             emptyList()
         }
+        // Like Android Auto, only apps that declare car support count, by what they declare. A
+        // MediaBrowserService alone says little: messengers use one for voice notes (Signal), and
+        // system or private ones can't even be bound (Samsung's interpreter, insurance apps).
+        // Apps that merely play something still show up while they play (their media session).
+        val unreadable = HashSet<String>()
         for (info in apps) {
             if (!info.enabled || info.packageName == context.packageName) continue
             val resId = info.metaData?.getInt(CAR_APP_META_DATA, 0) ?: 0
             if (resId == 0) continue
             val uses = readUses(pm, info, resId)
-            // An app that declares AA support but whose descriptor can't be read is still listed;
-            // the intent queries below may still tell what it is.
-            kinds.getOrPut(info.packageName) { LinkedHashSet() } += CarAppKind.fromUses(uses)
+            if (uses == null) unreadable += info.packageName
+            kinds.getOrPut(info.packageName) { LinkedHashSet() } += CarAppKind.fromUses(uses.orEmpty())
         }
 
-        // Some apps declare their services without (readable) car meta-data.
-        addServices(pm, MEDIA_BROWSER_ACTION, CarAppKind.MEDIA, kinds)
-        addServices(pm, CAR_APP_SERVICE_ACTION, CarAppKind.TEMPLATE, kinds)
+        // A declaration that couldn't be read: the app's services tell what it is.
+        if (unreadable.isNotEmpty()) {
+            addServices(pm, MEDIA_BROWSER_ACTION, CarAppKind.MEDIA, kinds, onlyFor = unreadable)
+            addServices(pm, CAR_APP_SERVICE_ACTION, CarAppKind.TEMPLATE, kinds, onlyFor = unreadable)
+        }
 
         return kinds.mapNotNull { (pkg, set) ->
             if (set.isEmpty()) return@mapNotNull null
@@ -83,7 +96,8 @@ class CarAppCatalog(private val context: Context) {
         }
     }
 
-    private fun readUses(pm: PackageManager, info: ApplicationInfo, resId: Int): List<String> {
+    /** The `<uses>` names of the car descriptor, or null if it can't be read. */
+    private fun readUses(pm: PackageManager, info: ApplicationInfo, resId: Int): List<String>? {
         val names = ArrayList<String>()
         try {
             val parser = pm.getResourcesForApplication(info).getXml(resId)
@@ -100,11 +114,18 @@ class CarAppCatalog(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.d(TAG, "Couldn't read the car descriptor of ${info.packageName}: ${e.message}")
+            return null
         }
         return names
     }
 
-    private fun addServices(pm: PackageManager, action: String, kind: CarAppKind, into: MutableMap<String, MutableSet<CarAppKind>>) {
+    private fun addServices(
+        pm: PackageManager,
+        action: String,
+        kind: CarAppKind,
+        into: MutableMap<String, MutableSet<CarAppKind>>,
+        onlyFor: Set<String>
+    ) {
         val services = try {
             pm.queryIntentServices(Intent(action), 0)
         } catch (e: Exception) {
@@ -112,12 +133,11 @@ class CarAppCatalog(private val context: Context) {
             return
         }
         for (service in services) {
-            val pkg = service.serviceInfo?.packageName ?: continue
-            if (pkg == context.packageName) continue
-            // Without car meta-data, only apps you can open count: system components (Bluetooth
-            // audio, the media resumption service …) declare these services too.
-            if (pkg !in into && pm.getLaunchIntentForPackage(pkg) == null) continue
-            into.getOrPut(pkg) { LinkedHashSet() } += kind
+            val info = service.serviceInfo ?: continue
+            if (info.packageName !in onlyFor) continue
+            // Only services other apps may bind to: private or permission-protected ones fail.
+            if (!info.exported || info.permission != null) continue
+            into.getOrPut(info.packageName) { LinkedHashSet() } += kind
         }
     }
 }

@@ -66,11 +66,14 @@ class ConnectionManager(private val app: MessengerApp) {
          */
         const val FEATURE_CAR_MEDIA_BROWSE = "car_media_browse"
 
+        /** [NetPacket.NotificationActionRequest.fromRecent]: replies to recent conversations. */
+        const val FEATURE_CAR_RECENT_REPLIES = "car_recent_replies"
+
         /**
          * Announced in every Handshake. Only says which packets this version can read; whether a
          * feature is used is decided by its own (off by default) setting.
          */
-        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE)
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES)
     }
 
     fun start() {

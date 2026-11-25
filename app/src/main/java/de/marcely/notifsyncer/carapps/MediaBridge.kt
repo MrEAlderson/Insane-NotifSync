@@ -19,13 +19,13 @@ import android.provider.MediaStore
 import android.service.media.MediaBrowserService
 import android.util.Log
 import android.view.KeyEvent
-import androidx.core.graphics.scale
+import androidx.core.net.toUri
+import android.util.LruCache
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.sync.MessengerSyncService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
 /**
@@ -48,6 +48,7 @@ class MediaBridge(
     private val scope: CoroutineScope,
     private val onStates: (List<NetPacket.MediaStateInfo>) -> Unit,
     private val onFailure: (packageName: String, reason: String) -> Unit,
+    private val images: MediaImages,
     /** The session of a live [MediaBrowseBridge] connection to an app, if there is one. */
     private val browseSession: (packageName: String) -> MediaSession.Token? = { null }
 ) {
@@ -62,6 +63,9 @@ class MediaBridge(
         private const val BROWSER_HOLD_MS = 30_000L
         /** How long an app gets to start playing before it counts as failed. */
         private const val START_CHECK_MS = 7_000L
+        private const val MAX_CUSTOM_ACTIONS = 6
+        private const val CUSTOM_ACTION_ICON_PX = 72
+        private const val MAX_QUEUE_ITEMS = 100
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -78,16 +82,29 @@ class MediaBridge(
     private val labels = HashMap<String, String>()
     private var running = false
 
+    /** Artwork apps only give as a URI, loaded in the background (main thread state). */
+    private val artFromUris = LruCache<String, Bitmap>(8)
+    private val artUrisLoading = HashSet<String>()
+    private val artUrisFailed = HashSet<String>()
+    /** Custom action icons by "package:resource", null if there's none. */
+    private val actionIcons = HashMap<String, ByteArray?>()
+    /** The queue last sent per app; a queue is only sent again when it changed. */
+    private val sentQueueKeys = HashMap<String, String>()
+
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         if (running) setControllers(list.orEmpty())
     }
     private val publishRunnable = Runnable { publish() }
+
+    val isRunning: Boolean get() = running
 
     /** Starts reporting; each change is sent via [onStates]. Art is sent once per [start]. */
     fun start() {
         if (running) return
         running = true
         sentArtKeys.clear()
+        sentQueueKeys.clear()
+        artUrisFailed.clear()
         try {
             sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, main)
             setControllers(sessionManager.getActiveSessions(listenerComponent))
@@ -132,6 +149,8 @@ class MediaBridge(
                 override fun onPlaybackStateChanged(state: PlaybackState?) = schedulePublish()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = schedulePublish()
                 override fun onSessionDestroyed() = schedulePublish()
+                override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = schedulePublish()
+                override fun onQueueTitleChanged(title: CharSequence?) = schedulePublish()
             }
             try {
                 controller.registerCallback(callback, main)
@@ -191,9 +210,20 @@ class MediaBridge(
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM)
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        var art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        var artSource = art?.let { "${it.width}x${it.height}" }
+        if (art == null) {
+            // Many apps give only a URI for the artwork.
+            val uri = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            if (!uri.isNullOrBlank()) {
+                art = artFromUri(uri)
+                artSource = uri
+            }
+        }
 
         val state = playback?.state ?: PlaybackState.STATE_NONE
         val position = when {
@@ -204,8 +234,23 @@ class MediaBridge(
         }
 
         // The art is identified by what it shows; it's sent only the first time per subscription.
-        val artKey = art?.let { "$pkg|$title|$subtitle|$album|${it.width}x${it.height}".hashCode().toString(16) }
+        val artKey = art?.let { "$pkg|$title|$subtitle|$album|$artSource".hashCode().toString(16) }
         val sendArt = artKey != null && sentArtKeys.add(artKey)
+
+        val customActions = playback?.customActions.orEmpty().take(MAX_CUSTOM_ACTIONS).map { action ->
+            NetPacket.MediaCustomAction(
+                action = action.action,
+                name = action.name?.toString() ?: action.action,
+                icon = actionIcon(pkg, action.icon)
+            )
+        }
+
+        val queue = try { controller.queue } catch (_: Exception) { null }.orEmpty().take(MAX_QUEUE_ITEMS).map {
+            NetPacket.MediaQueueItem(it.queueId, it.description.title?.toString(), it.description.subtitle?.toString())
+        }
+        val queueKey = if (queue.isEmpty()) null else queue.joinToString("|") { "${it.id}:${it.title}" }.hashCode().toString(16)
+        val sendQueue = sentQueueKeys[pkg] != (queueKey ?: "")
+        if (sendQueue) sentQueueKeys[pkg] = queueKey ?: ""
 
         val info = NetPacket.MediaStateInfo(
             packageName = pkg,
@@ -218,20 +263,49 @@ class MediaBridge(
             positionMs = if (duration > 0 && position > duration) duration else position,
             speed = playback?.playbackSpeed ?: 1f,
             actions = playback?.actions ?: 0L,
-            artKey = artKey
+            artKey = artKey,
+            customActions = customActions,
+            queueKey = queueKey,
+            queueIncluded = sendQueue,
+            queue = if (sendQueue) queue else emptyList(),
+            queueTitle = try { controller.queueTitle?.toString() } catch (_: Exception) { null },
+            activeQueueItemId = playback?.activeQueueItemId ?: -1
         )
         return Snapshot(info, if (sendArt) art else null)
     }
 
-    private fun encodeArt(art: Bitmap): ByteArray {
-        val longest = max(art.width, art.height)
-        val scaled = if (longest > ART_SIZE_PX) {
-            val f = ART_SIZE_PX.toFloat() / longest
-            art.scale((art.width * f).toInt().coerceAtLeast(1), (art.height * f).toInt().coerceAtLeast(1))
-        } else art
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
-        return out.toByteArray()
+    private fun encodeArt(art: Bitmap): ByteArray = images.encode(art, ART_SIZE_PX, quality = 82)
+
+    /** Cached artwork for [uri], or null while it loads (a publish follows once it's there). */
+    private fun artFromUri(uri: String): Bitmap? {
+        artFromUris.get(uri)?.let { return it }
+        if (uri in artUrisLoading || uri in artUrisFailed) return null
+        artUrisLoading += uri
+        scope.launch(Dispatchers.IO) {
+            val bitmap = images.fromUri(uri.toUri(), ART_SIZE_PX)
+            main.post {
+                artUrisLoading -= uri
+                if (bitmap != null) {
+                    artFromUris.put(uri, bitmap)
+                    schedulePublish()
+                } else {
+                    if (artUrisFailed.size > 50) artUrisFailed.clear()
+                    artUrisFailed += uri
+                }
+            }
+        }
+        return null
+    }
+
+    private fun actionIcon(pkg: String, resId: Int): ByteArray? {
+        if (resId == 0) return null
+        val key = "$pkg:$resId"
+        if (key in actionIcons) return actionIcons[key]
+        val icon = images.fromResource(pkg, resId, CUSTOM_ACTION_ICON_PX)?.let {
+            try { images.encode(it, CUSTOM_ACTION_ICON_PX) } catch (_: Exception) { null }
+        }
+        actionIcons[key] = icon
+        return icon
     }
 
     private fun label(pkg: String): String = labels.getOrPut(pkg) {
@@ -241,10 +315,28 @@ class MediaBridge(
     // ---- Commands ----------------------------------------------------------------------------
 
     /** Carries out [command] for [pkg]. Works whether or not [start] was called. */
-    fun execute(pkg: String, command: MediaCommandType, query: String?, mediaId: String? = null) {
+    fun execute(
+        pkg: String,
+        command: MediaCommandType,
+        query: String? = null,
+        mediaId: String? = null,
+        customAction: String? = null,
+        positionMs: Long = -1,
+        queueItemId: Long = -1
+    ) {
         val controller = activeController(pkg)
         val name = label(pkg)
         when (command) {
+            MediaCommandType.SEEK_TO -> if (positionMs >= 0) {
+                controller?.transportControls?.seekTo(positionMs) ?: onFailure(pkg, "$name isn't playing")
+            }
+            MediaCommandType.CUSTOM_ACTION -> {
+                val action = customAction ?: return
+                controller?.transportControls?.sendCustomAction(action, Bundle()) ?: onFailure(pkg, "$name isn't playing")
+            }
+            MediaCommandType.SKIP_TO_QUEUE_ITEM -> if (queueItemId >= 0) {
+                controller?.transportControls?.skipToQueueItem(queueItemId) ?: onFailure(pkg, "$name isn't playing")
+            }
             MediaCommandType.PLAY_ITEM -> {
                 val id = mediaId ?: return
                 if (controller != null) {
