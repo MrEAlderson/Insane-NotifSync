@@ -19,6 +19,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
@@ -89,7 +91,36 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         private const val RETRY_COOLDOWN_MS = 2500L
         /** Max inbound sockets being handled at once; extra ones are closed straight away. */
         private const val MAX_INBOUND_CONNECTIONS = 8
+        /**
+         * TCP connect timeout of a direct probe. Hotspot clients in Wi-Fi power save often answer
+         * the first packet only after 1 s or more; the old 800 ms made discovery hit-and-miss.
+         */
+        private const val PROBE_CONNECT_TIMEOUT_MS = 2500L
+        /** Timeout of a connect to an address mDNS resolved (the peer is known to be there). */
+        private const val RESOLVED_CONNECT_TIMEOUT_MS = 8000L
+        /** Probes running at once (a /24 subnet has 253 candidates). */
+        private const val PROBE_PARALLELISM = 64
+        /** Pause between two probe rounds of the same search. */
+        private val PROBE_ROUND_INTERVAL = 3.seconds
+        /** Backoff of the automatic search while devices are missing: first and longest pause. */
+        private const val MIN_RETRY_DELAY_SECONDS = 10L
+        private const val MAX_RETRY_DELAY_SECONDS = 120L
     }
+
+    /** Outcome of one direct connect attempt. */
+    private enum class ProbeResult {
+        /** Something accepted the connection (handed off, or the host answered). */
+        CONNECTED,
+        /** The host is there but nothing listens on this port: try the next one. */
+        REFUSED,
+        /** No answer (timeout, no route): don't try more ports on this host this round. */
+        UNREACHABLE,
+        /** Not attempted, the search no longer needs it. */
+        SKIPPED
+    }
+
+    /** Pause of the automatic search loop; reset when a connection drops so it reconnects soon. */
+    @Volatile private var retryDelaySeconds = MIN_RETRY_DELAY_SECONDS
 
     private val inboundConnections = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -103,6 +134,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
 
                 val port = (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
                 updateStatus(ConnectionStatus.ServerListening(port))
+                // Held for as long as we advertise: without it, Wi-Fi drops the multicast mDNS
+                // queries of the other device, so it can't find us while we aren't searching.
+                app.syncController.acquireMulticastLock()
                 withContext(Dispatchers.Main) {
                     app.nsdManagerHelper.registerService(port)
                 }
@@ -166,6 +200,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         pairingProbeJob?.cancel()
         searchJob?.cancel()
         app.nsdManagerHelper.release()
+        app.syncController.releaseMulticastLock()
         // Close synchronously: callers (ConnectionManager.stop) cancel the scope right after this
         // returns, which would otherwise prevent the sockets from ever being closed.
         try { disconnect() } catch (e: Exception) { Log.e("P2pSyncEngine", "Stop error", e) }
@@ -203,18 +238,10 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         pairingProbeJob?.cancel()
         pairingProbeJob = scope.launch(Dispatchers.IO) {
             while (isPairingDiscoveryActive && isActive) {
-                val candidates = app.nsdManagerHelper.getProbingCandidateIps()
-                coroutineScope {
-                    for (host in candidates) {
-                        launch {
-                            for (p in 0..4) {
-                                if (!isPairingDiscoveryActive) break
-                                probeTargetPeer(host, DEFAULT_PORT + p)
-                            }
-                        }
-                    }
+                probeRound(shouldStop = { !isPairingDiscoveryActive }) { host, port ->
+                    probeTargetPeer(host, port)
                 }
-                delay(3.seconds)
+                delay(PROBE_ROUND_INTERVAL)
             }
         }
     }
@@ -225,16 +252,53 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         pairingProbeJob = null
         app.nsdManagerHelper.stopDiscovery(pairingDiscoveryHandle)
         pairingDiscoveryHandle = null
-        app.syncController.releaseMulticastLock()
+        // The multicast lock stays: it is held for as long as the engine runs.
         _discoveredPairingPeers.value = emptyList()
     }
 
-    private suspend fun probeTargetPeer(host: String, port: Int) {
-        var socket: Socket? = null
-        try {
-            socket = withTimeout(1000) {
+    /**
+     * One probe round over all candidate addresses, at most [PROBE_PARALLELISM] at once, most
+     * likely ones first. Per host the default port comes first; the next ports are only tried
+     * while the host actively refuses (so it is there, our app just bound another port).
+     */
+    private suspend fun probeRound(shouldStop: () -> Boolean, attempt: suspend (String, Int) -> ProbeResult) {
+        val candidates = app.nsdManagerHelper.getProbingCandidateIps()
+        val limiter = Semaphore(PROBE_PARALLELISM)
+        coroutineScope {
+            for (host in candidates) {
+                launch(Dispatchers.IO) {
+                    limiter.withPermit {
+                        for (p in 0..4) {
+                            if (shouldStop()) break
+                            if (attempt(host, DEFAULT_PORT + p) != ProbeResult.REFUSED) break
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Opens a TCP connection to [host]:[port], telling a refused port apart from an absent host. */
+    private suspend fun openSocket(host: String, port: Int, timeoutMs: Long): Pair<Socket?, ProbeResult> {
+        return try {
+            val socket = withTimeoutOrNull(timeoutMs) {
                 aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
             }
+            if (socket != null) socket to ProbeResult.CONNECTED else null to ProbeResult.UNREACHABLE
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: java.net.ConnectException) {
+            null to (if (e.message?.contains("refused", ignoreCase = true) != false) ProbeResult.REFUSED else ProbeResult.UNREACHABLE)
+        } catch (_: Exception) {
+            null to ProbeResult.UNREACHABLE
+        }
+    }
+
+    private suspend fun probeTargetPeer(host: String, port: Int): ProbeResult {
+        var socket: Socket? = null
+        try {
+            val (opened, result) = openSocket(host, port, PROBE_CONNECT_TIMEOUT_MS)
+            socket = opened ?: return result
 
             val out = socket.openWriteChannel(autoFlush = true)
             val inp = socket.openReadChannel()
@@ -251,7 +315,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             out.writeFully(bytes, 0, bytes.size)
             out.flush()
 
-            val respBytes = withTimeout(1200) {
+            val respBytes = withTimeout(3000) {
                 try {
                     val len = inp.readInt()
                     if (len <= 0 || len > PRE_AUTH_MAX_FRAME_SIZE) return@withTimeout null
@@ -259,7 +323,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                     inp.readFully(buf, 0, len)
                     buf
                 } catch (_: Exception) { null }
-            } ?: return
+            } ?: return ProbeResult.CONNECTED
 
             val respEvent = protobuf.decodeFromByteArray<NetPacket>(respBytes)
             if (respEvent is NetPacket.Handshake) {
@@ -271,13 +335,16 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            // Expected for non-responsive IPs/ports
+            // Not our app (or it went away mid-probe)
         } finally {
             try {
-                withContext(Dispatchers.IO) { socket?.close() }
+                withContext(NonCancellable + Dispatchers.IO) { socket?.close() }
             } catch (_: Exception) {}
         }
+        return ProbeResult.CONNECTED
     }
 
     fun connectToDevice(targetDeviceId: String) {
@@ -292,7 +359,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     fun startDiscoveryOnce(maxSeconds: Int = app.settingsManager.automationMaxSearchSeconds) {
-        if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected()) return
+        if (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || isPeerConnected()) return
         autoSearchPaused = false
         if (searchJob?.isActive == true) return
         launchSearch(missingDevices(), maxSeconds) {
@@ -303,22 +370,71 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private fun startDiscoveryLoop() {
         discoveryJob?.cancel()
         discoveryJob = scope.launch {
-            var retryDelaySeconds = 15L
+            retryDelaySeconds = MIN_RETRY_DELAY_SECONDS
             while (scope.isActive && !stopped) {
-                if (!autoSearchPaused && app.securityManager.getAuthorizedDevices().isNotEmpty() && !areAllDevicesConnected()) {
+                // Only one connection is held at a time, so there is nothing to search for while
+                // a device is connected (searching then only flipped the status to "Scanning").
+                if (!autoSearchPaused && app.securityManager.getAuthorizedDevices().isNotEmpty() &&
+                    !areAllDevicesConnected() && !isPeerConnected()) {
                     if (searchJob?.isActive != true) {
                         val maxSeconds = app.settingsManager.automationMaxSearchSeconds
                         launchSearch(missingDevices(), maxSeconds) {
                             searchForPeers(maxSeconds)
                         }.join()
                     }
-                    retryDelaySeconds = (retryDelaySeconds * 2).coerceAtMost(300L)
+                    val wait = retryDelaySeconds
+                    retryDelaySeconds = (wait * 2).coerceAtMost(MAX_RETRY_DELAY_SECONDS)
+                    waitForRetry(wait)
                 } else {
-                    retryDelaySeconds = 15L
+                    retryDelaySeconds = MIN_RETRY_DELAY_SECONDS
+                    waitForRetry(MIN_RETRY_DELAY_SECONDS)
                 }
-                delay(retryDelaySeconds.seconds)
             }
         }
+    }
+
+    /** Signals the retry loop to search right away (a connection dropped, the network changed). */
+    private val retryNow = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Waits [seconds], or less if [requestRetrySoon] is called meanwhile. */
+    private suspend fun waitForRetry(seconds: Long) {
+        withTimeoutOrNull(seconds.seconds) { retryNow.receive() }
+    }
+
+    /** Resets the backoff and wakes the retry loop, so a missing device is searched for now. */
+    private fun requestRetrySoon() {
+        retryDelaySeconds = MIN_RETRY_DELAY_SECONDS
+        autoSearchPaused = false
+        retryNow.trySend(Unit)
+    }
+
+    private fun isPeerConnected(): Boolean = connectedPeers.value.isNotEmpty()
+
+    /**
+     * Probes candidate addresses round after round until [isDone], so a peer whose server or
+     * address only shows up a little later in the search is still found.
+     */
+    private fun launchProbeLoop(targetDeviceId: String?, isDone: () -> Boolean): Job = scope.launch(Dispatchers.IO) {
+        while (isActive && !stopped && !isDone()) {
+            probeRound(shouldStop = isDone) { host, port ->
+                tryConnectDirectly(host, port, targetDeviceId)
+            }
+            delay(PROBE_ROUND_INTERVAL)
+        }
+    }
+
+    /** Called by the network monitor: re-advertise on new interfaces and look for missing devices. */
+    fun onNetworkChanged() {
+        if (stopped) return
+        app.nsdManagerHelper.refreshForNetworkChange()
+        if (!isPeerConnected()) requestRetrySoon()
+    }
+
+    override fun onPeerLost(peerId: String, wasVerified: Boolean, intentional: Boolean) {
+        if (stopped || intentional || !wasVerified) return
+        if (peerId in app.connectionManager.userClosedPeers) return
+        Log.d("P2pSyncEngine", "Connection to $peerId lost, searching again right away")
+        requestRetrySoon()
     }
 
     private suspend fun searchForPeer(targetDeviceId: String) {
@@ -328,18 +444,12 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             return
         }
 
-        updateStatus(ConnectionStatus.Scanning)
+        if (!isPeerConnected()) updateStatus(ConnectionStatus.Scanning)
         app.syncController.acquireMulticastLock()
 
-        // 1. Fast parallel TCP probe of candidate gateway & hotspot IPs
-        val candidateIps = app.nsdManagerHelper.getProbingCandidateIps()
-        val probeJobs = candidateIps.map { host ->
-            scope.launch(Dispatchers.IO) {
-                for (p in 0..4) {
-                    if (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId) break
-                    if (tryConnectDirectly(host, DEFAULT_PORT + p, targetDeviceId = targetDeviceId, timeoutMs = 800)) break
-                }
-            }
+        // 1. Repeated parallel TCP probes of the gateway and the rest of the subnet
+        val probeJob = launchProbeLoop(targetDeviceId) {
+            connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId
         }
 
         var discoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
@@ -373,9 +483,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 delay(300.milliseconds)
             }
         } finally {
-            probeJobs.forEach { it.cancel() }
+            probeJob.cancel()
             app.nsdManagerHelper.stopDiscovery(discoveryHandle)
-            app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()
             }
@@ -388,21 +497,13 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             return
         }
 
-        updateStatus(ConnectionStatus.Scanning)
+        if (!isPeerConnected()) updateStatus(ConnectionStatus.Scanning)
         app.syncController.acquireMulticastLock()
         val now = System.currentTimeMillis()
         failedConnections.entries.removeIf { now - it.value > RETRY_COOLDOWN_MS * 2 }
 
-        // Fast parallel candidate IP probe for all authorized devices
-        val candidateIps = app.nsdManagerHelper.getProbingCandidateIps()
-        val probeJobs = candidateIps.map { host ->
-            scope.launch(Dispatchers.IO) {
-                for (p in 0..4) {
-                    if (areAllDevicesConnected()) break
-                    if (tryConnectDirectly(host, DEFAULT_PORT + p, timeoutMs = 800)) break
-                }
-            }
-        }
+        // Repeated parallel TCP probes for all authorized devices
+        val probeJob = launchProbeLoop(null) { areAllDevicesConnected() || isPeerConnected() }
 
         var discoveryHandle: NsdManagerHelper.DiscoveryHandle? = null
         try {
@@ -444,9 +545,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 delay(300.milliseconds)
             }
         } finally {
-            probeJobs.forEach { it.cancel() }
+            probeJob.cancel()
             app.nsdManagerHelper.stopDiscovery(discoveryHandle)
-            app.syncController.releaseMulticastLock()
             if (connectionStatus.value is ConnectionStatus.Scanning) {
                 onDisconnected()
             }
@@ -461,19 +561,14 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         return authorized.all { connected.contains(it.id) || it.id in closedByUser }
     }
 
-    /** Returns true if a socket was established and handed off to its own connection coroutine. */
-    private suspend fun tryConnectDirectly(host: String, port: Int, targetDeviceId: String? = null, timeoutMs: Int = 1200): Boolean {
-        if (targetDeviceId != null && (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId)) return false
-        if (targetDeviceId == null && (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || connectedPeers.value.isNotEmpty() || currentPeerId != null || connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Handshaking)) return false
+    /** Connects to [host]:[port] and, on success, hands the socket off to its own connection coroutine. */
+    private suspend fun tryConnectDirectly(host: String, port: Int, targetDeviceId: String? = null): ProbeResult {
+        if (targetDeviceId != null && (connectedPeers.value.contains(targetDeviceId) || currentPeerId == targetDeviceId)) return ProbeResult.SKIPPED
+        if (targetDeviceId == null && (app.securityManager.getAuthorizedDevices().isEmpty() || areAllDevicesConnected() || connectedPeers.value.isNotEmpty() || currentPeerId != null || connectionStatus.value is ConnectionStatus.Connected || connectionStatus.value is ConnectionStatus.Handshaking)) return ProbeResult.SKIPPED
 
         return withContext(Dispatchers.IO) {
-            val socket = try {
-                withTimeout(timeoutMs.toLong()) {
-                    aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
-                }
-            } catch (_: Exception) {
-                return@withContext false
-            }
+            val (socket, result) = openSocket(host, port, PROBE_CONNECT_TIMEOUT_MS)
+            if (socket == null) return@withContext result
             Log.d("P2pSyncEngine", "Direct probe connected to $host:$port")
             failedConnections.remove("$host:$port")
             // Run the long-lived read loop on the engine scope so cancelling the probe jobs
@@ -481,7 +576,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             scope.launch(Dispatchers.IO) {
                 handleConnection(socket, isIncoming = false, targetDeviceId = targetDeviceId)
             }
-            true
+            ProbeResult.CONNECTED
         }
     }
 
@@ -495,7 +590,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             var socket: Socket? = null
             try {
                 val newSocket = withContext(Dispatchers.IO) {
-                    aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
+                    withTimeout(RESOLVED_CONNECT_TIMEOUT_MS) {
+                        aSocket(selectorManager).tcp().connect(InetSocketAddress(host, port))
+                    }
                 }
                 socket = newSocket
                 Log.d("P2pSyncEngine", "Connected to $host:$port")

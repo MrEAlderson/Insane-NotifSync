@@ -98,17 +98,23 @@ class SyncController(private val context: Context) {
         }.launchIn(scope)
     }
 
-    /** Hold the Wi-Fi lock only while searching, handshaking or connected. */
+    /**
+     * Hold the Wi-Fi lock only while searching, handshaking or connected. A connected device
+     * always counts, whatever the status says: releasing the lock lets Wi-Fi power save delay
+     * packets for long enough to break the connection.
+     */
     private fun manageWifiLock() {
-        app.connectionManager.connectionStatus.onEach { status ->
-            when (status) {
+        combine(app.connectionManager.connectionStatus, app.connectionManager.isAnyPeerConnected) { status, connected ->
+            connected || when (status) {
                 is ConnectionStatus.Scanning,
                 is ConnectionStatus.Connecting,
                 is ConnectionStatus.Handshaking,
                 is ConnectionStatus.PairingRequested,
-                is ConnectionStatus.Connected -> acquireWifiLock()
-                else -> releaseWifiLock()
+                is ConnectionStatus.Connected -> true
+                else -> false
             }
+        }.distinctUntilChanged().onEach { needed ->
+            if (needed) acquireWifiLock() else releaseWifiLock()
         }.launchIn(scope)
     }
 
@@ -124,11 +130,16 @@ class SyncController(private val context: Context) {
             val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
             val hasLocalNetwork = isWifiConnected || isApEnabled
             // Any change here counts for the UI, including an IP address that only arrived now.
-            if (hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value) {
+            val addressesChanged = hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value
+            if (addressesChanged) {
                 _hasLocalNetwork.value = hasLocalNetwork
                 _localIpAddress.value = ip
                 _networkVersion.update { it + 1 }
             }
+            // Drops a connection whose network vanished (so the UI updates at once), and on an
+            // address change re-advertises on the new interfaces (e.g. the hotspot came up after
+            // the app started) and searches again right away.
+            withContext(Dispatchers.IO) { app.connectionManager.onNetworkChanged(addressesChanged) }
 
             // Auto-start only reacts to a different network, not to address or signal updates.
             val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"

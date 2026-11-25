@@ -33,7 +33,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import de.marcely.notifsyncer.MessengerApp
-import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoHeadsUp
 import de.marcely.notifsyncer.overlay.ui.OverlayMicHost
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
@@ -209,8 +208,9 @@ class NotificationOverlayService : Service() {
                 val hideBackground by app.settingsManager.overlayIconHideBackgroundFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
                 val unseenCountState = app.overlayManager.unseenCount.collectAsStateWithLifecycle()
-                val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
-                val isConnected = connectionStatus is ConnectionStatus.Connected
+                // The peer set, not the status: it changes the moment a connection ends, while the
+                // status can lag behind (or show a search) with no device connected.
+                val isConnected by app.connectionManager.isAnyPeerConnected.collectAsStateWithLifecycle()
                 val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
                 FloatingIconView(
@@ -283,8 +283,9 @@ class NotificationOverlayService : Service() {
                 // The language choice belongs to the voice assistant: with it off, use the device default.
                 val speechLanguages = if (replaceTextWithVoice) chosenSpeechLanguages else emptyList()
                 val ttsVolume by app.settingsManager.overlayTtsVolumeFlow.collectAsStateWithLifecycle()
-                val connectionStatus by app.connectionManager.connectionStatus.collectAsStateWithLifecycle()
-                val isConnected = connectionStatus is ConnectionStatus.Connected
+                // The peer set, not the status: it changes the moment a connection ends, while the
+                // status can lag behind (or show a search) with no device connected.
+                val isConnected by app.connectionManager.isAnyPeerConnected.collectAsStateWithLifecycle()
                 val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
                 // Re-checked whenever the panel opens/closes, so granting access in Settings is

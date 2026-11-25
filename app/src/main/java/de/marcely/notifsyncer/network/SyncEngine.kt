@@ -9,6 +9,7 @@ import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.isClosed
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
+import io.ktor.network.sockets.toJavaAddress
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.close
@@ -38,7 +39,14 @@ private suspend fun ByteWriteChannel.writeFrame(bytes: ByteArray) {
 
 private suspend fun ByteReadChannel.readFrame(maxSize: Int): ByteArray? {
     return try {
-        val length = readInt()
+        readFrameBody(readInt(), maxSize)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private suspend fun ByteReadChannel.readFrameBody(length: Int, maxSize: Int): ByteArray? {
+    return try {
         if (length <= 0 || length > maxSize) return null
         val buffer = ByteArray(length)
         readFully(buffer, 0, length)
@@ -54,7 +62,19 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         const val MAX_FRAME_SIZE = 10 * 1024 * 1024
         /** Frames from a peer that hasn't proven its key yet are only handshake/pairing packets, all tiny. */
         const val PRE_AUTH_MAX_FRAME_SIZE = 64 * 1024
-        private val HANDSHAKE_TIMEOUT = 10.seconds
+        private val HANDSHAKE_TIMEOUT = 20.seconds
+        /** How often a ping is sent on an idle connection. */
+        private val KEEP_ALIVE_INTERVAL = 3.seconds
+        /**
+         * A connection that received nothing (not even a ping) for this long is considered dead.
+         * Without it, a peer that vanished without closing the socket (hotspot off, out of range,
+         * phone asleep) stayed "connected" for many minutes until TCP itself gave up. Covers about
+         * three missed pings, so one short hiccup on a weak hotspot doesn't drop the connection.
+         * Both devices need this version: older ones only ping every 30 s and would be dropped.
+         */
+        private val LIVENESS_TIMEOUT = 10.seconds
+        /** Upper bound for receiving the body of one frame (up to [MAX_FRAME_SIZE]) once its length arrived. */
+        private val FRAME_BODY_TIMEOUT = 120.seconds
         /** Outgoing queue bounds for non-protocol frames (notifications); the newest frame is dropped past either. */
         private const val MAX_QUEUED_FRAMES = 128
         private const val MAX_QUEUED_BYTES = 16L * 1024 * 1024
@@ -164,6 +184,23 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
     fun updateStatus(status: ConnectionStatus) {
         _connectionStatus.value = status
+    }
+
+    /**
+     * Drops the active connection if the local address it runs over no longer exists (Wi-Fi
+     * left, hotspot switched off). Such a socket is dead but would otherwise only be noticed by
+     * the liveness timeout, so the UI kept showing the device as connected for a while.
+     */
+    fun dropIfNetworkGone() {
+        val c = connection ?: return
+        val local = try {
+            (c.socket.localAddress.toJavaAddress() as? java.net.InetSocketAddress)?.address?.hostAddress
+        } catch (_: Exception) {
+            null
+        }?.removePrefix("::ffff:") ?: return
+        if (local == "0.0.0.0" || local == "::" || app.nsdManagerHelper.isOwnAddress(local)) return
+        Log.d("SyncEngine", "Local address $local of the connection to ${c.peerId} is gone, dropping it")
+        disconnect(c)
     }
 
     /** Closes the active connection's socket right away (used when the engine stops). */
@@ -334,7 +371,21 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             while (ctx.isActive) {
                 val maxSize = if (acquired.isPeerVerified) MAX_FRAME_SIZE else PRE_AUTH_MAX_FRAME_SIZE
                 val bytes = withContext(Dispatchers.IO) {
-                    inp.readFrame(maxSize)
+                    // The peer pings every few seconds: silence this long means it is gone.
+                    val length = try {
+                        withTimeoutOrNull(LIVENESS_TIMEOUT) { inp.readInt() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (length == null) {
+                        if (connection === acquired && !isIntentionalDisconnect) {
+                            Log.w("SyncEngine", "No data from ${acquired.peerId} for $LIVENESS_TIMEOUT, dropping the connection")
+                        }
+                        return@withContext null
+                    }
+                    withTimeoutOrNull(FRAME_BODY_TIMEOUT) { inp.readFrameBody(length, maxSize) }
                 } ?: break
 
                 try {
@@ -362,7 +413,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         keepAliveJob?.cancel()
         keepAliveJob = scope.launch {
             while (isActive) {
-                delay(30.seconds)
+                delay(KEEP_ALIVE_INTERVAL)
                 val c = connection
                 if (c != null && !c.socket.isClosed) {
                     sendEventInternal(NetPacket.Ping, c)
@@ -712,6 +763,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
      */
     protected fun disconnect(conn: Connection?) {
         val isCurrent = connection === conn
+        val wasIntentional = isIntentionalDisconnect || stopped
+        val wasVerified = conn?.isFullyVerified == true
         if (isCurrent) {
             val isExplicitPairing = connectionStatus.value is ConnectionStatus.PairingRequested || isPairingUserInitiated
             if (isExplicitPairing && conn?.isFullyVerified != true && !isIntentionalDisconnect) {
@@ -744,6 +797,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                         _connectedPeers.update { it - peerToClear }
                     }
                     onDisconnected()
+                    if (peerToClear != null) onPeerLost(peerToClear, wasVerified, wasIntentional)
                 }
                 delay(500.milliseconds)
                 isIntentionalDisconnect = false
@@ -752,4 +806,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     }
 
     protected abstract fun onDisconnected()
+
+    /** The connection to [peerId] ended; [intentional] if we closed it ourselves (or the engine stopped). */
+    protected open fun onPeerLost(peerId: String, wasVerified: Boolean, intentional: Boolean) {}
 }

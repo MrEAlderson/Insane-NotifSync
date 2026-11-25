@@ -75,42 +75,73 @@ class NsdManagerHelper(context: Context) {
         return if (addrs.isNotEmpty()) addrs.joinToString(", ") else "127.0.0.1"
     }
 
+    /**
+     * Addresses worth a direct TCP probe, most likely ones first: the gateway(s) of our own
+     * networks (on a hotspot, the phone that runs it), then every other host of each subnet.
+     *
+     * Hotspot clients get random addresses from the whole /24 on current Android versions, so
+     * probing only the first few hosts missed them most of the time; the hotspot side then had to
+     * rely on mDNS alone, which is unreliable on access-point interfaces. A /24 is only 253 hosts
+     * and the probes are cheap non-blocking connects, so the whole subnet is covered. Larger
+     * networks are limited to the hosts around the gateway and around ourselves.
+     */
     fun getProbingCandidateIps(): List<String> {
-        val candidates = LinkedHashSet<String>()
-        val addrs = getLocalInetAddresses()
-        val localHosts = addrs.mapNotNull { it.hostAddress }.toSet()
+        val primary = LinkedHashSet<String>()
+        val secondary = LinkedHashSet<String>()
+        val localHosts = HashSet<String>()
 
-        candidates.add("10.0.2.2") // Emulator host alias
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            if (interfaces != null) for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback || intf.isPointToPoint) continue
+                val name = intf.name.lowercase()
+                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("pdp") || name.contains("wwan") || name.contains("mobile")) continue
+                for (ia in intf.interfaceAddresses) {
+                    val addr = ia.address as? Inet4Address ?: continue
+                    if (addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
+                    addr.hostAddress?.let { localHosts.add(it) }
+                    if (!addr.isSiteLocalAddress) continue // only private networks are scanned
 
-        for (addr in addrs) {
-            val host = addr.hostAddress ?: continue
-            val parts = host.split(".")
-            if (parts.size == 4) {
-                val subnetPrefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                // Gateway / Hotspot AP IP
-                candidates.add("$subnetPrefix.1")
-                candidates.add("$subnetPrefix.254")
+                    val ip = ipToInt(addr)
+                    val prefix = ia.networkPrefixLength.toInt().coerceIn(16, 30)
+                    val mask = if (prefix == 0) 0 else (-1 shl (32 - prefix))
+                    val network = ip and mask
+                    val broadcast = network or mask.inv()
 
-                // Subnet neighbor scan for fast peer detection
-                if (parts[0] == "192" || parts[0] == "172" || parts[0] == "10") {
-                    for (i in 2..15) {
-                        if (i.toString() != parts[3]) {
-                            candidates.add("$subnetPrefix.$i")
+                    // Gateways first: usual .1 and .254 of this subnet.
+                    primary.add(intToIp(network + 1))
+                    primary.add(intToIp(broadcast - 1))
+
+                    if (prefix >= 24) {
+                        for (host in (network + 2) until broadcast - 1) secondary.add(intToIp(host))
+                    } else {
+                        // Big network: the /24 around the gateway and the /24 we are in.
+                        for (base in listOf(network, ip and (-1 shl 8))) {
+                            for (i in 1..254) secondary.add(intToIp(base + i))
                         }
                     }
                 }
             }
+        } catch (e: Exception) {
+            Log.w("NsdManagerHelper", "Failed to list interfaces for probing", e)
         }
 
-        // Standard Android Hotspot Gateway defaults
-        candidates.add("192.168.43.1")
-        candidates.add("192.168.50.1")
-        candidates.add("172.20.10.1")
-        candidates.add("192.168.1.1")
-        candidates.add("192.168.0.1")
+        primary.add("10.0.2.2") // Emulator host alias
+        // Standard hotspot gateway defaults (older Android, iPhone).
+        primary.add("192.168.43.1")
+        primary.add("172.20.10.1")
 
-        return candidates.filter { it !in localHosts && it != "127.0.0.1" && it != "0.0.0.0" }
+        return (primary + secondary).filter { it !in localHosts && it != "127.0.0.1" && it != "0.0.0.0" }
     }
+
+    private fun ipToInt(addr: Inet4Address): Int {
+        val b = addr.address
+        return ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or
+                ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+    }
+
+    private fun intToIp(ip: Int): String =
+        "${(ip ushr 24) and 0xFF}.${(ip ushr 16) and 0xFF}.${(ip ushr 8) and 0xFF}.${ip and 0xFF}"
 
     /**
      * All registration/discovery state changes go through this single-threaded queue, in call
@@ -134,57 +165,85 @@ class NsdManagerHelper(context: Context) {
         scope.launch(serial) {
             if (isRegistered && registeredPort == port) return@launch
             if (isRegistered) unregisterServiceInternal()
-
-            registeredPort = port
-
-            // 1. Native NsdManager registration
-            try {
-                val serviceInfo = NsdServiceInfo().apply {
-                    serviceName = this@NsdManagerHelper.serviceName
-                    serviceType = serviceTypeNative
-                    setPort(port)
-                    setAttribute("id", app.effectiveDeviceId)
-                    setAttribute("nm", Build.MODEL.trim())
-                }
-
-                val listener = object : NsdManager.RegistrationListener {
-                    override fun onServiceRegistered(sInfo: NsdServiceInfo) {
-                        Log.d("NsdManagerHelper", "Native NSD registered: ${sInfo.serviceName}")
-                    }
-                    override fun onRegistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {
-                        Log.e("NsdManagerHelper", "Native NSD registration failed: $errorCode")
-                    }
-                    override fun onServiceUnregistered(sInfo: NsdServiceInfo) {}
-                    override fun onUnregistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
-                }
-                nativeRegistrationListener = listener
-                nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
-            } catch (e: Exception) {
-                Log.w("NsdManagerHelper", "Native NSD register failed", e)
-            }
-
-            // 2. JmDNS fallback registration
-            try {
-                val addresses = getLocalInetAddresses()
-                for (address in addresses) {
-                    try {
-                        val instance = JmDNS.create(address, serviceName)
-                        jmdnsInstances.add(instance)
-                        val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL.trim())
-                        val info = ServiceInfo.create(serviceTypeJmDns, serviceName, port, 0, 0, props)
-                        instance.registerService(info)
-                        registeredServices.add(Pair(instance, info))
-                    } catch (e: Exception) {
-                        Log.w("NsdManagerHelper", "JmDNS create failed for $address", e)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w("NsdManagerHelper", "JmDNS register failed", e)
-            }
-
-            isRegistered = true
-            Log.d("NsdManagerHelper", "Registered NSD service on port $port")
+            registerServiceInternal(port)
         }
+    }
+
+    /**
+     * Re-announces the service on the current interfaces. JmDNS is bound to the addresses that
+     * existed when it was registered, so an interface that came up later (the hotspot switched on,
+     * Wi-Fi joined, a new DHCP address) was never advertised or searched on. Call on network changes.
+     */
+    fun refreshForNetworkChange() {
+        scope.launch(serial) {
+            if (!isRegistered) return@launch
+            val port = registeredPort
+            val currentAddrs = getLocalInetAddresses().toSet()
+            val boundAddrs = jmdnsInstances.mapNotNull { try { it.inetAddress } catch (_: Exception) { null } }.toSet()
+            if (currentAddrs == boundAddrs) return@launch
+            Log.d("NsdManagerHelper", "Interfaces changed ($boundAddrs -> $currentAddrs), re-registering")
+            unregisterServiceInternal()
+            registerServiceInternal(port)
+            if (isDiscovering) {
+                // The old JmDNS instances (and their listeners) are gone: search on the new ones.
+                // Native discovery is restarted too, it can miss services on a new interface.
+                stopNativeDiscovery()
+                startNativeDiscovery()
+                startJmDnsDiscovery()
+            }
+        }
+    }
+
+    private fun registerServiceInternal(port: Int) {
+        registeredPort = port
+
+        // 1. Native NsdManager registration
+        try {
+            val serviceInfo = NsdServiceInfo().apply {
+                serviceName = this@NsdManagerHelper.serviceName
+                serviceType = serviceTypeNative
+                setPort(port)
+                setAttribute("id", app.effectiveDeviceId)
+                setAttribute("nm", Build.MODEL.trim())
+            }
+
+            val listener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(sInfo: NsdServiceInfo) {
+                    Log.d("NsdManagerHelper", "Native NSD registered: ${sInfo.serviceName}")
+                }
+                override fun onRegistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {
+                    Log.e("NsdManagerHelper", "Native NSD registration failed: $errorCode")
+                }
+                override fun onServiceUnregistered(sInfo: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(sInfo: NsdServiceInfo, errorCode: Int) {}
+            }
+            nativeRegistrationListener = listener
+            nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (e: Exception) {
+            Log.w("NsdManagerHelper", "Native NSD register failed", e)
+        }
+
+        // 2. JmDNS fallback registration
+        try {
+            val addresses = getLocalInetAddresses()
+            for (address in addresses) {
+                try {
+                    val instance = JmDNS.create(address, serviceName)
+                    jmdnsInstances.add(instance)
+                    val props = mapOf("id" to app.effectiveDeviceId, "nm" to Build.MODEL.trim())
+                    val info = ServiceInfo.create(serviceTypeJmDns, serviceName, port, 0, 0, props)
+                    instance.registerService(info)
+                    registeredServices.add(Pair(instance, info))
+                } catch (e: Exception) {
+                    Log.w("NsdManagerHelper", "JmDNS create failed for $address", e)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("NsdManagerHelper", "JmDNS register failed", e)
+        }
+
+        isRegistered = true
+        Log.d("NsdManagerHelper", "Registered NSD service on port $port")
     }
 
     fun unregisterService() {
@@ -263,12 +322,26 @@ class NsdManagerHelper(context: Context) {
         }
     }
 
+    private var lastDiscoveryOnError: (Int) -> Unit = {}
+
     private fun startDiscoveryInternal(onError: (Int) -> Unit) {
         isDiscovering = true
         recentResolutions.clear()
         resolvedServices.clear()
+        lastDiscoveryOnError = onError
+        startNativeDiscovery()
+        startJmDnsDiscovery()
+    }
 
-        // 1. Native NsdManager Discovery
+    private fun stopNativeDiscovery() {
+        nativeDiscoveryListener?.let {
+            try { nsdManager?.stopServiceDiscovery(it) } catch (_: Exception) {}
+        }
+        nativeDiscoveryListener = null
+    }
+
+    private fun startNativeDiscovery() {
+        val onError = lastDiscoveryOnError
         try {
             val discListener = object : NsdManager.DiscoveryListener {
                 override fun onStartDiscoveryFailed(sType: String, errorCode: Int) {
@@ -312,8 +385,9 @@ class NsdManagerHelper(context: Context) {
             nativeDiscoveryListener = null
             Log.w("NsdManagerHelper", "Native NSD discovery failed", e)
         }
+    }
 
-        // 2. JmDNS Discovery
+    private fun startJmDnsDiscovery() {
         try {
             for (instance in jmdnsInstances.toList()) {
                 val listener = object : ServiceListener {
@@ -371,10 +445,7 @@ class NsdManagerHelper(context: Context) {
 
     private fun stopDiscoveryInternal() {
         try {
-            nativeDiscoveryListener?.let {
-                try { nsdManager?.stopServiceDiscovery(it) } catch (_: Exception) {}
-            }
-            nativeDiscoveryListener = null
+            stopNativeDiscovery()
 
             for ((instance, listener) in activeListeners.toList()) {
                 try { instance.removeServiceListener(serviceTypeJmDns, listener) } catch (_: Exception) {}

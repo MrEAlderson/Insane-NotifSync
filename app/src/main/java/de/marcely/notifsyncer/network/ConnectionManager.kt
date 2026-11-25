@@ -20,6 +20,13 @@ class ConnectionManager(private val app: MessengerApp) {
     val connectedPeers = _engine.flatMapLatest { it?.connectedPeers ?: flowOf(emptySet()) }
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, emptySet())
 
+    /**
+     * Whether a device is connected right now. Prefer this over checking [connectionStatus] for
+     * [ConnectionStatus.Connected]: the peer set is updated the moment a connection ends.
+     */
+    val isAnyPeerConnected: StateFlow<Boolean> = connectedPeers.map { it.isNotEmpty() }
+        .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, false)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val discoveredPairingPeers = _engine.flatMapLatest { it?.discoveredPairingPeers ?: flowOf(emptyList()) }
         .stateIn(app.connectionManagerScope, SharingStarted.Eagerly, emptyList())
@@ -76,6 +83,16 @@ class ConnectionManager(private val app: MessengerApp) {
             engine.currentPeerId?.let { userClosedPeers.add(it) }
             engine.disconnect()
         }
+    }
+
+    /**
+     * The device's networks changed: drop a connection whose network is gone, re-advertise on the
+     * current interfaces and search for missing devices right away.
+     */
+    fun onNetworkChanged(addressesChanged: Boolean) {
+        val engine = _engine.value ?: return
+        engine.dropIfNetworkGone()
+        if (addressesChanged) engine.onNetworkChanged()
     }
 
     fun connectAll() {
