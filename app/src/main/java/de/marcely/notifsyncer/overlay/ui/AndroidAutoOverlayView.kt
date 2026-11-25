@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -50,6 +52,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.rememberUpdatedState
+import de.marcely.notifsyncer.carapps.CarAppEntry
+import de.marcely.notifsyncer.carapps.MediaBrowsePage
+import de.marcely.notifsyncer.carapps.MediaCommandType
+import de.marcely.notifsyncer.carapps.MediaError
+import de.marcely.notifsyncer.carapps.MediaUiState
+import de.marcely.notifsyncer.carapps.buildLauncherApps
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import kotlinx.coroutines.delay
@@ -93,6 +103,23 @@ fun AndroidAutoOverlayView(
     onDismissItem: (OverlayNotificationItem) -> Unit,
     onOpenNotificationSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
+    /** Experimental car apps. While false, nothing below changes the notification center. */
+    carAppsEnabled: Boolean = false,
+    carApps: List<CarAppEntry> = emptyList(),
+    /** The other device can send its app list (it runs a version that knows the feature). */
+    carAppsPeerSupported: Boolean = false,
+    onCarAppsOpened: () -> Unit = {},
+    /** Experimental car media: media apps are shown at all (a device that can report them is there). */
+    carMediaAvailable: Boolean = false,
+    mediaStates: Map<String, MediaUiState> = emptyMap(),
+    mediaError: MediaError? = null,
+    onMediaCommand: (packageName: String, MediaCommandType, query: String?, mediaId: String?) -> Unit = { _, _, _, _ -> },
+    /** Experimental car media browsing: whether an app's library can be browsed from here. */
+    canBrowse: (packageName: String) -> Boolean = { false },
+    browsePages: Map<String, MediaBrowsePage> = emptyMap(),
+    onBrowse: (packageName: String, parentId: String?, query: String?, force: Boolean) -> Unit = { _, _, _, _ -> },
+    /** The Apps view (or an app's page) is shown or hidden: media is only watched while it is. */
+    onCarAppsShownChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // One TTS engine for all cards: created on the first speech, released with the overlay.
@@ -105,6 +132,24 @@ fun AndroidAutoOverlayView(
     val fromLeft = panelPosition == OverlayPanelPosition.BOTTOM_LEFT || panelPosition == OverlayPanelPosition.TOP_LEFT
 
     val listState = rememberLazyListState()
+
+    // Experimental car apps: which page the panel shows. Always the notification list while the
+    // feature is off, after the panel closes, and when the heads-up asks for a conversation.
+    var page by remember { mutableStateOf<OverlayPanelPage>(OverlayPanelPage.Notifications) }
+    LaunchedEffect(isVisible, carAppsEnabled) {
+        if (!isVisible || !carAppsEnabled) page = OverlayPanelPage.Notifications
+    }
+    val shownPage = if (carAppsEnabled) page else OverlayPanelPage.Notifications
+    val carAppsShown = isVisible && shownPage != OverlayPanelPage.Notifications
+    val currentOnCarAppsShownChanged by rememberUpdatedState(onCarAppsShownChanged)
+    LaunchedEffect(carAppsShown) { currentOnCarAppsShownChanged(carAppsShown) }
+    DisposableEffect(Unit) {
+        onDispose { currentOnCarAppsShownChanged(false) }
+    }
+    LaunchedEffect(expandRequestKey, replyRequestKey) {
+        if (expandRequestKey != null || replyRequestKey != null) page = OverlayPanelPage.Notifications
+    }
+    val appListState = rememberLazyListState()
     // A reply requested from the heads-up starts only once the panel finished sliding in and the
     // conversation is scrolled into view; starting it mid-animation made the panel jump.
     var readyReplyKey by remember { mutableStateOf<String?>(null) }
@@ -212,59 +257,142 @@ fun AndroidAutoOverlayView(
                         } else it
                     }
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    AndroidAutoHeader(
-                        notificationCount = notifications.size,
-                        simpleNotificationCenter = simpleNotificationCenter,
-                        reversed = headerReversed,
-                        onClearAllClick = onClearAllClick,
-                        onCloseClick = onCloseClick
-                    )
+                // The card list, shared by the notification list and one app's page.
+                val notificationList: @Composable (List<OverlayNotificationItem>, LazyListState) -> Unit = { items, state ->
+                    CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
+                        LazyColumn(
+                            state = state,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(items, key = { it.key }) { item ->
+                                val conversationKey = item.getConversationKey()
+                                Box(modifier = Modifier.animateItem()) {
+                                    AndroidAutoNotificationCard(
+                                        item = item,
+                                        isUnread = isUnread(item, readMarks),
+                                        simpleNotificationCenter = simpleNotificationCenter,
+                                        replaceTextWithVoice = replaceTextWithVoice,
+                                        speechLanguages = speechLanguages,
+                                        ttsVolume = ttsVolume,
+                                        autoStartReply = readyReplyKey == conversationKey,
+                                        maxMessages = maxConversationMessages,
+                                        collapsedMessages = collapsedConversationMessages,
+                                        tapToExpand = tapToExpand,
+                                        onReplyStarted = { onReplyRequestHandled(conversationKey) },
+                                        autoExpand = isVisible && expandRequestKey == conversationKey,
+                                        onExpandHandled = { onExpandRequestHandled(conversationKey) },
+                                        onDismiss = { onDismissItem(item) },
+                                        onInputFocusChanged = onInputFocusChanged
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
-                    if (notifications.isEmpty()) {
-                        AndroidAutoEmptyState(
-                            isConnected = isConnected,
-                            hasLocalNetwork = hasLocalNetwork,
-                            includeLocalDevice = includeLocalDevice,
-                            isNotificationAccessGranted = isNotificationAccessGranted,
-                            onOpenNotificationSettings = onOpenNotificationSettings
-                        )
-                    } else {
-                        // Not with this phone's notifications included: they work without a network.
-                        if (!isConnected && !hasLocalNetwork && !includeLocalDevice) {
-                            AndroidAutoNoNetworkBanner(
-                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    when (val current = shownPage) {
+                        OverlayPanelPage.Notifications -> {
+                            AndroidAutoHeader(
+                                notificationCount = notifications.size,
+                                simpleNotificationCenter = simpleNotificationCenter,
+                                reversed = headerReversed,
+                                onClearAllClick = onClearAllClick,
+                                onCloseClick = onCloseClick,
+                                onAppsClick = if (carAppsEnabled) {
+                                    {
+                                        page = OverlayPanelPage.Apps
+                                        onCarAppsOpened()
+                                    }
+                                } else null
+                            )
+
+                            if (notifications.isEmpty()) {
+                                AndroidAutoEmptyState(
+                                    isConnected = isConnected,
+                                    hasLocalNetwork = hasLocalNetwork,
+                                    includeLocalDevice = includeLocalDevice,
+                                    isNotificationAccessGranted = isNotificationAccessGranted,
+                                    onOpenNotificationSettings = onOpenNotificationSettings
+                                )
+                            } else {
+                                // Not with this phone's notifications included: they work without a network.
+                                if (!isConnected && !hasLocalNetwork && !includeLocalDevice) {
+                                    AndroidAutoNoNetworkBanner(
+                                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                                    )
+                                }
+                                notificationList(notifications, listState)
+                            }
+                        }
+                        OverlayPanelPage.Apps -> {
+                            val apps = remember(carApps, notifications, mediaStates, carMediaAvailable) {
+                                buildLauncherApps(carApps, notifications, mediaStates, includeMedia = carMediaAvailable)
+                            }
+                            AndroidAutoAppsHeader(
+                                title = "Apps",
+                                icon = null,
+                                reversed = headerReversed,
+                                onBack = { page = OverlayPanelPage.Notifications },
+                                onCloseClick = onCloseClick
+                            )
+                            AndroidAutoAppsGrid(
+                                apps = apps,
+                                emptyText = if (isConnected && !carAppsPeerSupported && !includeLocalDevice)
+                                    "Update the app on the other device to see its apps here"
+                                else
+                                    "Messaging and media apps that work with Android Auto show up here",
+                                onAppClick = { page = OverlayPanelPage.App(it.packageName) }
                             )
                         }
-                        CompositionLocalProvider(LocalOverlayTts provides overlayTts) {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 88.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(notifications, key = { it.key }) { item ->
-                                    val conversationKey = item.getConversationKey()
-                                    Box(modifier = Modifier.animateItem()) {
-                                        AndroidAutoNotificationCard(
-                                            item = item,
-                                            isUnread = isUnread(item, readMarks),
-                                            simpleNotificationCenter = simpleNotificationCenter,
-                                            replaceTextWithVoice = replaceTextWithVoice,
-                                            speechLanguages = speechLanguages,
-                                            ttsVolume = ttsVolume,
-                                            autoStartReply = readyReplyKey == conversationKey,
-                                            maxMessages = maxConversationMessages,
-                                            collapsedMessages = collapsedConversationMessages,
-                                            tapToExpand = tapToExpand,
-                                            onReplyStarted = { onReplyRequestHandled(conversationKey) },
-                                            autoExpand = isVisible && expandRequestKey == conversationKey,
-                                            onExpandHandled = { onExpandRequestHandled(conversationKey) },
-                                            onDismiss = { onDismissItem(item) },
-                                            onInputFocusChanged = onInputFocusChanged
-                                        )
+                        is OverlayPanelPage.App -> {
+                            val apps = remember(carApps, notifications, mediaStates, carMediaAvailable) {
+                                buildLauncherApps(carApps, notifications, mediaStates, includeMedia = carMediaAvailable)
+                            }
+                            val app = apps.firstOrNull { it.packageName == current.packageName }
+                            val appItems = remember(notifications, current.packageName) {
+                                notifications.filter { it.packageName == current.packageName }
+                            }
+                            val mediaState = mediaStates[current.packageName]
+                            val appName = app?.name ?: mediaState?.appName ?: appItems.firstOrNull()?.appName ?: current.packageName
+                            AndroidAutoAppsHeader(
+                                title = appName,
+                                icon = rememberLauncherIcon(app),
+                                reversed = headerReversed,
+                                onBack = { page = OverlayPanelPage.Apps },
+                                onCloseClick = onCloseClick
+                            )
+                            if (app?.isMedia == true || mediaState != null) {
+                                // Its playback notification would only repeat the Now playing card.
+                                val conversations = remember(appItems) { appItems.filter { it.isConversation } }
+                                AndroidAutoMediaPage(
+                                    packageName = current.packageName,
+                                    appName = appName,
+                                    state = mediaState,
+                                    error = mediaError,
+                                    overlayTts = overlayTts,
+                                    speechLanguages = speechLanguages,
+                                    canBrowse = remember(current.packageName, mediaState?.isLocal, carMediaAvailable) {
+                                        canBrowse(current.packageName)
+                                    },
+                                    browsePages = browsePages,
+                                    onBrowse = { parentId, query, force -> onBrowse(current.packageName, parentId, query, force) },
+                                    onCommand = { type, query, mediaId -> onMediaCommand(current.packageName, type, query, mediaId) },
+                                    onInputFocusChanged = onInputFocusChanged,
+                                    modifier = Modifier.weight(1f),
+                                    belowNowPlaying = {
+                                        if (conversations.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            notificationList(conversations, appListState)
+                                        }
                                     }
-                                }
+                                )
+                            } else if (appItems.isEmpty()) {
+                                AndroidAutoAppsGrid(apps = emptyList(), emptyText = "No new messages", onAppClick = {})
+                            } else {
+                                notificationList(appItems, appListState)
                             }
                         }
                     }

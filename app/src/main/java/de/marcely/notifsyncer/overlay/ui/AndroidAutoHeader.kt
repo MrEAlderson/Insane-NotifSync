@@ -35,7 +35,9 @@ fun AndroidAutoHeader(
     simpleNotificationCenter: Boolean,
     reversed: Boolean = false,
     onClearAllClick: () -> Unit,
-    onCloseClick: () -> Unit
+    onCloseClick: () -> Unit,
+    /** Experimental car apps: shows the Apps button. Null (the default) leaves the header as it was. */
+    onAppsClick: (() -> Unit)? = null
 ) {
     // Reversed = mirrored: close button on the far left, title on the right. Laying the header out
     // right-to-left flips both groups, their inner order and the start/end padding in one go.
@@ -76,6 +78,10 @@ fun AndroidAutoHeader(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onAppsClick != null) {
+                AndroidAutoAppsButton(onClick = onAppsClick)
+                Spacer(modifier = Modifier.width(2.dp))
+            }
             if (notificationCount > 0) {
                 Box(
                     modifier = Modifier

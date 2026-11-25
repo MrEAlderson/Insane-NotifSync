@@ -118,6 +118,14 @@ class MessengerSyncService : NotificationListenerService() {
                 is NetPacket.SharedDestination -> {
                     app.destinationSharingManager.handleIncomingSharedDestination(event)
                 }
+                is NetPacket.CarAppsRequest -> app.carAppsManager.handleRequest()
+                is NetPacket.CarAppsList -> app.carAppsManager.handleList(event)
+                is NetPacket.MediaSubscribe -> app.carAppsManager.handleMediaSubscribe(event)
+                is NetPacket.MediaCommand -> app.carAppsManager.handleMediaCommand(event)
+                is NetPacket.MediaStates -> app.carAppsManager.handleMediaStates(event)
+                is NetPacket.MediaCommandFailed -> app.carAppsManager.handleMediaCommandFailed(event)
+                is NetPacket.MediaBrowseRequest -> app.carAppsManager.handleBrowseRequest(event)
+                is NetPacket.MediaBrowseResult -> app.carAppsManager.handleBrowseResult(event)
                 else -> {}
             }
         }.launchIn(scope + pipeline)

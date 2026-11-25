@@ -65,6 +65,11 @@ class VoiceReplyController(
     var onSend: (String) -> Unit = {}
     /** The flow ended; [sent] tells whether a reply went out. */
     var onFinished: (sent: Boolean) -> Unit = {}
+    /**
+     * Dictating a search (experimental car media) rather than a message: what was said goes to
+     * [onSend] right away, without the "send it?" question, emoji words or "sent" announcements.
+     */
+    var searchMode = false
 
     private val main = Handler(Looper.getMainLooper())
     private var engine: SpeechEngine? = null
@@ -127,7 +132,7 @@ class VoiceReplyController(
             current.finishNow()
             return
         }
-        if (transcript.isBlank()) cancel() else confirm(transcript)
+        if (transcript.isBlank()) cancel() else confirmOrSend(transcript)
     }
 
     fun send() {
@@ -137,7 +142,7 @@ class VoiceReplyController(
         enter(Phase.IDLE)
         transcript = ""
         onSend(text)
-        speak(OverlayVoiceTranslations.getOkSentText(tts.getOrCreate(), languages))
+        if (!searchMode) speak(OverlayVoiceTranslations.getOkSentText(tts.getOrCreate(), languages))
         onFinished(true)
     }
 
@@ -146,7 +151,7 @@ class VoiceReplyController(
     /** Ends the flow without sending. [spoken] announces it ("Canceled"). */
     fun cancel(spoken: Boolean = true) {
         if (!isActive) return
-        val announce = spoken && phase != Phase.ASKING_REPLY
+        val announce = spoken && phase != Phase.ASKING_REPLY && !searchMode
         stopRecognizer()
         enter(Phase.IDLE)
         transcript = ""
@@ -158,6 +163,16 @@ class VoiceReplyController(
         session++
         stopRecognizer()
         phase = Phase.IDLE
+    }
+
+    /** Asks "send it?", or in [searchMode] hands the text on right away. */
+    private fun confirmOrSend(text: String) {
+        if (!searchMode) {
+            confirm(text)
+            return
+        }
+        transcript = text
+        send()
     }
 
     private fun confirm(text: String) {
@@ -260,7 +275,7 @@ class VoiceReplyController(
             Phase.DICTATING -> {
                 val message = best.ifBlank { transcript }
                 when {
-                    message.isNotBlank() -> confirm(replaceSpokenEmojis(message, languages))
+                    message.isNotBlank() -> confirmOrSend(if (searchMode) message else replaceSpokenEmojis(message, languages))
                     !askAgain(s, yesNo = false) -> cancel()
                 }
             }
@@ -291,7 +306,7 @@ class VoiceReplyController(
         when (phase) {
             Phase.ASKING_REPLY -> if (!(notUnderstood && askAgain(s, yesNo = true))) finish(sent = false)
             Phase.DICTATING -> when {
-                transcript.isNotBlank() -> confirm(transcript)
+                transcript.isNotBlank() -> confirmOrSend(transcript)
                 notUnderstood && askAgain(s, yesNo = false) -> {}
                 else -> cancel()
             }

@@ -592,6 +592,22 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /**
+     * Experimental: an "Apps" view in the notification center that lists the Android Auto apps of
+     * the other device (and of this one, when its notifications are included). Off by default; while
+     * off, the overlay looks and behaves exactly as before and no catalog is requested.
+     */
+    val experimentalCarAppsEnabledFlow = MutableStateFlow(prefs.getBoolean("experimental_car_apps", false))
+
+    var experimentalCarAppsEnabled: Boolean
+        get() = prefs.getBoolean("experimental_car_apps", false)
+        set(value) {
+            if (value == experimentalCarAppsEnabled) return
+            prefs.edit().putBoolean("experimental_car_apps", value).apply()
+            experimentalCarAppsEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var overlayHeadsUpEnabled: Boolean
         get() = prefs.getBoolean("overlay_heads_up_enabled", true)
         set(value) {

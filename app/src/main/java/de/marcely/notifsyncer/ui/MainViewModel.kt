@@ -551,6 +551,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayHeadsUpEnabled = enabled
     }
 
+    val experimentalCarAppsEnabled = app.settingsManager.experimentalCarAppsEnabledFlow.asStateFlow()
+
+    fun setExperimentalCarAppsEnabled(enabled: Boolean) {
+        app.settingsManager.experimentalCarAppsEnabled = enabled
+    }
+
     val overlayCloseOnOutsideTap = app.settingsManager.overlayCloseOnOutsideTapFlow.asStateFlow()
 
     fun setOverlayCloseOnOutsideTap(enabled: Boolean) {

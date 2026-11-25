@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,6 +145,8 @@ class NotificationOverlayService : Service() {
         OverlayMicHost.host = null
         exitMicForeground()
         app.speechModelManager.releaseRecognizer()
+        // Experimental car media: nothing shows it anymore, so stop watching (here and remotely).
+        if (app.isCarAppsManagerCreated) app.carAppsManager.setMediaWanted(wanted = false, includeLocal = false)
         removeViews()
         lifecycleOwner.onDestroy()
         scope.cancel()
@@ -288,6 +291,39 @@ class NotificationOverlayService : Service() {
                 val isConnected by app.connectionManager.isAnyPeerConnected.collectAsStateWithLifecycle()
                 val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
+                // Experimental car apps: the manager isn't even created while the feature is off.
+                val carAppsEnabled by app.settingsManager.experimentalCarAppsEnabledFlow.collectAsStateWithLifecycle()
+                val carApps = if (carAppsEnabled) {
+                    val remoteApps by app.carAppsManager.remoteApps.collectAsStateWithLifecycle()
+                    val localApps by app.carAppsManager.localApps.collectAsStateWithLifecycle()
+                    remember(remoteApps, localApps, includeLocalDevice) {
+                        if (includeLocalDevice) remoteApps + localApps else remoteApps
+                    }
+                } else emptyList()
+                val carAppsPeerSupported = remember(carAppsEnabled, isConnected, isPanelExpanded) {
+                    carAppsEnabled && app.connectionManager.peerSupports(de.marcely.notifsyncer.network.ConnectionManager.FEATURE_CAR_APPS)
+                }
+                val carMediaPeerSupported = remember(carAppsEnabled, isConnected, isPanelExpanded) {
+                    carAppsEnabled && app.connectionManager.peerSupports(de.marcely.notifsyncer.network.ConnectionManager.FEATURE_CAR_MEDIA)
+                }
+                val carMediaStates = if (carAppsEnabled) {
+                    app.carAppsManager.mediaStates.collectAsStateWithLifecycle().value
+                } else emptyMap()
+                val carMediaError = if (carAppsEnabled) {
+                    app.carAppsManager.mediaError.collectAsStateWithLifecycle().value
+                } else null
+                val carBrowsePages = if (carAppsEnabled) {
+                    app.carAppsManager.browsePages.collectAsStateWithLifecycle().value
+                } else emptyMap()
+                // Media is only watched (here and on the other device) while the Apps view shows.
+                // Re-applied on reconnects: the other device forgets the subscription.
+                var carAppsShown by remember { mutableStateOf(false) }
+                LaunchedEffect(carAppsEnabled, carAppsShown, isConnected, includeLocalDevice) {
+                    if (carAppsEnabled || app.isCarAppsManagerCreated) {
+                        app.carAppsManager.setMediaWanted(carAppsEnabled && carAppsShown, includeLocalDevice)
+                    }
+                }
+
                 // Re-checked whenever the panel opens/closes, so granting access in Settings is
                 // picked up without restarting the overlay.
                 val isNotificationAccessGranted = remember(isPanelExpanded) {
@@ -333,7 +369,19 @@ class NotificationOverlayService : Service() {
                             e.printStackTrace()
                         }
                     },
-                    onInputFocusChanged = { isFocused -> setPanelFocusMode(isFocused) }
+                    onInputFocusChanged = { isFocused -> setPanelFocusMode(isFocused) },
+                    carAppsEnabled = carAppsEnabled,
+                    carApps = carApps,
+                    carAppsPeerSupported = carAppsPeerSupported,
+                    onCarAppsOpened = { app.carAppsManager.refresh(includeLocal = includeLocalDevice) },
+                    carMediaAvailable = carMediaPeerSupported || (carAppsEnabled && includeLocalDevice),
+                    mediaStates = carMediaStates,
+                    mediaError = carMediaError,
+                    onMediaCommand = { pkg, command, query, mediaId -> app.carAppsManager.sendMediaCommand(pkg, command, query, mediaId) },
+                    canBrowse = { pkg -> carAppsEnabled && app.carAppsManager.canBrowse(pkg) },
+                    browsePages = carBrowsePages,
+                    onBrowse = { pkg, parentId, query, force -> app.carAppsManager.requestBrowse(pkg, parentId, query, force) },
+                    onCarAppsShownChanged = { carAppsShown = it }
                 )
                 }
             }

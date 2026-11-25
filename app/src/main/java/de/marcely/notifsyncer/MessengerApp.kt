@@ -26,6 +26,10 @@ class MessengerApp : Application() {
     val overlayManager by lazy { NotificationOverlayManager(this) }
     /** On-device speech models (download, storage, loaded recognizer). */
     val speechModelManager by lazy { de.marcely.notifsyncer.overlay.stt.SpeechModelManager(this) }
+    /** Experimental car apps; created on first use, so it costs nothing while the feature is off. */
+    private val carAppsManagerLazy = lazy { de.marcely.notifsyncer.carapps.CarAppsManager(this) }
+    val carAppsManager by carAppsManagerLazy
+    val isCarAppsManagerCreated: Boolean get() = carAppsManagerLazy.isInitialized()
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
     lateinit var nsdManagerHelper: NsdManagerHelper
     lateinit var securityManager: SecurityManager

@@ -98,6 +98,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         @Volatile var isMeVerified = false
         @Volatile var pendingKey: ByteArray? = null
         @Volatile var pendingLocalEcKeyPair: java.security.KeyPair? = null
+        /** Optional packets the peer understands, from its Handshake. */
+        @Volatile var peerFeatures: Set<String> = emptySet()
 
         val isFullyVerified: Boolean get() = isPeerVerified && isMeVerified
 
@@ -132,6 +134,12 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     @Volatile protected var connection: Connection? = null
 
     val currentPeerId: String? get() = connection?.peerId
+
+    /** Whether the connected, verified peer understands the optional packets of [feature]. */
+    fun peerSupports(feature: String): Boolean {
+        val c = connection ?: return false
+        return c.isFullyVerified && feature in c.peerFeatures
+    }
 
     @Volatile protected open var isPairingDiscoveryActive = false
     /** Engine-level: the user started or accepted a pairing (also admits unknown peers). */
@@ -281,7 +289,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
                 Build.MODEL.trim(),
-                isProbe = false
+                isProbe = false,
+                features = ConnectionManager.SUPPORTED_FEATURES
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
@@ -350,6 +359,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
             val acquired = acquireSocketForPeer(socket, out, inp, remotePeerId, isIncoming) ?: return
             conn = acquired
+            acquired.peerFeatures = firstEvent.features.toSet()
 
             val nonce = app.securityManager.generateNonce()
             acquired.sentNonce = nonce

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BubbleChart
@@ -876,6 +877,16 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
             onChange = { viewModel.setOverlayCounterResetDelaySec(it.roundToInt()) }
         )
     }
+
+    val carAppsEnabled by viewModel.experimentalCarAppsEnabled.collectAsStateWithLifecycle()
+    SettingsSwitchItem(
+        title = "Car Apps (Experimental)",
+        description = "Adds an Apps button to the notification center that lists the other device's Android Auto apps: messengers such as WhatsApp, and media apps such as Spotify with playback controls, search and their library. Both devices need this app version",
+        icon = Icons.Default.Apps,
+        checked = carAppsEnabled,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setExperimentalCarAppsEnabled(it) }
+    )
 }
 
 // ---- Building blocks ---------------------------------------------------------------------------

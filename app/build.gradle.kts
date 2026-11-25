@@ -85,6 +85,8 @@ dependencies {
     implementation(libs.jmdns)
     implementation(libs.ktor.network)
     implementation(libs.sherpa.onnx)
+    // Experimental car media: MediaBrowserCompat, to browse and search media apps.
+    implementation(libs.androidx.media)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)

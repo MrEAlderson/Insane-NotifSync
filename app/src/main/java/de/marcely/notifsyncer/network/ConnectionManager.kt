@@ -50,6 +50,27 @@ class ConnectionManager(private val app: MessengerApp) {
     companion object {
         const val PROTOCOL_MAGIC = 0x494E534E // "INSN"
         const val PROTOCOL_VERSION = 1
+
+        /** Optional packets: [NetPacket.CarAppsRequest] and [NetPacket.CarAppsList]. */
+        const val FEATURE_CAR_APPS = "car_apps"
+
+        /**
+         * Optional packets: [NetPacket.MediaSubscribe], [NetPacket.MediaStates],
+         * [NetPacket.MediaCommand] and [NetPacket.MediaCommandFailed].
+         */
+        const val FEATURE_CAR_MEDIA = "car_media"
+
+        /**
+         * Optional packets: [NetPacket.MediaBrowseRequest] and [NetPacket.MediaBrowseResult], and
+         * the PLAY_ITEM media command.
+         */
+        const val FEATURE_CAR_MEDIA_BROWSE = "car_media_browse"
+
+        /**
+         * Announced in every Handshake. Only says which packets this version can read; whether a
+         * feature is used is decided by its own (off by default) setting.
+         */
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE)
     }
 
     fun start() {
@@ -135,6 +156,9 @@ class ConnectionManager(private val app: MessengerApp) {
     fun sendEvent(event: NetPacket) {
         _engine.value?.sendEvent(event)
     }
+
+    /** See [SyncEngine.peerSupports]. */
+    fun peerSupports(feature: String): Boolean = _engine.value?.peerSupports(feature) == true
 
     fun sendDeauthorize() {
         _engine.value?.sendDeauthorize()
