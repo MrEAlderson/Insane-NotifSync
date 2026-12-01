@@ -13,6 +13,7 @@ import io.ktor.network.sockets.toJavaAddress
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.close
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.readInt
 import io.ktor.utils.io.writeFully
@@ -68,11 +69,20 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         /**
          * A connection that received nothing (not even a ping) for this long is considered dead.
          * Without it, a peer that vanished without closing the socket (hotspot off, out of range,
-         * phone asleep) stayed "connected" for many minutes until TCP itself gave up. Covers about
-         * three missed pings, so one short hiccup on a weak hotspot doesn't drop the connection.
+         * phone asleep) stayed "connected" for many minutes until TCP itself gave up.
+         *
+         * A hotspot can stall for several seconds without dropping its clients, e.g. while the
+         * phone running it leaves a Wi-Fi network and its radio changes channel and scans. TCP
+         * doubles its retransmit pause (0.2, 0.6, 1.4, 3, 6.2, 12.6 s after the loss), so after a
+         * stall of just over 6 s the next data only arrives after 12.6 s: wait a bit longer than that.
          * Both devices need this version: older ones only ping every 30 s and would be dropped.
          */
-        private val LIVENESS_TIMEOUT = 10.seconds
+        private val LIVENESS_TIMEOUT = 14.seconds
+        /**
+         * An established connection this silent (more than two missed pings) gives way to a new one
+         * from the same device: it noticed the loss before us and is reconnecting.
+         */
+        private const val STALE_AFTER_MS = 7_000L
         /** Upper bound for receiving the body of one frame (up to [MAX_FRAME_SIZE]) once its length arrived. */
         private val FRAME_BODY_TIMEOUT = 120.seconds
         /** Outgoing queue bounds for non-protocol frames (notifications); the newest frame is dropped past either. */
@@ -100,6 +110,13 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         @Volatile var pendingLocalEcKeyPair: java.security.KeyPair? = null
         /** Optional packets the peer understands, from its Handshake. */
         @Volatile var peerFeatures: Set<String> = emptySet()
+
+        /** SystemClock.elapsedRealtime() when data last arrived. */
+        @Volatile var lastReceivedAt = android.os.SystemClock.elapsedRealtime()
+        private val closing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** True for the first caller only: a connection is torn down once. */
+        fun beginClose(): Boolean = closing.compareAndSet(false, true)
 
         val isFullyVerified: Boolean get() = isPeerVerified && isMeVerified
 
@@ -206,14 +223,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         } catch (_: Exception) {
             null
         }?.removePrefix("::ffff:") ?: return
-        if (local == "0.0.0.0" || local == "::" || app.nsdManagerHelper.isOwnAddress(local)) return
+        if (local == "0.0.0.0" || local == "::" || app.nsdManagerHelper.isOwnAddress(local, ifUnknown = true)) return
         Log.d("SyncEngine", "Local address $local of the connection to ${c.peerId} is gone, dropping it")
         disconnect(c)
-    }
-
-    /** Closes the active connection's socket right away (used when the engine stops). */
-    protected fun closeActiveSocketNow() {
-        try { connection?.socket?.close() } catch (_: Exception) {}
     }
 
     /** Returns the new connection if this socket may be used, or null if it was rejected (and closed). */
@@ -235,12 +247,15 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         val active = connection
         if (active != null && !active.socket.isClosed) {
             val activePeer = active.peerId
-            if (active.isFullyVerified) {
+            val silentMs = android.os.SystemClock.elapsedRealtime() - active.lastReceivedAt
+            if (active.isFullyVerified && activePeer == peerDeviceId && silentMs > STALE_AFTER_MS) {
+                Log.d("SyncEngine", "Replacing silent connection ($silentMs ms) to $peerDeviceId with its new one")
+                active.beginClose()
+                active.close()
+            } else if (active.isFullyVerified) {
                 Log.d("SyncEngine", "Rejecting connection from $peerDeviceId: active verified connection already established with $activePeer")
                 return reject()
-            }
-
-            if (activePeer == peerDeviceId) {
+            } else if (activePeer == peerDeviceId) {
                 val winnerIsIncoming = peerDeviceId > effectiveDeviceId
                 return if (isIncoming == winnerIsIncoming) {
                     Log.d("SyncEngine", "Replacing pending socket with higher-priority socket (isIncoming=$isIncoming) for peer $peerDeviceId")
@@ -257,6 +272,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 return reject()
             }
         }
+
+        // A replaced connection doesn't run its own cleanup anymore. Without this its device
+        // would count as connected until the engine restarts.
+        active?.peerId?.let { old -> _connectedPeers.update { it - old } }
 
         // Frames still queued for an earlier connection are useless now.
         while (true) {
@@ -383,7 +402,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 val bytes = withContext(Dispatchers.IO) {
                     // The peer pings every few seconds: silence this long means it is gone.
                     val length = try {
-                        withTimeoutOrNull(LIVENESS_TIMEOUT) { inp.readInt() }
+                        withTimeoutOrNull(LIVENESS_TIMEOUT) { inp.readInt() }?.also {
+                            acquired.lastReceivedAt = android.os.SystemClock.elapsedRealtime()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -395,7 +416,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                         }
                         return@withContext null
                     }
-                    withTimeoutOrNull(FRAME_BODY_TIMEOUT) { inp.readFrameBody(length, maxSize) }
+                    withTimeoutOrNull(FRAME_BODY_TIMEOUT) { inp.readFrameBodyWhileAlive(length, maxSize, acquired) }
                 } ?: break
 
                 try {
@@ -416,6 +437,29 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 try { localIn?.cancel(null) } catch (_: Exception) {}
                 try { socket.close() } catch (_: Exception) {}
             }
+        }
+    }
+
+    /**
+     * Reads a frame body, giving up once no more of it arrives for [LIVENESS_TIMEOUT]: a peer that
+     * vanishes in the middle of a large frame must not stay "connected" until [FRAME_BODY_TIMEOUT].
+     */
+    private suspend fun ByteReadChannel.readFrameBodyWhileAlive(length: Int, maxSize: Int, conn: Connection): ByteArray? {
+        if (length <= 0 || length > maxSize) return null
+        return try {
+            val buffer = ByteArray(length)
+            var offset = 0
+            while (offset < length) {
+                val read = withTimeoutOrNull(LIVENESS_TIMEOUT) { readAvailable(buffer, offset, length - offset) } ?: return null
+                if (read < 0) return null
+                if (read > 0) conn.lastReceivedAt = android.os.SystemClock.elapsedRealtime()
+                offset += read
+            }
+            buffer
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -619,7 +663,12 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         if (!conn.isFullyVerified || connection !== conn) return
         val peerId = conn.peerId ?: return
         val deviceName = app.securityManager.getDeviceName(peerId)
-        _connectedPeers.update { it + peerId }
+        // Together with the check: a connection that ends right now must not be added after its
+        // cleanup, or the device would show as connected forever.
+        synchronized(this) {
+            if (connection !== conn) return
+            _connectedPeers.update { it + peerId }
+        }
 
         val devices = app.securityManager.getAuthorizedDevices()
         val selfInfo = devices.find { it.id == peerId }
@@ -627,7 +676,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             sendEvent(NetPacket.SyncSettings(selfInfo.isSyncEnabled), conn)
         }
 
-        updateStatus(ConnectionStatus.Connected(peerId, deviceName))
+        synchronized(this) {
+            if (connection !== conn) return
+            updateStatus(ConnectionStatus.Connected(peerId, deviceName))
+        }
 
         sendEvent(NetPacket.RequestAll, conn)
     }
@@ -772,46 +824,43 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
      * connection, so a delayed cleanup of a stale socket can't wipe out a newer connection.
      */
     protected fun disconnect(conn: Connection?) {
-        val isCurrent = connection === conn
+        // E.g. the network check and the read loop both notice the same loss: the first one counts.
+        if (conn != null && !conn.beginClose()) return
         val wasIntentional = isIntentionalDisconnect || stopped
         val wasVerified = conn?.isFullyVerified == true
-        if (isCurrent) {
-            val isExplicitPairing = connectionStatus.value is ConnectionStatus.PairingRequested || isPairingUserInitiated
-            if (isExplicitPairing && conn?.isFullyVerified != true && !isIntentionalDisconnect) {
-                scope.launch {
-                    app.syncController.onProtocolEvent("Pairing failed: Connection lost or handshake failed.")
+        val peerToClear = conn?.peerId
+
+        // Right away, not only after the socket was closed: the UI must not show the device as
+        // connected meanwhile. All under the monitor, so it can't hit a connection acquired next.
+        val cleared = synchronized(this) {
+            if (connection === conn) {
+                connection = null
+                if (peerToClear != null) _connectedPeers.update { it - peerToClear }
+                val isExplicitPairing = connectionStatus.value is ConnectionStatus.PairingRequested || isPairingUserInitiated
+                if (isExplicitPairing && !wasVerified && !isIntentionalDisconnect) {
+                    scope.launch {
+                        app.syncController.onProtocolEvent("Pairing failed: Connection lost or handshake failed.")
+                    }
                 }
-            }
-            isPairingUserInitiated = false
-            keepAliveJob?.cancel()
+                isPairingUserInitiated = false
+                keepAliveJob?.cancel()
+                onDisconnected()
+                true
+            } else false
         }
-        isIntentionalDisconnect = true
         conn?.pendingKey = null
         conn?.pendingLocalEcKeyPair = null
         conn?.sentNonce = null
-        val peerToClear = conn?.peerId
 
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { conn?.close() }
             } catch (_: Exception) {
-            } finally {
-                val cleared = synchronized(this@SyncEngine) {
-                    if (connection === conn) {
-                        connection = null
-                        true
-                    } else false
-                }
-                if (cleared) {
-                    if (peerToClear != null) {
-                        _connectedPeers.update { it - peerToClear }
-                    }
-                    onDisconnected()
-                    if (peerToClear != null) onPeerLost(peerToClear, wasVerified, wasIntentional)
-                }
-                delay(500.milliseconds)
-                isIntentionalDisconnect = false
             }
+            if (cleared && peerToClear != null) onPeerLost(peerToClear, wasVerified, wasIntentional)
+            delay(500.milliseconds)
+            // What couldn't be flushed by now never will be; frees a writer stuck on it.
+            try { conn?.out?.cancel(java.io.IOException("Connection closed")) } catch (_: Exception) {}
         }
     }
 

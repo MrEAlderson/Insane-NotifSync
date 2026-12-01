@@ -98,6 +98,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         private const val PROBE_CONNECT_TIMEOUT_MS = 2500L
         /** Timeout of a connect to an address mDNS resolved (the peer is known to be there). */
         private const val RESOLVED_CONNECT_TIMEOUT_MS = 8000L
+        /** Head start of the direct probes over an address outside our subnets. */
+        private val OFF_LINK_CONNECT_DELAY = 4.seconds
         /** Probes running at once (a /24 subnet has 253 candidates). */
         private const val PROBE_PARALLELISM = 64
         /** Pause between two probe rounds of the same search. */
@@ -203,10 +205,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         app.syncController.releaseMulticastLock()
         // Close synchronously: callers (ConnectionManager.stop) cancel the scope right after this
         // returns, which would otherwise prevent the sockets from ever being closed.
+        val active = connection
         try { disconnect() } catch (e: Exception) { Log.e("P2pSyncEngine", "Stop error", e) }
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
-        closeActiveSocketNow()
+        try { active?.socket?.close() } catch (_: Exception) {}
         try { selectorManager.close() } catch (_: Exception) {}
     }
 
@@ -465,7 +468,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                     }
 
                     Log.d("P2pSyncEngine", "Discovered target peer $peerName at $host:$port. Connecting...")
-                    connectTo(host, port, peerName)
+                    connectToResolved(host, port, peerName)
                 },
                 onError = { e: Int ->
                     Log.e("P2pSyncEngine", "NSD Discovery error: $e")
@@ -527,7 +530,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                         return@discoverServices
 
                     Log.d("P2pSyncEngine", "Discovered peer $peerName at $host:$port. Connecting...")
-                    connectTo(host, port, peerName)
+                    connectToResolved(host, port, peerName)
                 },
                 onError = { e: Int ->
                     Log.e("P2pSyncEngine", "NSD Discovery error: $e")
@@ -577,6 +580,34 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 handleConnection(socket, isIncoming = false, targetDeviceId = targetDeviceId)
             }
             ProbeResult.CONNECTED
+        }
+    }
+
+    /** Off-link addresses waiting for their turn in [connectToResolved]. */
+    private val pendingOffLink: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Connects to an address mDNS resolved. A phone that runs a hotspot and is on a Wi-Fi network
+     * too may announce its Wi-Fi address (or an IPv6 address that came with that Wi-Fi) to its
+     * hotspot clients. That works, but the connection dies once the phone leaves the Wi-Fi although
+     * the hotspot is still on. So addresses outside our own subnets only get a chance if the
+     * direct probes, which start with the gateway, didn't connect in the meantime.
+     */
+    private fun connectToResolved(host: String, port: Int, peerName: String) {
+        if (app.nsdManagerHelper.isOnLink(host)) {
+            connectTo(host, port, peerName)
+            return
+        }
+        if (!pendingOffLink.add("$host:$port")) return
+        Log.d("P2pSyncEngine", "$host is outside our subnets, trying the direct probes first")
+        scope.launch {
+            try {
+                delay(OFF_LINK_CONNECT_DELAY)
+                // Only while the search that found it still runs.
+                if (!stopped && searchJob?.isActive == true) connectTo(host, port, peerName)
+            } finally {
+                pendingOffLink.remove("$host:$port")
+            }
         }
     }
 

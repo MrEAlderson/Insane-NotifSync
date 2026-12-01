@@ -16,6 +16,15 @@ import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 
 class NsdManagerHelper(context: Context) {
+    companion object {
+        /** Whether two IPv4 addresses are in the same subnet of [prefixLength] bits. */
+        internal fun isSameSubnet(a: Int, b: Int, prefixLength: Int): Boolean {
+            if (prefixLength !in 1..32) return false
+            val mask = -1 shl (32 - prefixLength)
+            return (a and mask) == (b and mask)
+        }
+    }
+
     private val app = context.applicationContext as MessengerApp
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -57,16 +66,37 @@ class NsdManagerHelper(context: Context) {
         return result
     }
 
-    /** True if [host] (IPv4 or IPv6, optionally bracketed or with a scope) is one of our own addresses. */
-    fun isOwnAddress(host: String): Boolean {
+    /** True if [host] is an IPv4 address inside the subnet of one of our own interfaces. */
+    fun isOnLink(host: String): Boolean {
+        return try {
+            // Literals only: this must never cause a DNS lookup.
+            if (host.isEmpty() || !host.all { it.isDigit() || it == '.' }) return false
+            val target = InetAddress.getByName(host) as? Inet4Address ?: return false
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return false
+            interfaces.asSequence().filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
+                .flatMap { it.interfaceAddresses.asSequence() }
+                .any { ia ->
+                    val own = ia.address as? Inet4Address ?: return@any false
+                    isSameSubnet(ipToInt(own), ipToInt(target), ia.networkPrefixLength.toInt())
+                }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * True if [host] (IPv4 or IPv6, optionally bracketed or with a scope) is one of our own
+     * addresses; [ifUnknown] if they can't be read, which can happen while an interface goes away.
+     */
+    fun isOwnAddress(host: String, ifUnknown: Boolean = false): Boolean {
         val bare = host.removePrefix("[").removeSuffix("]").substringBefore('%')
         return try {
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return false
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return ifUnknown
             interfaces.asSequence().flatMap { it.inetAddresses.asSequence() }.any {
                 it.hostAddress?.substringBefore('%').equals(bare, ignoreCase = true)
             }
         } catch (_: Exception) {
-            false
+            ifUnknown
         }
     }
 

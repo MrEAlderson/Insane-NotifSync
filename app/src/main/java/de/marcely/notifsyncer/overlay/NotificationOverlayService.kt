@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,7 @@ class NotificationOverlayService : Service() {
     private fun setupViews() {
         // Added first so it sits below the other overlay windows.
         setupInsetsTracker()
+        setupKeyboardTracker()
 
         // Setup Floating Icon View
         val iconSizePx = floatingWindowSizePx()
@@ -211,6 +213,8 @@ class NotificationOverlayService : Service() {
                 val hideBackground by app.settingsManager.overlayIconHideBackgroundFlow.collectAsStateWithLifecycle()
                 val includeLocalDevice by app.settingsManager.overlayIncludeLocalDeviceFlow.collectAsStateWithLifecycle()
                 val unseenCountState = app.overlayManager.unseenCount.collectAsStateWithLifecycle()
+                val notificationsState = app.overlayManager.filteredNotifications.collectAsStateWithLifecycle()
+                val hasNotifications by remember { derivedStateOf { notificationsState.value.isNotEmpty() } }
                 // The peer set, not the status: it changes the moment a connection ends, while the
                 // status can lag behind (or show a search) with no device connected.
                 val isConnected by app.connectionManager.isAnyPeerConnected.collectAsStateWithLifecycle()
@@ -219,6 +223,7 @@ class NotificationOverlayService : Service() {
                 FloatingIconView(
                     iconSizeDp = iconSize,
                     unseenCount = unseenCountState.value,
+                    hasNotifications = hasNotifications,
                     bgColorHex = bgColorHex,
                     opacity = opacity,
                     isConnected = isConnected,
@@ -241,6 +246,7 @@ class NotificationOverlayService : Service() {
 
         try {
             windowManager.addView(floatingComposeView, floatingParams)
+            updateFloatingVisibility()
         } catch (e: Exception) {
             Log.e("NotificationOverlayService", "Failed to add floating compose view to window manager", e)
             stopSelf()
@@ -621,6 +627,7 @@ class NotificationOverlayService : Service() {
                 visibleInsets = rect
                 v.post { onScreenAreaChanged() }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) onKeyboardInsets(v, insets)
             insets
         }
         view.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -634,6 +641,71 @@ class NotificationOverlayService : Service() {
         } catch (e: Exception) {
             Log.w("NotificationOverlayService", "Failed to add insets tracker, using the stable screen size", e)
         }
+    }
+
+    /** See [setupKeyboardTracker]; null on Android 12+, where [insetsTrackerView] is enough. */
+    private var keyboardTrackerView: View? = null
+    /** The on-screen keyboard is open (in any app); the floating icon is hidden meanwhile. */
+    private var isKeyboardOpen = false
+
+    /**
+     * Before Android 12 an overlay window only gets the keyboard's insets if it is laid out like a
+     * window that needs the keyboard (NOT_FOCUSABLE + ALT_FOCUSABLE_IM), so that needs a window of
+     * its own: these flags would change the area [insetsTrackerView] measures.
+     */
+    private fun setupKeyboardTracker() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+        val view = View(this)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            alpha = 0f
+            @Suppress("DEPRECATION")
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
+            title = "NotifOverlayKeyboardTracker"
+        }
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            onKeyboardInsets(v, insets)
+            insets
+        }
+        try {
+            windowManager.addView(view, params)
+            keyboardTrackerView = view
+        } catch (e: Exception) {
+            Log.w("NotificationOverlayService", "Failed to add keyboard tracker", e)
+        }
+    }
+
+    private fun onKeyboardInsets(view: View, insets: android.view.WindowInsets) {
+        val open = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            insets.isVisible(android.view.WindowInsets.Type.ime())
+        } else {
+            // The keyboard is what the bottom inset has on top of the (stable) navigation bar.
+            @Suppress("DEPRECATION")
+            insets.systemWindowInsetBottom - insets.stableInsetBottom > 80 * resources.displayMetrics.density
+        }
+        if (open == isKeyboardOpen) return
+        isKeyboardOpen = open
+        view.post { updateFloatingVisibility() }
+    }
+
+    /** A hidden window root takes no touches either, so the keyboard below stays usable. */
+    private fun updateFloatingVisibility() {
+        floatingComposeView?.visibility = if (isKeyboardOpen) View.GONE else View.VISIBLE
     }
 
     private fun readVisibleInsets(insets: android.view.WindowInsets): android.graphics.Rect {
@@ -1007,6 +1079,12 @@ class NotificationOverlayService : Service() {
             } catch (_: Exception) {}
         }
         insetsTrackerView = null
+        keyboardTrackerView?.let { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {}
+        }
+        keyboardTrackerView = null
         if (floatingComposeView != null) {
             try {
                 windowManager.removeView(floatingComposeView)

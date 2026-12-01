@@ -10,7 +10,7 @@ class NetworkReceiver(private val syncController: SyncController) : BroadcastRec
         val action = intent.action
         if (action == WifiManager.NETWORK_STATE_CHANGED_ACTION || 
             action == "android.net.wifi.WIFI_AP_STATE_CHANGED") {
-            syncController.onNetworkChanged()
+            syncController.onWifiOrHotspotSwitched()
         }
     }
 }

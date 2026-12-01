@@ -14,6 +14,7 @@ import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.withLock
 
 class SyncController(private val context: Context) {
     private val app = context.applicationContext as MessengerApp
@@ -67,12 +68,36 @@ class SyncController(private val context: Context) {
 
     private var networkChangeJob: Job? = null
     private fun debounceNetworkChange() {
-        networkChangeJob?.cancel()
-        networkChangeJob = scope.launch {
-            delay(1000)
-            onNetworkChanged()
+        // Called on ConnectivityManager's thread; on Main it can't race with itself.
+        scope.launch {
+            // Not restarted by every event: a steady stream (signal updates) would put it off forever.
+            if (networkChangeJob?.isActive == true) return@launch
+            networkChangeJob = scope.launch {
+                delay(1000)
+                onNetworkChanged()
+            }
         }
     }
+
+    private var recheckJob: Job? = null
+
+    /**
+     * The Wi-Fi or the hotspot switched on/off (main thread). Checks now and again shortly after:
+     * the hotspot's address only comes (or goes) a moment later, and nothing else reports that.
+     */
+    fun onWifiOrHotspotSwitched() {
+        onNetworkChanged()
+        recheckJob?.cancel()
+        recheckJob = scope.launch {
+            for (pause in listOf(1500L, 3500L)) {
+                delay(pause)
+                onNetworkChanged()
+            }
+        }
+    }
+
+    /** Checks run one after the other, so a slow old one can't overwrite a newer result. */
+    private val networkCheck = kotlinx.coroutines.sync.Mutex()
 
     init {
         try {
@@ -80,6 +105,8 @@ class SyncController(private val context: Context) {
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                // Also networks without internet, which isWifiConnected() counts too.
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             connectivityManager.registerNetworkCallback(request, networkCallback)
         } catch (e: Exception) {
@@ -123,36 +150,38 @@ class SyncController(private val context: Context) {
      * Safe to call from any thread: the Wi-Fi/hotspot binder lookups run on IO, state on Main.
      */
     fun onNetworkChanged() {
-        scope.launch {
-            val (ssid, isApEnabled, isWifiConnected) = withContext(Dispatchers.IO) {
-                Triple(getCurrentSsid(), isHotspotEnabled(), isWifiConnected())
-            }
-            val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
-            val hasLocalNetwork = isWifiConnected || isApEnabled
-            // Any change here counts for the UI, including an IP address that only arrived now.
-            val addressesChanged = hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value
-            if (addressesChanged) {
-                _hasLocalNetwork.value = hasLocalNetwork
-                _localIpAddress.value = ip
-                _networkVersion.update { it + 1 }
-            }
-            // Drops a connection whose network vanished (so the UI updates at once), and on an
-            // address change re-advertises on the new interfaces (e.g. the hotspot came up after
-            // the app started) and searches again right away.
-            withContext(Dispatchers.IO) { app.connectionManager.onNetworkChanged(addressesChanged) }
+        scope.launch { networkCheck.withLock { checkNetwork() } }
+    }
 
-            // Auto-start only reacts to a different network, not to address or signal updates.
-            val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"
-            if (newState == lastNetworkState) return@launch
-            lastNetworkState = newState
+    private suspend fun checkNetwork() {
+        val (ssid, isApEnabled, isWifiConnected) = withContext(Dispatchers.IO) {
+            Triple(getCurrentSsid(), isHotspotEnabled(), isWifiConnected())
+        }
+        val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
+        val hasLocalNetwork = isWifiConnected || isApEnabled
+        // Any change here counts for the UI, including an IP address that only arrived now.
+        val addressesChanged = hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value
+        if (addressesChanged) {
+            _hasLocalNetwork.value = hasLocalNetwork
+            _localIpAddress.value = ip
             _networkVersion.update { it + 1 }
+        }
+        // Drops a connection whose network vanished (so the UI updates at once), and on an
+        // address change re-advertises on the new interfaces (e.g. the hotspot came up after
+        // the app started) and searches again right away.
+        withContext(Dispatchers.IO) { app.connectionManager.onNetworkChanged(addressesChanged) }
 
-            if (isAutoStartAllowed(ssid, isApEnabled)) {
-                Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
-                startSync()
-            } else {
-                Log.d("SyncController", "Network state changed: $newState. Auto-start not allowed by setting ${app.settingsManager.autoStartMode}.")
-            }
+        // Auto-start only reacts to a different network, not to address or signal updates.
+        val newState = "SSID:${ssid ?: "DISCONNECTED"}|AP:$isApEnabled|WIFI:$isWifiConnected"
+        if (newState == lastNetworkState) return
+        lastNetworkState = newState
+        _networkVersion.update { it + 1 }
+
+        if (isAutoStartAllowed(ssid, isApEnabled)) {
+            Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
+            startSync()
+        } else {
+            Log.d("SyncController", "Network state changed: $newState. Auto-start not allowed by setting ${app.settingsManager.autoStartMode}.")
         }
     }
 
@@ -183,6 +212,8 @@ class SyncController(private val context: Context) {
             @Suppress("DEPRECATION")
             connectivityManager.allNetworks.any { network ->
                 val caps = connectivityManager.getNetworkCapabilities(network) ?: return@any false
+                // A VPN lists the transports below it, and may do so a while after they are gone.
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@any false
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
             }
         } catch (e: Exception) {

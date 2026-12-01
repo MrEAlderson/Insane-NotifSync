@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +45,8 @@ import de.marcely.notifsyncer.overlay.FloatingIconForm
 fun FloatingIconView(
     iconSizeDp: Int,
     unseenCount: Int,
+    /** There is at least one notification, read or not: the bell is filled then, outlined otherwise. */
+    hasNotifications: Boolean = true,
     bgColorHex: String = "#1C1E26",
     opacity: Float = 1.0f,
     isConnected: Boolean = true,
@@ -98,7 +101,8 @@ fun FloatingIconView(
     val glyph = when {
         showNoNetworkWarning -> Icons.Default.WifiOff
         showNoDeviceWarning -> Icons.Default.CloudOff
-        else -> Icons.Default.Notifications
+        hasNotifications -> Icons.Default.Notifications
+        else -> Icons.Outlined.Notifications
     }
     val glyphDescription = when {
         showNoNetworkWarning -> "No Wi-Fi or hotspot"
