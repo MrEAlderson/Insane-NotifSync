@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
@@ -42,7 +44,23 @@ android {
         unitTests.isReturnDefaultValues = false
     }
 
+    // Optional own signing key (keystore.properties is git-ignored); falls back to the default debug key.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val ownSigning = if (keystoreProps.getProperty("storePassword").isNullOrEmpty()) null else
+        signingConfigs.create("own") {
+            storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+            storePassword = keystoreProps.getProperty("storePassword")
+            keyAlias = keystoreProps.getProperty("keyAlias")
+            keyPassword = keystoreProps.getProperty("keyPassword")
+        }
+
     buildTypes {
+        debug {
+            ownSigning?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
