@@ -440,6 +440,7 @@ class NotificationOverlayService : Service() {
                     ttsVolume = ttsVolume,
                     tapToExpand = headsUpTapToExpand,
                     onHide = { app.overlayManager.dismissHeadsUp() },
+                    onSwipeAway = { app.overlayManager.dismissHeadsUpAsSeen() },
                     onOpen = { item ->
                         removeHeadsUpWindowNow()
                         // Show this conversation expanded in the notification center.

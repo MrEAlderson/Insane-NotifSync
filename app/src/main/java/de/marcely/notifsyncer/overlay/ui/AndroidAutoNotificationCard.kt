@@ -463,7 +463,7 @@ fun AndroidAutoNotificationCard(
     val cardSwipeThreshold = remember(density) { with(density) { 90.dp.toPx() } }
 
     val currentOffsetX = cardOffsetX.value
-    val cardAlpha = (1f - (abs(currentOffsetX) / (cardSwipeThreshold * 3f))).coerceIn(0f, 1f)
+    val cardAlpha = (1f - (abs(currentOffsetX) / (cardSwipeThreshold * 1.2f))).coerceIn(0f, 1f)
 
     Card(
         modifier = Modifier
@@ -509,6 +509,8 @@ fun AndroidAutoNotificationCard(
                 } else it
             },
         colors = CardDefaults.cardColors(containerColor = colors.Card),
+        // The banner floats over other apps: its shadow belongs to the card so it moves and fades with it.
+        elevation = CardDefaults.cardElevation(defaultElevation = if (compact) 12.dp else 0.dp),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(

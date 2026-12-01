@@ -489,6 +489,23 @@ class NotificationOverlayManager(private val context: Context) {
         _headsUp.value = shown
     }
 
+    /** The user swiped the banner away: that conversation doesn't count as unseen in the icon's counter. */
+    @Synchronized
+    fun dismissHeadsUpAsSeen() {
+        val current = _headsUp.value
+        if (current != null) {
+            val conversationKey = current.getConversationKey()
+            val sameConversation = _rawNotifications.value.values
+                .filter { it.getConversationKey() == conversationKey }.mapTo(HashSet()) { it.key }
+            sameConversation.add(current.key)
+            sameConversation.forEach { pendingOpenReceipts.remove(it) }
+            if (_unseenKeys.value.any { it in sameConversation }) {
+                _unseenKeys.value = _unseenKeys.value - sameConversation
+            }
+        }
+        dismissHeadsUp()
+    }
+
     fun dismissHeadsUp() {
         _headsUp.value = null
         isHeadsUpBusy = false

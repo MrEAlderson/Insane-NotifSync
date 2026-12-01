@@ -101,7 +101,7 @@ fun FloatingIconView(
     val glyph = when {
         showNoNetworkWarning -> Icons.Default.WifiOff
         showNoDeviceWarning -> Icons.Default.CloudOff
-        hasNotifications -> Icons.Default.Notifications
+        unseenCount > 0 -> Icons.Default.Notifications
         else -> Icons.Outlined.Notifications
     }
     val glyphDescription = when {

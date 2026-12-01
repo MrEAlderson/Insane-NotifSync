@@ -40,6 +40,8 @@ fun AndroidAutoHeadsUp(
     ttsVolume: Float,
     tapToExpand: Boolean = false,
     onHide: () -> Unit,
+    /** The user swiped or closed the banner. */
+    onSwipeAway: () -> Unit = onHide,
     /** Opens the notification center on this conversation. */
     onOpen: (OverlayNotificationItem) -> Unit,
     onTypedReply: (OverlayNotificationItem) -> Unit,
@@ -85,7 +87,6 @@ fun AndroidAutoHeadsUp(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .shadow(elevation = 12.dp, shape = RoundedCornerShape(24.dp))
             ) {
                 AndroidAutoNotificationCard(
                     item = shown,
@@ -99,7 +100,7 @@ fun AndroidAutoHeadsUp(
                     compact = true,
                     tapToExpand = tapToExpand,
                     // Swiping or closing the banner only hides it; the notification stays.
-                    onDismiss = onHide,
+                    onDismiss = onSwipeAway,
                     onInputFocusChanged = {},
                     onTypedReplyElsewhere = { onTypedReply(shown) },
                     onOpen = { onOpen(shown) },
