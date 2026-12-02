@@ -212,7 +212,62 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     private fun openDestinationInMaps(context: Context, urlOrText: String) {
-        val uri = parseMapsUri(urlOrText)
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                try {
+                    resolveMapsUri(urlOrText)
+                } catch (e: Exception) {
+                    Log.w("DestinationSharing", "Resolving destination failed", e)
+                    parseMapsUri(urlOrText)
+                }
+            }
+            launchMapsUri(context, urlOrText, uri)
+        }
+    }
+
+    /**
+     * Short links (maps.app.goo.gl) are Firebase Dynamic Links. If they end up in a browser they
+     * show a Firebase error page, so follow the redirects ourselves and open coordinates directly.
+     */
+    private fun resolveMapsUri(urlOrText: String): Uri {
+        var uri = parseMapsUri(urlOrText)
+        var hops = 0
+        while (hops++ < 6 && isShortLink(uri)) {
+            val conn = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                val code = conn.responseCode
+                val location = conn.getHeaderField("Location")
+                if (code !in 300..399 || location == null) break
+                uri = Uri.parse(java.net.URL(java.net.URL(uri.toString()), location).toString())
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        val s = Uri.decode(uri.toString())
+        val coords = Regex("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)").find(s)?.destructured
+            ?: Regex("[?&](?:q|query|destination|ll)=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(s)?.destructured
+            ?: Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(s)?.destructured
+        if (coords != null) {
+            val (lat, lng) = coords
+            val name = Regex("/maps/place/([^/@?]+)").find(uri.toString())?.groupValues?.get(1)
+                ?.let { Uri.decode(it).replace('+', ' ') }
+            val label = if (name != null) "($name)" else ""
+            return Uri.parse("geo:$lat,$lng?q=$lat,$lng${Uri.encode(label, "()")}")
+        }
+        return if (isShortLink(uri)) parseMapsUri(urlOrText) else uri
+    }
+
+    private fun isShortLink(uri: Uri): Boolean {
+        val host = uri.host?.lowercase() ?: return false
+        return host == "maps.app.goo.gl" || host == "goo.gl" || host == "g.co"
+    }
+
+    private fun launchMapsUri(context: Context, urlOrText: String, uri: Uri) {
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https" && scheme != "geo") {
             Log.w("DestinationSharing", "Rejected unsafe URI scheme: $scheme")
@@ -240,9 +295,9 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     private fun parseMapsUri(urlOrText: String): Uri {
         val trimmed = urlOrText.trim()
-        val urlMatch = Regex("https?://[\\w\\.\\-%/\\?=&+#]+").find(trimmed)
+        val urlMatch = Regex("https?://\\S+").find(trimmed)
         if (urlMatch != null) {
-            return Uri.parse(urlMatch.value)
+            return Uri.parse(urlMatch.value.trimEnd('.', ',', ')', ';'))
         }
         if (trimmed.startsWith("geo:")) {
             return Uri.parse(trimmed)
