@@ -37,7 +37,7 @@ fun DestinationSharingSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         SettingsSwitchItem(
             title = "Open on Virtual Display (Root)",
-            description = "Open received destinations on the virtual display that already runs Google Maps (e.g. in a car launcher) instead of fullscreen on the phone. Requires root; without it, a visible secondary display is tried instead.",
+            description = "Open received destinations on the virtual display where your maps/navigation app already runs (e.g. in a car launcher) instead of fullscreen on the phone. Requires root; without it, a visible secondary display is tried instead.",
             icon = Icons.Default.Navigation,
             checked = rootLaunch,
             enabled = enabled,

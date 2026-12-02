@@ -787,7 +787,7 @@ class SettingsManager(private val context: Context) {
 
     val destinationSharingRootLaunchFlow = MutableStateFlow(destinationSharingRootLaunch)
 
-    /** Root only: open received destinations on the virtual display that already runs Google Maps. */
+    /** Root only: open received destinations on the virtual display that already runs the maps/navigation app. */
     var destinationSharingRootLaunch: Boolean
         get() = prefs.getBoolean("destination_sharing_root_launch", false)
         set(value) {
