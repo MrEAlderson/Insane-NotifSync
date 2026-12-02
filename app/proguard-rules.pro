@@ -1,6 +1,9 @@
 # R8 keep rules for InsaneNotifSync.
 # Used by the minified release build (isMinifyEnabled = true in app/build.gradle.kts).
 
+# Unused code is still removed and the rest optimized, but names stay readable (in stack traces too).
+-dontobfuscate
+
 # --- Xposed (libxposed) ---
 # Loaded by name from META-INF/xposed/java_init.list inside system_server.
 -keep class de.marcely.notifsyncer.xposed.XposedInit { *; }
@@ -36,6 +39,10 @@
 # Compile-time-only annotations referenced by Tink; not needed at runtime.
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
+
+# --- Speech recognition: native code looks these up by name ---
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
 
 # --- Logging ---
 # Strip verbose/debug/info logging from release builds: it runs for every notification and would

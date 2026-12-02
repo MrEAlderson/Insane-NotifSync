@@ -1,10 +1,17 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import dev.rikka.tools.refine.RefineFactory
 import java.util.Properties
+import org.objectweb.asm.ClassVisitor
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.refine)
+    // Only puts Refine on the build classpath; its transform is registered below.
+    alias(libs.plugins.refine) apply false
 }
 
 android {
@@ -36,7 +43,7 @@ android {
         }
         create("x86") {
             dimension = "abi"
-            ndk { abiFilters += listOf("x86_64", "x86") }
+            ndk { abiFilters += "x86_64" }
         }
     }
 
@@ -74,6 +81,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    packaging {
+        jniLibs {
+            excludes += "lib/x86/**"
+        }
+    }
     buildFeatures {
         compose = true
         aidl = true
@@ -82,6 +94,30 @@ android {
     sourceSets {
         getByName("main") {
             resources.srcDir("src/main/resources")
+        }
+    }
+}
+
+// Rewrites the hidden-API stand-ins to the real framework classes. Applying the Refine plugin would
+// run this over every library class too, and it looks up each class that any code mentions, which
+// dominated full builds. So: only this module, and only lookups of stand-ins, whose @RefineAs
+// classes must therefore have "Hidden" in their name.
+abstract class StandInRefineFactory : RefineFactory(), AsmClassVisitorFactory<InstrumentationParameters> {
+    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor {
+        val standInsOnly = object : ClassContext by classContext {
+            override fun loadClassData(className: String) =
+                if ("Hidden" in className) classContext.loadClassData(className) else null
+        }
+        return super.createClassVisitor(standInsOnly, nextClassVisitor)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.components.forEach { component ->
+            component.instrumentation.transformClassesWith(
+                StandInRefineFactory::class.java, InstrumentationScope.PROJECT
+            ) {}
         }
     }
 }
@@ -102,7 +138,8 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.jmdns)
     implementation(libs.ktor.network)
-    implementation(libs.sherpa.onnx)
+    implementation(variantOf(libs.sherpa.onnx) { artifactType("aar") })
+    implementation(libs.onnxruntime.android)
     // Experimental car media: MediaBrowserCompat, to browse and search media apps.
     implementation(libs.androidx.media)
 

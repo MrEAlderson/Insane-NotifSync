@@ -31,18 +31,26 @@ data class ModelFile(val name: String, val url: String, val sizeBytes: Long)
 enum class SpeechModel(val id: String, val files: List<ModelFile>) {
     WHISPER_BASE(
         "whisper-base",
-        hf("sherpa-onnx-whisper-base", "base-encoder.int8.onnx" to 29_120_534L, "base-decoder.int8.onnx" to 130_672_026L, "base-tokens.txt" to 816_730L)
+        hf("sherpa-onnx-whisper-base", "bb53ee204431c90d314c1cc08d28d23e5b7927cc", "base-encoder.int8.onnx" to 29_120_534L, "base-decoder.int8.onnx" to 130_672_026L, "base-tokens.txt" to 816_730L)
     ),
     WHISPER_SMALL(
         "whisper-small",
-        hf("sherpa-onnx-whisper-small", "small-encoder.int8.onnx" to 112_442_483L, "small-decoder.int8.onnx" to 262_226_114L, "small-tokens.txt" to 816_730L)
+        hf("sherpa-onnx-whisper-small", "8f3c18b358db4d1f2fc1eae49d75cd20989e4309", "small-encoder.int8.onnx" to 112_442_483L, "small-decoder.int8.onnx" to 262_226_114L, "small-tokens.txt" to 816_730L)
     ),
     PARAKEET_V3(
         "parakeet-tdt-0.6b-v3",
         hf(
-            "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+            "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "ed5d745623472f97cfc2e6c2916ee248798fc5a8",
             "encoder.int8.onnx" to 652_282_294L, "decoder.int8.onnx" to 11_845_274L,
             "joiner.int8.onnx" to 6_355_277L, "tokens.txt" to 93_939L
+        )
+    ),
+    /** Tells which of the chosen languages is spoken (experimental), see [LanguageId]. */
+    LANGUAGE_ID(
+        "lang-id-ecapa",
+        listOf(
+            languageIdFile("lang-id-ecapa.onnx", 759_814L),
+            languageIdFile("lang-id-ecapa.onnx.data", 85_327_872L)
         )
     ),
     /** Voice activity detection: tells when you started and stopped speaking. Needed by all local models. */
@@ -62,8 +70,14 @@ enum class SpeechModel(val id: String, val files: List<ModelFile>) {
     }
 }
 
-private fun hf(repo: String, vararg files: Pair<String, Long>): List<ModelFile> =
-    files.map { (name, size) -> ModelFile(name, "https://huggingface.co/csukuangfj/$repo/resolve/main/$name", size) }
+/** SpeechBrain's VoxLingua107 model, converted to ONNX for Kesha Voice Kit; one fixed revision. */
+private fun languageIdFile(name: String, size: Long) = ModelFile(
+    name, "https://huggingface.co/aoiandroid/SpeechBrain-coreml/resolve/3b2760ebce584c5f2af0872e8b8b1e39b612bd91/$name", size
+)
+
+/** Files of a Hugging Face repository at one fixed [revision], which their sizes belong to. */
+private fun hf(repo: String, revision: String, vararg files: Pair<String, Long>): List<ModelFile> =
+    files.map { (name, size) -> ModelFile(name, "https://huggingface.co/csukuangfj/$repo/resolve/$revision/$name", size) }
 
 sealed interface ModelState {
     data object NotDownloaded : ModelState
@@ -153,6 +167,7 @@ class SpeechModelManager(context: Context) {
 
     fun delete(model: SpeechModel) {
         cancelDownload(model)
+        if (model == SpeechModel.LANGUAGE_ID) LanguageId.release()
         synchronized(recognizerLock) {
             if (loadedKey?.model == model) releaseRecognizerLocked()
         }
@@ -261,7 +276,7 @@ class SpeechModelManager(context: Context) {
                     modelType = "nemo_transducer",
                     numThreads = threads
                 )
-                SpeechModel.SILERO_VAD -> throw IllegalArgumentException("Not a recognizer model")
+                SpeechModel.LANGUAGE_ID, SpeechModel.SILERO_VAD -> throw IllegalArgumentException("Not a recognizer model")
             }
             val started = System.currentTimeMillis()
             val recognizer = OfflineRecognizer(null, OfflineRecognizerConfig(modelConfig = modelConfig))
@@ -269,6 +284,30 @@ class SpeechModelManager(context: Context) {
             loaded = recognizer
             loadedKey = key
             return recognizer
+        }
+    }
+
+    /** [language] is ISO 639-1, "" if the model doesn't say. */
+    data class Decoded(val text: String, val language: String)
+
+    /**
+     * Transcribes [audio] (slow: call off the main thread). [options] apply to this one
+     * transcription only; Whisper knows "language" and "language_candidates".
+     */
+    fun decode(
+        model: SpeechModel, language: String, audio: FloatArray, sampleRate: Int,
+        options: Map<String, String> = emptyMap()
+    ): Decoded {
+        val recognizer = obtainRecognizer(model, language)
+        val stream = recognizer.createStream()
+        try {
+            options.forEach { (key, value) -> stream.setOption(key, value) }
+            stream.acceptWaveform(audio, sampleRate)
+            recognizer.decode(stream)
+            val result = recognizer.getResult(stream)
+            return Decoded(result.text, result.lang.removePrefix("<|").removeSuffix("|>"))
+        } finally {
+            stream.release()
         }
     }
 

@@ -6,9 +6,24 @@ data class ListenRequest(
     val yesNo: Boolean,
     /** Speech languages chosen in the settings (BCP-47 tags), most important first; may be empty. */
     val languages: List<String>,
-    /** Words the answer is expected to contain, for recognizers that can be nudged. */
-    val expectedWords: List<String> = emptyList()
-)
+    /** Words (or names) likely to be said, for recognizers that can be nudged. */
+    val expectedWords: List<String> = emptyList(),
+    /** Until when (uptime, ms) the microphone would hear the app's own start tone; 0 without one. */
+    val toneEndsAt: Long = 0L,
+    /** Tell the language with [LanguageId] (experimental; several languages, model downloaded). */
+    val detectLanguage: Boolean = false,
+    /** The language last understood; used with [detectLanguage]. */
+    val memory: LanguageMemory? = null,
+    /** For [yesNo]: whether a text is an answer. If not, other languages are tried. */
+    val isAnswer: (String) -> Boolean = { true }
+) {
+    /**
+     * How many windows at the start of a recording, whose microphone opened at [micOpenedAt]
+     * (uptime, ms), are to be blanked because of the start tone: none if it opened after the tone.
+     */
+    fun deafWindows(micOpenedAt: Long, windowMs: Int): Int =
+        ((toneEndsAt - micOpenedAt).coerceAtLeast(0L).toInt() + windowMs - 1) / windowMs
+}
 
 enum class SpeechError {
     /** Nothing (intelligible) was said. Worth asking again. */

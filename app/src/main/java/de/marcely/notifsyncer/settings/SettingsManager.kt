@@ -485,6 +485,23 @@ class SettingsManager(private val context: Context) {
     val overlayMaxConversationMessagesFlow = MutableStateFlow(overlayMaxConversationMessages)
     val overlayCollapsedConversationMessagesFlow = MutableStateFlow(overlayCollapsedConversationMessages)
     val overlayTapToExpandFlow = MutableStateFlow(overlayTapToExpand)
+    val experimentalLanguageDetectionFlow = MutableStateFlow(prefs.getBoolean("experimental_language_detection", false))
+
+    /** Experimental: tell the spoken language with a model of its own (several speech languages). */
+    var experimentalLanguageDetection: Boolean
+        get() = prefs.getBoolean("experimental_language_detection", false)
+        set(value) {
+            if (value == experimentalLanguageDetection) return
+            prefs.edit().putBoolean("experimental_language_detection", value).apply()
+            experimentalLanguageDetectionFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** The language last understood by the language detection (ISO 639-1), or "". */
+    var overlayLastHeardLanguage: String
+        get() = prefs.getString("overlay_last_heard_language", "") ?: ""
+        set(value) { prefs.edit().putString("overlay_last_heard_language", value).apply() }
+
     val overlaySpeechEngineFlow = MutableStateFlow(overlaySpeechEngine)
     val overlayWhisperModelFlow = MutableStateFlow(overlayWhisperModel)
 

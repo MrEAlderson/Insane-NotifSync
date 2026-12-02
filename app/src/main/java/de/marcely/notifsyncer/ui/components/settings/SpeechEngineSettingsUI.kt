@@ -19,6 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -147,6 +148,42 @@ fun SpeechEngineSettings(viewModel: MainViewModel, enabled: Boolean) {
                 }
             }
         }
+        LanguageDetectionSetting(viewModel, states, enabled)
+    }
+}
+
+/** Experimental: a model of its own that tells which of the chosen languages is spoken. */
+@Composable
+private fun LanguageDetectionSetting(viewModel: MainViewModel, states: Map<SpeechModel, ModelState>, enabled: Boolean) {
+    val on by viewModel.experimentalLanguageDetection.collectAsStateWithLifecycle()
+    val model = SpeechModel.LANGUAGE_ID
+    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Language detection (Experimental)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "With two or more speech languages, a separate on-device model tells which one you speak. " +
+                        "Works with Google (Android 13 and newer) and Whisper, not with Parakeet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(checked = on, enabled = enabled, onCheckedChange = { viewModel.setExperimentalLanguageDetection(it) })
+        }
+        if (on) {
+            Spacer(modifier = Modifier.height(8.dp))
+            ModelDownloadRow(
+                model = model,
+                state = states[model] ?: ModelState.NotDownloaded,
+                vadReady = states[SpeechModel.SILERO_VAD] == ModelState.Ready,
+                enabled = enabled,
+                onDownload = { viewModel.downloadSpeechModel(model) },
+                onCancel = { viewModel.cancelSpeechModelDownload(model) },
+                onDelete = { viewModel.deleteSpeechModel(model) },
+                pendingHint = "Best over Wi-Fi. Until it's downloaded, nothing changes."
+            )
+        }
     }
 }
 
@@ -166,7 +203,8 @@ private fun ModelDownloadRow(
     enabled: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    pendingHint: String = "Best over Wi-Fi. Until it's downloaded, Google is used."
 ) {
     when (state) {
         is ModelState.Downloading -> Column {
@@ -200,7 +238,7 @@ private fun ModelDownloadRow(
                 Text("Download (${formatMb(size)})")
             }
             Text(
-                "Best over Wi-Fi. Until it's downloaded, Google is used.",
+                pendingHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

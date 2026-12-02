@@ -117,6 +117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayTapToExpand = app.settingsManager.overlayTapToExpandFlow.asStateFlow()
     val overlaySpeechEngine = app.settingsManager.overlaySpeechEngineFlow.asStateFlow()
     val overlayWhisperModel = app.settingsManager.overlayWhisperModelFlow.asStateFlow()
+    val experimentalLanguageDetection = app.settingsManager.experimentalLanguageDetectionFlow.asStateFlow()
     /** Download state of each on-device speech model. */
     val speechModelStates = app.speechModelManager.states
     val overlayDelayedCounterReset = app.settingsManager.overlayDelayedCounterResetFlow.asStateFlow()
@@ -195,6 +196,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * model. If an on-device engine is selected and its model is missing here, download it.
      */
     private fun redownloadSpeechModelAfterImport() {
+        val languageId = de.marcely.notifsyncer.overlay.stt.SpeechModel.LANGUAGE_ID
+        if (app.settingsManager.experimentalLanguageDetection && !app.speechModelManager.isUsable(languageId)) {
+            app.speechModelManager.download(languageId)
+        }
         val settings = app.settingsManager
         if (!settings.consumeModelRedownloadAfterImport()) return
         if (!settings.overlayReplaceTextWithVoice) return
@@ -618,6 +623,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setOverlayWhisperModel(size: de.marcely.notifsyncer.overlay.WhisperModelSize) {
         app.settingsManager.overlayWhisperModel = size
         app.speechModelManager.releaseRecognizer()
+    }
+
+    fun setExperimentalLanguageDetection(enabled: Boolean) {
+        app.settingsManager.experimentalLanguageDetection = enabled
+        if (!enabled) de.marcely.notifsyncer.overlay.stt.LanguageId.release()
     }
 
     fun downloadSpeechModel(model: de.marcely.notifsyncer.overlay.stt.SpeechModel) {

@@ -3,8 +3,10 @@ package de.marcely.notifsyncer.overlay.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -15,8 +17,11 @@ import androidx.core.content.ContextCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.stt.GoogleSpeechEngine
+import de.marcely.notifsyncer.overlay.stt.LanguageId
+import de.marcely.notifsyncer.overlay.stt.LanguageMemory
 import de.marcely.notifsyncer.overlay.stt.ListenRequest
 import de.marcely.notifsyncer.overlay.stt.LocalSpeechEngine
+import de.marcely.notifsyncer.overlay.stt.MultilingualGoogleEngine
 import de.marcely.notifsyncer.overlay.stt.SpeechCallbacks
 import de.marcely.notifsyncer.overlay.stt.SpeechEngine
 import de.marcely.notifsyncer.overlay.stt.SpeechError
@@ -83,6 +88,10 @@ class VoiceReplyController(
 
     companion object {
         private const val TAG = "VoiceReply"
+        /** The length of [SoundType.BLINK], which sounds as the microphone opens. */
+        private const val START_TONE_MS = 200
+        /** A sound is heard a little after it is played. */
+        private const val TONE_LATENCY_MS = 60
 
         /** The "model not downloaded, using Google" hint is shown once per app start. */
         @Volatile
@@ -100,6 +109,7 @@ class VoiceReplyController(
             return
         }
         val s = enter(Phase.ASKING_REPLY)
+        preloadModel()
         speak(OverlayVoiceTranslations.getReplyPrompt(tts.getOrCreate(), languages)) {
             if (session == s) listen(yesNo = true, s = s)
         }
@@ -115,6 +125,7 @@ class VoiceReplyController(
         val s = enter(Phase.DICTATING)
         transcript = ""
         if (withPrompt) {
+            preloadModel()
             speak(OverlayVoiceTranslations.getDictatePrompt(tts.getOrCreate(), languages)) {
                 if (session == s) listen(yesNo = false, s = s)
             }
@@ -242,6 +253,25 @@ class VoiceReplyController(
         return null
     }
 
+    /** Loads on-device models while the question is still being read out. */
+    private fun preloadModel() {
+        if (detectsLanguage()) LanguageId.warm(context, app.speechModelManager)
+        val model = localModel(showHints = false) ?: return
+        LocalSpeechEngine.preload(app.speechModelManager, model, languages)
+    }
+
+    /** The experimental language detection applies: switched on, downloaded, and languages to tell apart. */
+    private fun detectsLanguage(): Boolean =
+        app.settingsManager.experimentalLanguageDetection &&
+            languages.filter { it.isNotBlank() }.map { LocalSpeechEngine.baseLanguage(it) }.distinct().size > 1 &&
+            app.speechModelManager.isUsable(SpeechModel.LANGUAGE_ID)
+
+    private val languageMemory = object : LanguageMemory {
+        override var lastHeard: String
+            get() = app.settingsManager.overlayLastHeardLanguage
+            set(value) { app.settingsManager.overlayLastHeardLanguage = value }
+    }
+
     private fun canListen(showHints: Boolean): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             if (showHints) Toast.makeText(context, "Please grant Microphone permission for voice replies", Toast.LENGTH_LONG).show()
@@ -254,20 +284,11 @@ class VoiceReplyController(
         return true
     }
 
-    /** First of the recognizer's guesses (best first) that is a clear yes / no / change. */
-    private fun classify(alternatives: List<String>): OverlayVoiceTranslations.Answer {
-        for (alternative in alternatives) {
-            val answer = OverlayVoiceTranslations.classifyAnswer(alternative)
-            if (answer != OverlayVoiceTranslations.Answer.UNKNOWN) return answer
-        }
-        return OverlayVoiceTranslations.Answer.UNKNOWN
-    }
-
     private fun handleResult(s: Int, alternatives: List<String>) {
         if (session != s) return
         val best = alternatives.firstOrNull()?.trim().orEmpty()
         when (phase) {
-            Phase.ASKING_REPLY -> when (classify(alternatives)) {
+            Phase.ASKING_REPLY -> when (OverlayVoiceTranslations.classifyAnswers(alternatives)) {
                 OverlayVoiceTranslations.Answer.YES, OverlayVoiceTranslations.Answer.RETRY -> startDictation(withPrompt = true)
                 OverlayVoiceTranslations.Answer.NO -> finish(sent = false)
                 OverlayVoiceTranslations.Answer.UNKNOWN -> if (!askAgain(s, yesNo = true)) finish(sent = false)
@@ -275,11 +296,12 @@ class VoiceReplyController(
             Phase.DICTATING -> {
                 val message = best.ifBlank { transcript }
                 when {
+                    OverlayVoiceTranslations.isCancelCommand(message) -> cancel()
                     message.isNotBlank() -> confirmOrSend(if (searchMode) message else replaceSpokenEmojis(message, languages))
                     !askAgain(s, yesNo = false) -> cancel()
                 }
             }
-            Phase.CONFIRMING -> when (classify(alternatives)) {
+            Phase.CONFIRMING -> when (OverlayVoiceTranslations.classifyAnswers(alternatives)) {
                 OverlayVoiceTranslations.Answer.YES -> send()
                 OverlayVoiceTranslations.Answer.NO -> cancel()
                 OverlayVoiceTranslations.Answer.RETRY -> retry()
@@ -319,10 +341,13 @@ class VoiceReplyController(
     private fun listen(yesNo: Boolean, s: Int) {
         stopRecognizer()
         val model = localModel(showHints = false)
-        val created: SpeechEngine = if (model != null) {
-            LocalSpeechEngine(app.speechModelManager, model)
-        } else {
-            GoogleSpeechEngine(context)
+        val detect = detectsLanguage()
+        val created: SpeechEngine = when {
+            model != null -> LocalSpeechEngine(app.speechModelManager, model)
+            // Handing Google our own audio, which restarting it in another language takes.
+            detect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                MultilingualGoogleEngine(context, app.speechModelManager)
+            else -> GoogleSpeechEngine(context)
         }
         engine = created
 
@@ -332,11 +357,24 @@ class VoiceReplyController(
         // recognizer records on the app's behalf, so it needs it just as much.
         holdsMicForeground = OverlayMicHost.enter()
         playSound(SoundType.BLINK)
+        // Timed from the tone's start: the microphone opens a little later.
+        val toneEndsAt = if (app.settingsManager.overlaySoundEnabled) {
+            SystemClock.uptimeMillis() + START_TONE_MS + TONE_LATENCY_MS
+        } else 0L
 
         val request = ListenRequest(
             yesNo = yesNo,
             languages = languages.toList(),
-            expectedWords = if (yesNo) OverlayVoiceTranslations.answerWords else emptyList()
+            expectedWords = when {
+                yesNo -> OverlayVoiceTranslations.answerWords
+                // The name of who is written to is likely to come up.
+                !searchMode && recipient.isNotBlank() && !isPhoneNumber(recipient) -> listOf(recipient)
+                else -> emptyList()
+            },
+            toneEndsAt = toneEndsAt,
+            detectLanguage = detect,
+            memory = if (detect) languageMemory else null,
+            isAnswer = { OverlayVoiceTranslations.classifyAnswer(it) != OverlayVoiceTranslations.Answer.UNKNOWN }
         )
         created.start(request, object : SpeechCallbacks {
             override fun onListening() {

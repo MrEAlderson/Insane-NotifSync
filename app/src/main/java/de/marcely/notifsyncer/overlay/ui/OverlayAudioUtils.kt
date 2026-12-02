@@ -188,7 +188,7 @@ object OverlayVoiceTranslations {
 
     private val noWords = setOf(
         "no", "nope", "cancel", "don't", "dont", "stop", "never",
-        "nein", "nee", "abbrechen", "nicht", "stopp",
+        "nein", "nee", "nö", "abbrechen", "nicht", "stopp", "stornieren", "verwerfen",
         "non", "annuler", "pas", "arrête",
         "cancelar", "nada"
     )
@@ -200,23 +200,43 @@ object OverlayVoiceTranslations {
     )
     private val yesWords = setOf(
         "yes", "yeah", "yep", "yup", "sure", "send", "ok", "okay", "correct", "right",
-        "ja", "jawohl", "genau", "senden", "schicken", "richtig", "klar",
+        "ja", "jap", "jup", "jawohl", "jawoll", "genau", "senden", "absenden", "schicken", "richtig", "klar", "passt",
         "oui", "ouais", "envoyer", "envoie", "d'accord", "dacc",
         "sí", "si", "claro", "enviar", "envía", "envia", "vale", "correcto"
     )
+
+    /** Answers are short. Anything longer is talk in the car, or the radio. */
+    private const val MAX_ANSWER_WORDS = 6
 
     /** Interprets a spoken answer to a yes/no question ("Send it?", "Do you want to reply?"). */
     fun classifyAnswer(spoken: String): Answer {
         val words = spoken.lowercase(Locale.ROOT)
             .split(Regex("[^\\p{L}']+"))
             .filter { it.isNotBlank() }
-        if (words.isEmpty()) return Answer.UNKNOWN
-        // "Don't send" contains "send", so the negative and the correction words win.
-        if (words.any { it in noWords }) return Answer.NO
+        if (words.isEmpty() || words.size > MAX_ANSWER_WORDS) return Answer.UNKNOWN
+        // "No, change it" asks for a correction rather than to drop the message; neither sends.
         if (words.any { it in retryWords }) return Answer.RETRY
+        // "Don't send" contains "send", so the negative words win over the positive ones.
+        if (words.any { it in noWords }) return Answer.NO
         if (words.any { it in yesWords }) return Answer.YES
         return Answer.UNKNOWN
     }
+
+    /**
+     * The answer among a recognizer's guesses, best first: that of the first guess that is one. A
+     * "yes" that another guess hears as "no" is not taken, as it would send the message.
+     */
+    fun classifyAnswers(alternatives: List<String>): Answer {
+        val answers = alternatives.map(::classifyAnswer).filter { it != Answer.UNKNOWN }
+        val first = answers.firstOrNull() ?: return Answer.UNKNOWN
+        return if (first == Answer.YES && Answer.NO in answers) Answer.UNKNOWN else first
+    }
+
+    private val cancelCommands = setOf("abbrechen", "cancel", "annuler", "cancelar")
+
+    /** The whole dictation is the word for giving up, not a message to send. */
+    fun isCancelCommand(dictated: String): Boolean =
+        dictated.lowercase(Locale.ROOT).trim { !it.isLetter() } in cancelCommands
 
     fun getNothingSentText(tts: TextToSpeech?, speechLanguages: List<String>): String {
         return when (getLang(tts, speechLanguages)) {
