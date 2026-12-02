@@ -785,6 +785,18 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    val destinationSharingRootLaunchFlow = MutableStateFlow(destinationSharingRootLaunch)
+
+    /** Root only: open received destinations on the virtual display that already runs Google Maps. */
+    var destinationSharingRootLaunch: Boolean
+        get() = prefs.getBoolean("destination_sharing_root_launch", false)
+        set(value) {
+            if (value == destinationSharingRootLaunch) return
+            prefs.edit().putBoolean("destination_sharing_root_launch", value).apply()
+            destinationSharingRootLaunchFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     var destinationSharingTimeoutMinutes: Int
         get() = prefs.getInt("destination_sharing_timeout_minutes", 20)
         set(value) {

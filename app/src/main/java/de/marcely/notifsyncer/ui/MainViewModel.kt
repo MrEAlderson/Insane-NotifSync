@@ -245,7 +245,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _destinationSharingEnabled = MutableStateFlow(app.settingsManager.destinationSharingEnabled)
     val destinationSharingEnabled = _destinationSharingEnabled.asStateFlow()
 
-    private val _destinationSharingTimeoutMinutes = MutableStateFlow(app.settingsManager.destinationSharingTimeoutMinutes)
+    private val _destinationSharingRootLaunch = MutableStateFlow(app.settingsManager.destinationSharingRootLaunch)
+    val destinationSharingRootLaunch = _destinationSharingRootLaunch.asStateFlow()
+
+    private val _destinationSharingTimeoutMinutes =MutableStateFlow(app.settingsManager.destinationSharingTimeoutMinutes)
     val destinationSharingTimeoutMinutes = _destinationSharingTimeoutMinutes.asStateFlow()
 
     private val _isNotificationAccessGranted = MutableStateFlow(value = false)
@@ -315,6 +318,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.destinationSharingManager.updateShortcuts()
         // Destinations still waiting for their device must not go out once the feature is off.
         if (!enabled) app.destinationSharingManager.cancelAll()
+    }
+
+    fun setDestinationSharingRootLaunch(enabled: Boolean) {
+        app.settingsManager.destinationSharingRootLaunch = enabled
+        _destinationSharingRootLaunch.value = enabled
     }
 
     fun setDestinationSharingTimeoutMinutes(minutes: Int) {

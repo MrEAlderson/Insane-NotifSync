@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -24,11 +26,24 @@ import de.marcely.notifsyncer.ui.MainViewModel
 fun DestinationSharingSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
     val destinationSharingTimeoutMinutes by viewModel.destinationSharingTimeoutMinutes.collectAsStateWithLifecycle()
 
+    val rootLaunch by viewModel.destinationSharingRootLaunch.collectAsStateWithLifecycle()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.38f)
     ) {
+        SettingsHeader("Opening Destinations")
+
+        SettingsSwitchItem(
+            title = "Open on Virtual Display (Root)",
+            description = "Open received destinations on the virtual display that already runs Google Maps (e.g. in a car launcher) instead of fullscreen on the phone. Requires root; without it, a visible secondary display is tried instead.",
+            icon = Icons.Default.Navigation,
+            checked = rootLaunch,
+            enabled = enabled,
+            onCheckedChange = { viewModel.setDestinationSharingRootLaunch(it) }
+        )
+
         SettingsHeader("Timeout Settings")
 
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {

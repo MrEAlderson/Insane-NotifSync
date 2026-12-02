@@ -37,6 +37,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     companion object {
         const val DESTINATION_SHARING_NOTIFICATION_ID = 200
         const val CHANNEL_ID = "destination_sharing"
+        private const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val ACTION_CANCEL_DESTINATION_SHARING = "de.marcely.notifsyncer.ACTION_CANCEL_DESTINATION_SHARING"
     }
 
@@ -267,17 +268,21 @@ class DestinationSharingManager(private val app: MessengerApp) {
         return host == "maps.app.goo.gl" || host == "goo.gl" || host == "g.co"
     }
 
-    private fun launchMapsUri(context: Context, urlOrText: String, uri: Uri) {
+    private suspend fun launchMapsUri(context: Context, urlOrText: String, uri: Uri) {
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https" && scheme != "geo") {
             Log.w("DestinationSharing", "Rejected unsafe URI scheme: $scheme")
             return
         }
 
+        // Prefer the virtual display (e.g. a car launcher) over taking over the phone's screen.
+        if (app.settingsManager.destinationSharingRootLaunch && withContext(Dispatchers.IO) { launchViaRoot(uri) }) return
+        if (launchOnSecondaryDisplay(context, uri)) return
+
         try {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                setPackage("com.google.android.apps.maps")
+                setPackage(MAPS_PACKAGE)
             }
             context.startActivity(intent)
         } catch (e: Exception) {
@@ -291,6 +296,65 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 Log.e("DestinationSharing", "Failed to launch maps intent for: $urlOrText", e2)
             }
         }
+    }
+
+    /**
+     * Without root: try the displays visible to us other than the default one. Android only allows
+     * this for displays that accept launches from other apps, so a SecurityException just means
+     * "not possible here" and we fall back to the normal launch.
+     */
+    private fun launchOnSecondaryDisplay(context: Context, uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager ?: return false
+        for (display in dm.displays) {
+            if (display.displayId == android.view.Display.DEFAULT_DISPLAY) continue
+            try {
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setPackage(MAPS_PACKAGE)
+                }
+                val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
+                context.startActivity(intent, options.toBundle())
+                Log.i("DestinationSharing", "Opened destination on display ${display.displayId}")
+                return true
+            } catch (e: Exception) {
+                Log.d("DestinationSharing", "Launch on display ${display.displayId} not allowed", e)
+            }
+        }
+        return false
+    }
+
+    /** With root: find the display Google Maps is already running on and start the link there. */
+    private fun launchViaRoot(uri: Uri): Boolean {
+        return try {
+            val displayId = findMapsDisplayViaRoot() ?: return false
+            val quoted = "'" + uri.toString().replace("'", "'\\''") + "'"
+            val result = runSu("am start --display $displayId -a android.intent.action.VIEW -d $quoted -p $MAPS_PACKAGE")
+            Log.i("DestinationSharing", "Root launch on display $displayId: ${result.lineSequence().firstOrNull()}")
+            result.isNotEmpty() && !result.contains("Error", ignoreCase = true) && !result.contains("Exception")
+        } catch (e: Exception) {
+            Log.w("DestinationSharing", "Root launch failed", e)
+            false
+        }
+    }
+
+    private fun findMapsDisplayViaRoot(): Int? {
+        val displayHeader = Regex("""Display #(\d+)|Display\{#(\d+)|mDisplayId=(\d+)""")
+        var currentDisplay = 0
+        for (line in runSu("dumpsys activity activities").lineSequence()) {
+            displayHeader.find(line)?.let { m ->
+                currentDisplay = m.groupValues.drop(1).first { it.isNotEmpty() }.toInt()
+            }
+            if (currentDisplay != 0 && line.contains("$MAPS_PACKAGE/")) return currentDisplay
+        }
+        return null
+    }
+
+    private fun runSu(command: String): String {
+        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) process.destroy()
+        return output
     }
 
     private fun parseMapsUri(urlOrText: String): Uri {
