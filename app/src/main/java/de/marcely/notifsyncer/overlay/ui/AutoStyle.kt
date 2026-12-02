@@ -27,7 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.settings.SettingsManager
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -106,10 +109,20 @@ internal val AutoColors: AutoPalette
     @ReadOnlyComposable
     get() = LocalAutoPalette.current
 
-/** Follows the system's night mode, like Android Auto follows the car's day/night mode. */
+/**
+ * Light or dark as chosen for the app; "System" follows the system's night mode, like Android Auto
+ * follows the car's day/night mode.
+ */
 @Composable
 internal fun AutoTheme(content: @Composable () -> Unit) {
-    val palette = if (isSystemInDarkTheme()) AutoNightPalette else AutoDayPalette
+    val settings = remember { runCatching { MessengerApp.instance.settingsManager }.getOrNull() }
+    val chosen = settings?.appThemeFlow?.collectAsState()?.value ?: SettingsManager.AppTheme.SYSTEM
+    val dark = when (chosen) {
+        SettingsManager.AppTheme.SYSTEM -> isSystemInDarkTheme()
+        SettingsManager.AppTheme.DARK -> true
+        SettingsManager.AppTheme.LIGHT -> false
+    }
+    val palette = if (dark) AutoNightPalette else AutoDayPalette
     CompositionLocalProvider(LocalAutoPalette provides palette, content = content)
 }
 

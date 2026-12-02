@@ -3,6 +3,9 @@ package de.marcely.notifsyncer.overlay.ui
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
+import de.marcely.notifsyncer.overlay.SpeechBuilder
+import de.marcely.notifsyncer.overlay.SpeechPlan
+import de.marcely.notifsyncer.overlay.SpeechSegment
 import java.util.Locale
 
 enum class SoundType { BLINK, INVERTED_BLINK }
@@ -77,11 +80,9 @@ fun isPhoneNumber(text: String): Boolean {
 }
 
 object OverlayVoiceTranslations {
-    @Suppress("DEPRECATION")
+    // Not the engine's current language: that changes with the text it is reading.
     private fun getLang(tts: TextToSpeech?, speechLanguages: List<String>): String {
-        val primaryLang = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() }
-        val ttsLocale = tts?.voice?.locale ?: tts?.language
-        val langTag = primaryLang ?: ttsLocale?.toLanguageTag() ?: Locale.getDefault().toLanguageTag()
+        val langTag = speechLanguages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
         return Locale.forLanguageTag(langTag).language.lowercase(Locale.ROOT)
     }
 
@@ -111,6 +112,19 @@ object OverlayVoiceTranslations {
             "es" -> if (isPhone) "¿Enviar a la persona: $text?" else "¿Enviar a $displayName: $text?"
             else -> if (isPhone) "Send to the person: $text?" else "Send to $displayName: $text?"
         }
+    }
+
+    /** [getConfirmPrompt] with the dictated message spoken in its own language. */
+    fun getConfirmSpeech(displayName: String, text: String, plan: SpeechPlan, speechLanguages: List<String>): List<SpeechSegment> {
+        val marker = "\u0000"
+        val prompt = getConfirmPrompt(displayName, marker, null, speechLanguages)
+        val language = plan.languageOf(text)
+        val speech = SpeechBuilder()
+        speech.add(prompt.substringBefore(marker).trimEnd(), plan.ownLanguage)
+        speech.separate(" ")
+        // The closing question mark belongs to the message.
+        speech.add(text + prompt.substringAfter(marker), language)
+        return speech.build()
     }
 
     fun getOkSentText(tts: TextToSpeech?, speechLanguages: List<String>): String {
@@ -159,16 +173,6 @@ object OverlayVoiceTranslations {
             "fr" -> if (isSticker) "Sticker" else "Photo"
             "es" -> if (isSticker) "Sticker" else "Foto"
             else -> if (isSticker) "Sticker" else "Photo"
-        }
-    }
-
-    /** Read aloud for a message that is only a photo or a sticker. */
-    fun getImageMessageText(isSticker: Boolean, tts: TextToSpeech?, speechLanguages: List<String>): String {
-        return when (getLang(tts, speechLanguages)) {
-            "de" -> if (isSticker) "ein Sticker" else "ein Foto"
-            "fr" -> if (isSticker) "un sticker" else "une photo"
-            "es" -> if (isSticker) "un sticker" else "una foto"
-            else -> if (isSticker) "a sticker" else "a photo"
         }
     }
 

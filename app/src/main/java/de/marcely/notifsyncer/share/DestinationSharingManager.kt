@@ -16,6 +16,8 @@ import androidx.core.graphics.drawable.IconCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.NetPacket
+import de.marcely.notifsyncer.share.maps.MapsLinks
+import de.marcely.notifsyncer.share.maps.ShortLinks
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
 
@@ -207,11 +209,13 @@ class DestinationSharingManager(private val app: MessengerApp) {
         scope.launch(Dispatchers.Main) {
             val urlOrText = event.urlOrText
             Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()
-            openDestinationInMaps(app, urlOrText)
+            openDestination(urlOrText)
         }
     }
 
-    private fun openDestinationInMaps(context: Context, urlOrText: String) {
+    /** Opens the destination in [urlOrText] in maps, wherever the settings want it. */
+    fun openDestination(urlOrText: String) {
+        val context: Context = app
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
                 try {
@@ -230,41 +234,10 @@ class DestinationSharingManager(private val app: MessengerApp) {
      * show a Firebase error page, so follow the redirects ourselves and open coordinates directly.
      */
     private fun resolveMapsUri(urlOrText: String): Uri {
-        var uri = parseMapsUri(urlOrText)
-        var hops = 0
-        while (hops++ < 6 && isShortLink(uri)) {
-            val conn = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
-            try {
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                val code = conn.responseCode
-                val location = conn.getHeaderField("Location")
-                if (code !in 300..399 || location == null) break
-                uri = Uri.parse(java.net.URL(java.net.URL(uri.toString()), location).toString())
-            } finally {
-                conn.disconnect()
-            }
-        }
-
-        val s = Uri.decode(uri.toString())
-        val coords = Regex("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)").find(s)?.destructured
-            ?: Regex("[?&](?:q|query|destination|ll)=(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(s)?.destructured
-            ?: Regex("@(-?\\d+\\.\\d+),(-?\\d+\\.\\d+)").find(s)?.destructured
-        if (coords != null) {
-            val (lat, lng) = coords
-            val name = Regex("/maps/place/([^/@?]+)").find(uri.toString())?.groupValues?.get(1)
-                ?.let { Uri.decode(it).replace('+', ' ') }
-            val label = if (name != null) "($name)" else ""
-            return Uri.parse("geo:$lat,$lng?q=$lat,$lng${Uri.encode(label, "()")}")
-        }
-        return if (isShortLink(uri)) parseMapsUri(urlOrText) else uri
-    }
-
-    private fun isShortLink(uri: Uri): Boolean {
-        val host = uri.host?.lowercase() ?: return false
-        return host == "maps.app.goo.gl" || host == "goo.gl" || host == "g.co"
+        val link = parseMapsUri(urlOrText).toString()
+        val resolved = ShortLinks.follow(link)
+        MapsLinks.pointOf(resolved)?.let { return Uri.parse(it) }
+        return Uri.parse(if (MapsLinks.isShortLink(resolved)) link else resolved)
     }
 
     private suspend fun launchMapsUri(context: Context, urlOrText: String, uri: Uri) {
@@ -277,15 +250,23 @@ class DestinationSharingManager(private val app: MessengerApp) {
         // Whatever app handles it on this device; may be Google Maps, a patched build of it, or another navigation app.
         val handlers = findHandlerPackages(context, uri)
 
+        // A link no geo app claims must not be forced into one of them.
+        val handler = handlers.firstOrNull { canOpen(context, uri, it) }
+
         // Prefer the virtual display (e.g. a car launcher) over taking over the phone's screen.
-        if (app.settingsManager.destinationSharingRootLaunch &&
-            withContext(Dispatchers.IO) { launchViaRoot(uri, handlers) }) return
-        if (launchOnSecondaryDisplay(context, uri, handlers.firstOrNull())) return
+        var carLauncher = false
+        if (app.settingsManager.destinationSharingRootLaunch) {
+            if (offerToDriveByAuto(context, uri)) return
+            if (withContext(Dispatchers.IO) { launchViaRoot(uri, handlers) }) return
+            carLauncher = withContext(Dispatchers.IO) { mayShowCarScreens(context) }
+        }
+        // Between DriveBy-Auto's car screens a phone app has no place: it opens on the phone instead.
+        if (!carLauncher && launchOnSecondaryDisplay(context, uri, handler)) return
 
         try {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                handlers.firstOrNull()?.let { setPackage(it) }
+                handler?.let { setPackage(it) }
             }
             context.startActivity(intent)
         } catch (e: Exception) {
@@ -299,6 +280,27 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 Log.e("DestinationSharing", "Failed to launch maps intent for: $urlOrText", e2)
             }
         }
+    }
+
+    private fun canOpen(context: Context, uri: Uri, pkg: String): Boolean =
+        context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg), 0) != null
+
+    /** Whether one of DriveBy-Auto's car screens took the destination. */
+    private suspend fun offerToDriveByAuto(context: Context, uri: Uri): Boolean {
+        if (!DriveByAuto.isInstalled(context)) return false
+        val destination = MapsLinks.destinationOf(uri.toString()) ?: return false
+        val answer = withContext(Dispatchers.IO) {
+            try {
+                DriveByAuto.offer(destination, ::runSu)
+            } catch (e: Exception) {
+                Log.w("DestinationSharing", "Offering the destination to DriveBy-Auto failed", e)
+                DriveByAuto.Answer.UNAVAILABLE
+            }
+        }
+        if (answer == DriveByAuto.Answer.NOT_LISTENING) {
+            Toast.makeText(context, "To navigate in DriveBy-Auto, turn on \"Assistant commands in car apps\" there.", Toast.LENGTH_LONG).show()
+        }
+        return answer == DriveByAuto.Answer.TAKEN
     }
 
     /**
@@ -356,8 +358,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     private fun launchViaRoot(uri: Uri, handlers: List<String>): Boolean {
         return try {
             val (pkg, displayId) = findHandlerDisplayViaRoot(handlers) ?: return false
-            val quoted = "'" + uri.toString().replace("'", "'\\''") + "'"
-            val result = runSu("am start --display $displayId -a android.intent.action.VIEW -d $quoted -p $pkg")
+            val result = runSu("am start --display $displayId -a android.intent.action.VIEW -d ${DriveByAuto.quote(uri.toString())} -p $pkg")
             Log.i("DestinationSharing", "Root launch of $pkg on display $displayId: ${result.lineSequence().firstOrNull()}")
             result.isNotEmpty() && !result.contains("Error", ignoreCase = true) && !result.contains("Exception")
         } catch (e: Exception) {
@@ -366,22 +367,26 @@ class DestinationSharingManager(private val app: MessengerApp) {
         }
     }
 
+    /** Whether DriveBy-Auto has a car screen on a virtual display, or root doesn't let us find out. */
+    private fun mayShowCarScreens(context: Context): Boolean {
+        if (!DriveByAuto.isInstalled(context)) return false
+        return try {
+            val dump = runSu(ActivityDump.COMMAND)
+            val displays = ActivityDump.displaysOf(dump, DriveByAuto.PACKAGE)
+            "Display #" !in dump || displays.any { it != 0 }
+        } catch (e: Exception) {
+            Log.w("DestinationSharing", "Looking for car screens failed", e)
+            true
+        }
+    }
+
     /** The highest-priority handler that currently has an activity on a non-default display, and that display. */
     private fun findHandlerDisplayViaRoot(handlers: List<String>): Pair<String, Int>? {
         if (handlers.isEmpty()) return null
-        val displayHeader = Regex("""Display #(\d+)|Display\{#(\d+)|mDisplayId=(\d+)""")
-        val found = HashMap<String, Int>()
-        var currentDisplay = 0
-        for (line in runSu("dumpsys activity activities").lineSequence()) {
-            displayHeader.find(line)?.let { m ->
-                currentDisplay = m.groupValues.drop(1).first { it.isNotEmpty() }.toInt()
-            }
-            if (currentDisplay == 0) continue
-            for (pkg in handlers) {
-                if (pkg !in found && line.contains("$pkg/")) found[pkg] = currentDisplay
-            }
+        val dump = runSu(ActivityDump.COMMAND)
+        return handlers.firstNotNullOfOrNull { pkg ->
+            ActivityDump.displaysOf(dump, pkg).firstOrNull { it != 0 }?.let { pkg to it }
         }
-        return handlers.firstNotNullOfOrNull { pkg -> found[pkg]?.let { pkg to it } }
     }
 
     private fun runSu(command: String): String {
@@ -393,9 +398,11 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     private fun parseMapsUri(urlOrText: String): Uri {
         val trimmed = urlOrText.trim()
+        // Among several addresses, the one of a maps service is the destination.
+        MapsLinks.findIn(trimmed).firstOrNull()?.let { return Uri.parse(it) }
         val urlMatch = Regex("https?://\\S+").find(trimmed)
         if (urlMatch != null) {
-            return Uri.parse(urlMatch.value.trimEnd('.', ',', ')', ';'))
+            return Uri.parse(MapsLinks.normalize(urlMatch.value.trimEnd('.', ',', ')', ';')))
         }
         if (trimmed.startsWith("geo:")) {
             return Uri.parse(trimmed)

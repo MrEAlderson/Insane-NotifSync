@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
 import kotlinx.coroutines.delay
 
@@ -45,7 +46,8 @@ fun AndroidAutoHeadsUp(
     /** Opens the notification center on this conversation. */
     onOpen: (OverlayNotificationItem) -> Unit,
     onTypedReply: (OverlayNotificationItem) -> Unit,
-    onBusyChanged: (Boolean) -> Unit
+    onBusyChanged: (Boolean) -> Unit,
+    onNavigate: (OverlayNotificationItem, List<NavigationLink>) -> Unit
 ) {
     // Keep showing the last item while the exit animation runs.
     var lastItem by remember { mutableStateOf(item) }
@@ -104,6 +106,7 @@ fun AndroidAutoHeadsUp(
                     onInputFocusChanged = {},
                     onTypedReplyElsewhere = { onTypedReply(shown) },
                     onOpen = { onOpen(shown) },
+                    onNavigate = { onNavigate(shown, it) },
                     onBusyChanged = {
                         busy = it
                         onBusyChanged(it)

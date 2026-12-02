@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Swipe
@@ -617,6 +618,7 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     val soundChannel by viewModel.overlaySoundChannel.collectAsStateWithLifecycle()
     val ttsChannel by viewModel.overlayTtsChannel.collectAsStateWithLifecycle()
     val ttsVoice by viewModel.overlayTtsVoice.collectAsStateWithLifecycle()
+    val ttsDetectLanguage by viewModel.overlayTtsDetectLanguage.collectAsStateWithLifecycle()
     val otherAudioMode by viewModel.overlayOtherAudioMode.collectAsStateWithLifecycle()
     val speechEngine by viewModel.overlaySpeechEngine.collectAsStateWithLifecycle()
     val whisperModelSize by viewModel.overlayWhisperModel.collectAsStateWithLifecycle()
@@ -700,6 +702,14 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         selected = ttsVoice.takeIf { name -> voices.any { it.name == name } } ?: "",
         enabled = enabled && voices.isNotEmpty(),
         onSelect = { viewModel.setOverlayTtsVoice(it) }
+    )
+    SettingsSwitchItem(
+        title = "Read in the Message's Language",
+        description = "A German message is read with a German voice, while words like \"Anna says\" keep their own language",
+        icon = Icons.Default.Translate,
+        checked = ttsDetectLanguage,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setOverlayTtsDetectLanguage(it) }
     )
     DropdownSetting(
         title = "Output",

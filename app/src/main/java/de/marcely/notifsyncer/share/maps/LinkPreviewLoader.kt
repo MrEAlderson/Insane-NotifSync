@@ -1,0 +1,50 @@
+package de.marcely.notifsyncer.share.maps
+
+import android.content.Context
+import android.location.Geocoder
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Finds out where links lead: follows short links, and asks the geocoder about links that only
+ * give coordinates. Only done when the user is about to choose, never for messages as they arrive.
+ */
+object LinkPreviewLoader {
+
+    private const val TAG = "LinkPreview"
+    private val cache = ConcurrentHashMap<String, LinkPreview>()
+
+    /** What is known about [url] without looking anything up. */
+    fun cached(url: String): LinkPreview? = cache[url]
+
+    suspend fun load(context: Context, url: String): LinkPreview = cache[url] ?: withContext(Dispatchers.IO) {
+        val service = MapsLinks.formatOf(url)?.serviceName ?: "Map"
+        val resolved = try {
+            ShortLinks.follow(url)
+        } catch (e: Exception) {
+            Log.w(TAG, "Can't follow a short link", e)
+            null
+        }
+        val destination = resolved?.let { MapsLinks.describe(it) }
+        val point = destination?.point
+        val address = if (point != null && destination.name == null) addressAt(context, point) else null
+        val preview = LinkPreview.of(service, destination, address)
+        // What couldn't be looked up is tried again next time.
+        if (destination != null && (destination.name != null || address != null)) cache[url] = preview
+        preview
+    }
+
+    private fun addressAt(context: Context, point: GeoPoint): String? = try {
+        if (!Geocoder.isPresent()) null else {
+            // The blocking variant: this already runs off the main thread.
+            @Suppress("DEPRECATION")
+            Geocoder(context).getFromLocation(point.lat.toDouble(), point.lng.toDouble(), 1)
+                ?.firstOrNull()?.getAddressLine(0)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "No address for a point", e)
+        null
+    }
+}

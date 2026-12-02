@@ -54,11 +54,15 @@ class SettingsManager(private val context: Context) {
             prefs.edit().putString("auto_start", value.name).apply()
         }
 
+    /** The app's and the overlay's light or dark look. */
+    val appThemeFlow by lazy { MutableStateFlow(appTheme) }
+
     var appTheme: AppTheme
         get() = enumOrDefault(prefs.getString("theme", null), AppTheme.SYSTEM)
         set(value) {
             if (value == appTheme) return
             prefs.edit().putString("theme", value.name).apply()
+            appThemeFlow.value = value
         }
 
     var ssidWhitelist: Set<String>
@@ -224,6 +228,18 @@ class SettingsManager(private val context: Context) {
             if (value == overlayTtsVoice) return
             prefs.edit().putString("overlay_tts_voice", value).apply()
             overlayTtsVoiceFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Read texts in the language they are written in, instead of everything in the primary one. */
+    val overlayTtsDetectLanguageFlow = MutableStateFlow(prefs.getBoolean("overlay_tts_detect_language", true))
+
+    var overlayTtsDetectLanguage: Boolean
+        get() = prefs.getBoolean("overlay_tts_detect_language", true)
+        set(value) {
+            if (value == overlayTtsDetectLanguage) return
+            prefs.edit().putBoolean("overlay_tts_detect_language", value).apply()
+            overlayTtsDetectLanguageFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
 

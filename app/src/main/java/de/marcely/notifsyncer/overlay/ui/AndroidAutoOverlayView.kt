@@ -62,7 +62,9 @@ import de.marcely.notifsyncer.carapps.mediaBrowseKey
 import de.marcely.notifsyncer.carapps.MediaError
 import de.marcely.notifsyncer.carapps.MediaUiState
 import de.marcely.notifsyncer.carapps.buildLauncherApps
+import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
+import de.marcely.notifsyncer.overlay.navigationLinksOf
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -133,6 +135,11 @@ fun AndroidAutoOverlayView(
     onDismissRecent: (OverlayNotificationItem) -> Unit = {},
     /** The Apps view (or an app's page) is shown or hidden: media is only watched while it is. */
     onCarAppsShownChanged: (Boolean) -> Unit = {},
+    /** A place somebody sent was chosen. */
+    onNavigate: (url: String) -> Unit = {},
+    /** Conversation whose places to choose from are asked for (from the heads-up). */
+    navigationRequestKey: String? = null,
+    onNavigationRequestHandled: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // One TTS engine for all cards: created on the first speech, released with the overlay.
@@ -194,6 +201,17 @@ fun AndroidAutoOverlayView(
         val index = notifications.indexOfFirst { it.getConversationKey() == key }
         if (index >= 0) listState.animateScrollToItem(index)
         readyReplyKey = key
+    }
+
+    // Several places were sent: the user chooses one. Empty while there is nothing to choose.
+    var navigationChoices by remember { mutableStateOf(emptyList<NavigationLink>()) }
+    LaunchedEffect(isVisible) { if (!isVisible) navigationChoices = emptyList() }
+    LaunchedEffect(navigationRequestKey, isVisible) {
+        val key = navigationRequestKey ?: return@LaunchedEffect
+        if (!isVisible) return@LaunchedEffect
+        val item = notifications.firstOrNull { it.getConversationKey() == key }
+        if (item != null) navigationChoices = navigationLinksOf(item)
+        onNavigationRequestHandled(key)
     }
 
     val animOffsetX = remember { Animatable(0f) }
@@ -299,7 +317,10 @@ fun AndroidAutoOverlayView(
                         autoExpand = isVisible && expandRequestKey == conversationKey,
                         onExpandHandled = { onExpandRequestHandled(conversationKey) },
                         onDismiss = dismiss,
-                        onInputFocusChanged = onInputFocusChanged
+                        onInputFocusChanged = onInputFocusChanged,
+                        onNavigate = { links ->
+                            if (links.size == 1) onNavigate(links.first().url) else navigationChoices = links
+                        }
                     )
                 }
 
@@ -488,6 +509,17 @@ fun AndroidAutoOverlayView(
                             }
                         }
                     }
+                }
+
+                if (navigationChoices.isNotEmpty()) {
+                    AndroidAutoNavigationPicker(
+                        links = navigationChoices,
+                        onPick = {
+                            navigationChoices = emptyList()
+                            onNavigate(it.url)
+                        },
+                        onClose = { navigationChoices = emptyList() }
+                    )
                 }
 
                 // Undo bar for the last dismissal.

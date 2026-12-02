@@ -243,7 +243,7 @@ private val imagePlaceholders = setOf(
 ).mapTo(HashSet(), ::bareText)
 
 /** Lower case, accents, emojis and punctuation removed: "📷 Foto!" → "foto". */
-private fun bareText(text: String): String =
+internal fun bareText(text: String): String =
     java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{Mn}+"), "")
         .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")

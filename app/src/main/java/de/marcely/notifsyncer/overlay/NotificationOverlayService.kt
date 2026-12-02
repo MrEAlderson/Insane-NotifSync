@@ -277,6 +277,7 @@ class NotificationOverlayService : Service() {
                 val readMarks by app.overlayManager.readMarks.collectAsStateWithLifecycle()
                 val replyRequest by app.overlayManager.replyRequest.collectAsStateWithLifecycle()
                 val expandRequest by app.overlayManager.expandRequest.collectAsStateWithLifecycle()
+                val navigationRequest by app.overlayManager.navigationRequest.collectAsStateWithLifecycle()
                 val pendingDismissals by app.overlayManager.pendingDismissals.collectAsStateWithLifecycle()
                 val notSeen by app.overlayManager.notSeenConversations.collectAsStateWithLifecycle()
                 val maxConversationMessages by app.settingsManager.overlayMaxConversationMessagesFlow.collectAsStateWithLifecycle()
@@ -412,7 +413,10 @@ class NotificationOverlayService : Service() {
                     onPickDevice = { pkg, isLocal -> app.carAppsManager.setPreferredDevice(pkg, isLocal) },
                     recentConversations = carRecentConversations,
                     onDismissRecent = { app.carAppsManager.dismissRecent(it) },
-                    onCarAppsShownChanged = { carAppsShown = it }
+                    onCarAppsShownChanged = { carAppsShown = it },
+                    onNavigate = { url -> navigateTo(url) },
+                    navigationRequestKey = navigationRequest,
+                    onNavigationRequestHandled = { app.overlayManager.consumeNavigationRequest(it) }
                 )
                 }
             }
@@ -457,11 +461,29 @@ class NotificationOverlayService : Service() {
                         app.overlayManager.dismissHeadsUp()
                         togglePanel(true)
                     },
-                    onBusyChanged = { app.overlayManager.isHeadsUpBusy = it }
+                    onBusyChanged = { app.overlayManager.isHeadsUpBusy = it },
+                    onNavigate = { item, links ->
+                        removeHeadsUpWindowNow()
+                        app.overlayManager.dismissHeadsUp()
+                        if (links.size == 1) {
+                            navigateTo(links.first().url)
+                        } else {
+                            // The banner has no room to choose: the notification center does.
+                            app.overlayManager.requestNavigation(item)
+                            togglePanel(true)
+                        }
+                    }
                 )
                 }
             }
         }
+    }
+
+    /** Opens a place somebody sent, like a shared destination; the panel gets out of the map's way. */
+    private fun navigateTo(url: String) {
+        togglePanel(false)
+        android.widget.Toast.makeText(this, "Opening destination…", android.widget.Toast.LENGTH_SHORT).show()
+        app.destinationSharingManager.openDestination(url)
     }
 
     /** What the cards show besides the notification itself; follows the settings and pairings live. */

@@ -152,6 +152,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayTtsVoice = name
     }
 
+    val overlayTtsDetectLanguage = app.settingsManager.overlayTtsDetectLanguageFlow.asStateFlow()
+
+    fun setOverlayTtsDetectLanguage(enabled: Boolean) {
+        app.settingsManager.overlayTtsDetectLanguage = enabled
+    }
+
     fun setOverlaySoundEnabled(enabled: Boolean) {
         app.settingsManager.overlaySoundEnabled = enabled
     }

@@ -543,6 +543,18 @@ class NotificationOverlayManager(private val context: Context) {
         if (_expandRequest.value == conversationKey) _expandRequest.value = null
     }
 
+    /** Conversation whose sent places the notification center is to offer (heads-up "Navigate"). */
+    private val _navigationRequest = MutableStateFlow<String?>(null)
+    val navigationRequest: StateFlow<String?> = _navigationRequest
+
+    fun requestNavigation(item: OverlayNotificationItem) {
+        _navigationRequest.value = item.getConversationKey()
+    }
+
+    fun consumeNavigationRequest(conversationKey: String) {
+        if (_navigationRequest.value == conversationKey) _navigationRequest.value = null
+    }
+
     // ---- Read state -----------------------------------------------------------------------------
 
     /**

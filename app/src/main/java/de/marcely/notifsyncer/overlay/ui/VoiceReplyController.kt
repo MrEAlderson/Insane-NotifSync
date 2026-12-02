@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.overlay.SpeechEngineType
+import de.marcely.notifsyncer.overlay.SpeechSegment
 import de.marcely.notifsyncer.overlay.stt.GoogleSpeechEngine
 import de.marcely.notifsyncer.overlay.stt.LanguageId
 import de.marcely.notifsyncer.overlay.stt.LanguageMemory
@@ -190,7 +191,7 @@ class VoiceReplyController(
         stopRecognizer()
         val s = enter(Phase.CONFIRMING)
         transcript = text
-        val prompt = OverlayVoiceTranslations.getConfirmPrompt(recipient, text, tts.getOrCreate(), languages)
+        val prompt = OverlayVoiceTranslations.getConfirmSpeech(recipient, text, tts.plan(languages), languages)
         speak(prompt) { if (session == s) listen(yesNo = true, s = s) }
     }
 
@@ -209,8 +210,12 @@ class VoiceReplyController(
         return session
     }
 
-    private fun speak(text: String, then: (() -> Unit)? = null) {
-        tts.speak(ownerKey, text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null) {
+    /** Speaks one of our own prompts. */
+    private fun speak(text: String, then: (() -> Unit)? = null) =
+        speak(listOf(SpeechSegment(text, tts.plan(languages).ownLanguage)), then)
+
+    private fun speak(segments: List<SpeechSegment>, then: (() -> Unit)? = null) {
+        tts.speak(ownerKey, segments, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null) {
             if (then != null) main.post(then)
         }
     }

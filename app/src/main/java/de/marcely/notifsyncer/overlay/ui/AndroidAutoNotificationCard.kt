@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,7 +96,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.overlay.OverlayConversationMessage
+import de.marcely.notifsyncer.overlay.SpeechBuilder
+import de.marcely.notifsyncer.overlay.SpeechSegment
+import de.marcely.notifsyncer.overlay.SpokenMessage
+import de.marcely.notifsyncer.overlay.SpokenMessages
+import de.marcely.notifsyncer.overlay.navigationLinksOf
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -176,7 +183,9 @@ fun AndroidAutoNotificationCard(
     /** Set where typing is impossible (heads-up window): a typed reply is handed to the panel. */
     onTypedReplyElsewhere: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
-    onBusyChanged: (Boolean) -> Unit = {}
+    onBusyChanged: (Boolean) -> Unit = {},
+    /** "Navigate" was tapped, with the map links the others sent; null: no such button. */
+    onNavigate: ((List<NavigationLink>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = AutoColors
@@ -322,37 +331,45 @@ fun AndroidAutoNotificationCard(
     val busy = isPlaying || voice.isActive || isTypingReply
     LaunchedEffect(busy) { onBusyChanged(busy) }
 
-    /** A message as read aloud: an image-only message says what it is. */
-    fun spokenText(msg: OverlayConversationMessage, tts: TextToSpeech): String {
-        if (!msg.hasImage) return msg.text
-        // "📷 Photo" would be read out as "camera photo": say what it is, then any caption.
-        val caption = msg.imageCaption
-        val kind = OverlayVoiceTranslations.getImageMessageText(msg.isSticker, tts, speechLanguages)
-        return if (caption.isBlank()) kind else "$kind: $caption"
-    }
+    fun spoken(msg: OverlayConversationMessage, sender: String) =
+        SpokenMessage(sender, msg.text, msg.hasImage, msg.imageMime)
 
-    fun buildSpeech(tts: TextToSpeech): String {
-        return if (item.isConversation) {
-            val messagesToSpeak = unreadReceivedMessages.ifEmpty { localMessages.filter { !it.isFromUser } }
-            if (messagesToSpeak.isEmpty()) return ""
+    fun buildSpeech(): List<SpeechSegment> {
+        val plan = overlayTts.plan(speechLanguages)
+        val speech = SpeechBuilder()
+        if (item.isConversation) {
+            val incoming = localMessages.filter { !it.isFromUser }
+            val messagesToSpeak = unreadReceivedMessages.ifEmpty { incoming }
+            if (messagesToSpeak.isEmpty()) return emptyList()
+            val directSender = messagesToSpeak.first().sender?.takeIf { it.isNotBlank() && it != "You" } ?: headline
+            // Group chats: name each sender, like Android Auto ("Anna says ... Ben says ...").
+            fun spokenBySender(msg: OverlayConversationMessage) =
+                spoken(msg, if (isGroup) getGroupAndSender(item, msg).second else directSender)
             if (isGroup) {
-                // Group chats: name each sender, like Android Auto ("Anna says ... Ben says ...").
-                headline + ". " + messagesToSpeak.joinToString(". ") { msg ->
-                    val (_, sender) = getGroupAndSender(item, msg)
-                    OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " + spokenText(msg, tts)
-                }
-            } else {
-                val sender = messagesToSpeak.first().sender?.takeIf { it.isNotBlank() && it != "You" } ?: headline
-                OverlayVoiceTranslations.getSays(sender, tts, speechLanguages) + ": " +
-                        messagesToSpeak.joinToString(". ") { spokenText(it, tts) }
+                SpokenMessages.addText(speech, headline, null, plan)
+                speech.separate(". ")
+            }
+            SpokenMessages.segments(
+                messagesToSpeak.map(::spokenBySender),
+                plan,
+                joinTexts = !isGroup,
+                history = incoming.map(::spokenBySender)
+            ).forEach {
+                speech.add(it.text, it.language)
+                speech.separate(" ")
             }
         } else {
-            listOf(item.appName, item.title, item.text)
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .joinToString(". ")
+            val appName = item.appName.trim()
+            val texts = listOf(item.title, item.text).map { it.trim() }.filter { it.isNotBlank() && it != appName }.distinct()
+            if (appName.isNotBlank()) SpokenMessages.addText(speech, appName, null, plan)
+            // Title and text are in one language, told from both.
+            val language = plan.languageOf(texts.joinToString("\n"))
+            texts.forEach {
+                speech.separate(". ")
+                SpokenMessages.addText(speech, it, language, plan)
+            }
         }
+        return speech.build()
     }
 
     fun togglePlay() {
@@ -362,14 +379,14 @@ fun AndroidAutoNotificationCard(
             return
         }
         voice.cancel(spoken = false)
-        val textToSpeak = buildSpeech(overlayTts.getOrCreate())
-        if (textToSpeak.isBlank()) return
+        val speech = buildSpeech()
+        if (speech.isEmpty()) return
         isPlaying = true
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "convo_${item.key}_${System.nanoTime()}")
         }
         // Also fires when the speech is interrupted, so the button can't stay stuck.
-        overlayTts.speak(item.key, textToSpeak, TextToSpeech.QUEUE_FLUSH, params) { completed ->
+        overlayTts.speak(item.key, speech, TextToSpeech.QUEUE_FLUSH, params) { completed ->
             mainHandler.post {
                 isPlaying = false
                 if (!completed) return@post
@@ -789,6 +806,25 @@ fun AndroidAutoNotificationCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            // ---- Navigate ----
+            val navigationLinks = remember(item.isConversation, item.messages, item.text, compact) {
+                navigationLinksOf(item, latestOnly = compact)
+            }
+            if (onNavigate != null && navigationLinks.isNotEmpty() && !voice.isActive) {
+                Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
+                AutoActionButton(
+                    text = if (navigationLinks.size == 1) "Navigate" else "Navigate · ${navigationLinks.size} places",
+                    icon = Icons.Default.Navigation,
+                    containerColor = colors.Accent,
+                    contentColor = colors.OnAccent,
+                    onClick = {
+                        overlayTts.stopIfOwner(item.key)
+                        onNavigate(navigationLinks)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // ---- Play / Reply ----
