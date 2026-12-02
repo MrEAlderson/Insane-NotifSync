@@ -34,3 +34,10 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Release output from Android Studio (APK, R8 mapping)
+app/*/release/
+
+# AI planning notes
+.artifacts/
+app/src/main/artifacts/
