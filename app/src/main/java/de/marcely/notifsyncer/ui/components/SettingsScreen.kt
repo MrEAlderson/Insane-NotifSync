@@ -252,7 +252,7 @@ fun SettingsScreen(
 
                     // Experimental car apps, on the phone that has the apps. Here rather than in
                     // the overlay settings: that phone usually doesn't use the overlay.
-                    val carAppsShare by viewModel.carAppsShareEnabled.collectAsStateWithLifecycle()
+                    /*val carAppsShare by viewModel.carAppsShareEnabled.collectAsStateWithLifecycle()
                     val carAppsImagesOnMobileData by viewModel.carAppsImagesOnMobileData.collectAsStateWithLifecycle()
                     SettingsSwitchItem(
                         title = "Share Apps & Media (Experimental)",
@@ -269,7 +269,7 @@ fun SettingsScreen(
                             checked = carAppsImagesOnMobileData,
                             onCheckedChange = { viewModel.setCarAppsImagesOnMobileData(it) }
                         )
-                    }
+                    }*/
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     SettingsHeader("Privileged Features")

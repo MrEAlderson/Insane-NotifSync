@@ -57,6 +57,8 @@ internal data class AutoPalette(
     val PanelBg: Color,
     val PanelBorder: Color,
     val Card: Color,
+    /** The heads-up banner, which floats over other apps. */
+    val Banner: Color,
     val ButtonBg: Color,
     val ButtonBgActive: Color,
     val Accent: Color,
@@ -73,6 +75,7 @@ internal val AutoNightPalette = AutoPalette(
     PanelBg = Color(0xFF0B0C0E),
     PanelBorder = Color(0xFF24262B),
     Card = Color(0xFF1C1D21),
+    Banner = Color(0xFF1C1D21),
     ButtonBg = Color(0xFF2E3035),
     ButtonBgActive = Color(0xFF3C3F46),
     Accent = Color(0xFF8AB4F8),
@@ -86,11 +89,12 @@ internal val AutoNightPalette = AutoPalette(
 )
 
 internal val AutoDayPalette = AutoPalette(
-    PanelBg = Color(0xFFF1F3F4),
+    PanelBg = Color(0xFFFFFFFF),
     PanelBorder = Color(0xFFDADCE0),
-    Card = Color(0xFFFFFFFF),
-    ButtonBg = Color(0xFFE8EAED),
-    ButtonBgActive = Color(0xFFDADCE0),
+    Card = Color(0xFFF1F3F4),
+    Banner = Color(0xFFFFFFFF),
+    ButtonBg = Color(0xFFE2E5E9),
+    ButtonBgActive = Color(0xFFD1D5DA),
     Accent = Color(0xFF1A73E8),
     OnAccent = Color(0xFFFFFFFF),
     AccentContainer = Color(0xFFD2E3FC),

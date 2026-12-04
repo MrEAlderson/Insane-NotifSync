@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -255,7 +254,8 @@ fun AndroidAutoOverlayView(
                     .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
                     .alpha(dragAlpha)
                     .fillMaxSize()
-                    .shadow(elevation = 20.dp, shape = RoundedCornerShape(28.dp))
+                    // No shadow: the window is exactly the panel's size, so it would only show
+                    // (gray) in the rounded corners, and flash while the panel fades in.
                     .clip(RoundedCornerShape(28.dp))
                     .background(colors.PanelBg)
                     .border(width = 1.dp, color = colors.PanelBorder, shape = RoundedCornerShape(28.dp))

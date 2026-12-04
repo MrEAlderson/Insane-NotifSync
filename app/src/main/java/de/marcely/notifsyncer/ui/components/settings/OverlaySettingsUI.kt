@@ -111,6 +111,7 @@ import de.marcely.notifsyncer.overlay.ui.FloatingIconView
 import de.marcely.notifsyncer.overlay.ui.OverlayTts
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
+import de.marcely.notifsyncer.utils.Utils.round
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -881,14 +882,14 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
             title = "Counter Reset Delay",
             valueLabel = "$resetDelay s",
             value = resetDelay.toFloat(),
-            range = 1f..15f,
-            steps = 13,
+            range = 0.1f..3f,
+            steps = 30,
             enabled = enabled,
-            onChange = { viewModel.setOverlayCounterResetDelaySec(it.roundToInt()) }
+            onChange = { viewModel.setOverlayCounterResetDelaySec(it.round(1)) }
         )
     }
 
-    val carAppsEnabled by viewModel.experimentalCarAppsEnabled.collectAsStateWithLifecycle()
+    /*val carAppsEnabled by viewModel.experimentalCarAppsEnabled.collectAsStateWithLifecycle()
     SettingsSwitchItem(
         title = "Car Apps (Experimental)",
         description = "Adds an Apps button to the notification center that lists the other device's Android Auto apps: messengers such as WhatsApp, and media apps such as Spotify with playback controls, search and their library. The other device needs this app version with \"Share Apps & Media\" turned on",
@@ -896,7 +897,7 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
         checked = carAppsEnabled,
         enabled = enabled,
         onCheckedChange = { viewModel.setExperimentalCarAppsEnabled(it) }
-    )
+    )*/
 }
 
 // ---- Building blocks ---------------------------------------------------------------------------

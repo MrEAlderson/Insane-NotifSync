@@ -656,7 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayDelayedCounterReset = enabled
     }
 
-    fun setOverlayCounterResetDelaySec(seconds: Int) {
+    fun setOverlayCounterResetDelaySec(seconds: Float) {
         app.settingsManager.overlayCounterResetDelaySec = seconds
     }
 

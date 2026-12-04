@@ -14,6 +14,8 @@ import dev.rikka.tools.refine.Refine
 import java.io.ByteArrayOutputStream
 
 import android.service.notification.StatusBarNotification
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 object Utils {
 
@@ -151,5 +153,10 @@ object Utils {
     fun asBitmap(binary: ByteArray): Bitmap {
         return BitmapFactory.decodeByteArray(binary, 0, binary.size)
             ?: throw IllegalArgumentException("Could not decode raw bytes into Bitmap")
+    }
+
+    fun Float.round(decimals: Int): Float {
+        val multiplier = 10.toDouble().pow(decimals.toDouble()).toFloat()
+        return (this * multiplier).roundToInt() / multiplier
     }
 }

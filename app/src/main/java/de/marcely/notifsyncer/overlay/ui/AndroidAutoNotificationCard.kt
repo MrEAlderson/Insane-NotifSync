@@ -525,7 +525,7 @@ fun AndroidAutoNotificationCard(
                     }
                 } else it
             },
-        colors = CardDefaults.cardColors(containerColor = colors.Card),
+        colors = CardDefaults.cardColors(containerColor = if (compact) colors.Banner else colors.Card),
         // The banner floats over other apps: its shadow belongs to the card so it moves and fades with it.
         elevation = CardDefaults.cardElevation(defaultElevation = if (compact) 12.dp else 0.dp),
         shape = RoundedCornerShape(24.dp)
@@ -592,8 +592,8 @@ fun AndroidAutoNotificationCard(
                                 .size(20.dp)
                                 .align(Alignment.BottomEnd)
                                 .clip(CircleShape)
-                                .background(colors.Card)
-                                .border(2.dp, colors.Card, CircleShape)
+                                .background(if (compact) colors.Banner else colors.Card)
+                                .border(2.dp, if (compact) colors.Banner else colors.Card, CircleShape)
                         )
                     }
                 }

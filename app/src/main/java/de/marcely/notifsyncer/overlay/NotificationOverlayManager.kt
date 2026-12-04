@@ -659,7 +659,7 @@ class NotificationOverlayManager(private val context: Context) {
     private var openSession = 0L
 
     private val counterResetDelayMs: Long
-        get() = app.settingsManager.overlayCounterResetDelaySec.coerceAtLeast(1) * 1000L
+        get() = (app.settingsManager.overlayCounterResetDelaySec.coerceAtLeast(0.1f) * 1000F).toLong()
 
     @Synchronized
     fun setOverlayOpen(open: Boolean) {

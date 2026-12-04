@@ -13,6 +13,7 @@ import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlaySoundChannel
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.WhisperModelSize
+import de.marcely.notifsyncer.utils.Utils.round
 
 class SettingsManager(private val context: Context) {
     companion object {
@@ -128,7 +129,7 @@ class SettingsManager(private val context: Context) {
     val showNotificationsFlow = MutableStateFlow(showNotifications)
 
     var showNotifications: Boolean
-        get() = prefs.getBoolean("show_notifications", true)
+        get() = prefs.getBoolean("show_notifications", false)
         set(value) {
             if (value == showNotifications) return
             prefs.edit().putBoolean("show_notifications", value).apply()
@@ -543,7 +544,7 @@ class SettingsManager(private val context: Context) {
 
     /** How many messages of a conversation a collapsed card shows. */
     var overlayCollapsedConversationMessages: Int
-        get() = prefs.getInt("overlay_collapsed_conversation_messages", 1)
+        get() = prefs.getInt("overlay_collapsed_conversation_messages", 2)
         set(value) {
             if (value == overlayCollapsedConversationMessages) return
             prefs.edit().putInt("overlay_collapsed_conversation_messages", value).apply()
@@ -553,7 +554,7 @@ class SettingsManager(private val context: Context) {
 
     /** Tapping a card expands it (instead of reading it aloud); no long press needed. */
     var overlayTapToExpand: Boolean
-        get() = prefs.getBoolean("overlay_tap_to_expand", false)
+        get() = prefs.getBoolean("overlay_tap_to_expand", true)
         set(value) {
             if (value == overlayTapToExpand) return
             prefs.edit().putBoolean("overlay_tap_to_expand", value).apply()
@@ -695,7 +696,7 @@ class SettingsManager(private val context: Context) {
 
     /** When true, unseen notifications are only counted as seen once the overlay stayed open for [overlayCounterResetDelaySec]. */
     var overlayDelayedCounterReset: Boolean
-        get() = prefs.getBoolean("overlay_delayed_counter_reset", false)
+        get() = prefs.getBoolean("overlay_delayed_counter_reset", true)
         set(value) {
             if (value == overlayDelayedCounterReset) return
             prefs.edit().putBoolean("overlay_delayed_counter_reset", value).apply()
@@ -703,11 +704,11 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
-    var overlayCounterResetDelaySec: Int
-        get() = prefs.getInt("overlay_counter_reset_delay_sec", 2)
+    var overlayCounterResetDelaySec: Float
+        get() = prefs.getFloat("overlay_counter_reset_delay_secf", 0.3F)
         set(value) {
             if (value == overlayCounterResetDelaySec) return
-            prefs.edit().putInt("overlay_counter_reset_delay_sec", value).apply()
+            prefs.edit().putFloat("overlay_counter_reset_delay_secf", value).apply()
             overlayCounterResetDelaySecFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
@@ -810,7 +811,7 @@ class SettingsManager(private val context: Context) {
     val destinationSharingTimeoutMinutesFlow = MutableStateFlow(destinationSharingTimeoutMinutes)
 
     var destinationSharingEnabled: Boolean
-        get() = prefs.getBoolean("destination_sharing_enabled", true)
+        get() = prefs.getBoolean("destination_sharing_enabled", false)
         set(value) {
             if (value == destinationSharingEnabled) return
             prefs.edit().putBoolean("destination_sharing_enabled", value).apply()
