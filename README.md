@@ -41,4 +41,4 @@ The overlay was designed for headunits, so that you can see and e.g. easily repl
 
 <br />
 
-[Download the latest release here](https://github.com/MrEAlderson/FytPlusPlus/releases)
+[Download the latest release here](https://github.com/MrEAlderson/Insane-NotifSync/releases)
