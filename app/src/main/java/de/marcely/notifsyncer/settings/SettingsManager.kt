@@ -48,6 +48,14 @@ class SettingsManager(private val context: Context) {
             prefs.edit().putInt("automation_max_search_seconds", value).apply()
         }
 
+    /** Whitelist modes only: no automatic searching while their condition isn't met. */
+    var stopSearchWhenAway: Boolean
+        get() = prefs.getBoolean("stop_search_when_away", false)
+        set(value) {
+            if (value == stopSearchWhenAway) return
+            prefs.edit().putBoolean("stop_search_when_away", value).apply()
+        }
+
     var autoStartMode: AutoStartMode
         get() = enumOrDefault(prefs.getString("auto_start", null), AutoStartMode.ALWAYS)
         set(value) {

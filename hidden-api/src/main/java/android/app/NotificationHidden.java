@@ -19,15 +19,4 @@ public class NotificationHidden {
         }
     }
 
-    @RefineAs(Notification.BubbleMetadata.class)
-    public static class BubbleMetadata {
-
-        public void setFlags(int flags) {
-            throw new RuntimeException("Stub!");
-        }
-
-        public int getFlags() {
-            throw new RuntimeException("Stub!");
-        }
-    }
 }

@@ -6,7 +6,6 @@ import android.os.Bundle
 import de.marcely.notifsyncer.network.serializers.BitmapSerializer
 import de.marcely.notifsyncer.network.serializers.BundleSerializer
 import de.marcely.notifsyncer.network.serializers.IconSerializer
-import de.marcely.notifsyncer.network.serializers.ParcelableSerializer
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ArraySerializer
 import kotlinx.serialization.builtins.ByteArraySerializer

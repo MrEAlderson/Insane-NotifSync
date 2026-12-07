@@ -177,11 +177,33 @@ class SyncController(private val context: Context) {
         lastNetworkState = newState
         _networkVersion.update { it + 1 }
 
-        if (isAutoStartAllowed(ssid, isApEnabled)) {
+        val allowed = isAutoStartAllowed(ssid, isApEnabled)
+        // Only when the condition is lost just now: a search started by hand while away stays.
+        if (!allowed && wasAutoStartAllowed && app.settingsManager.stopSearchWhenAway &&
+            app.settingsManager.autoStartMode != SettingsManager.AutoStartMode.MANUAL) {
+            app.connectionManager.stopRunningSearch()
+        }
+        wasAutoStartAllowed = allowed
+
+        if (allowed) {
             Log.d("SyncController", "Network state changed: $newState. Auto-starting connect all.")
             startSync()
         } else {
             Log.d("SyncController", "Network state changed: $newState. Auto-start not allowed by setting ${app.settingsManager.autoStartMode}.")
+        }
+    }
+
+    private var wasAutoStartAllowed = false
+
+    /**
+     * Whether the engine may start a search on its own. Only false with "stop searching when away"
+     * on, in a whitelist mode whose condition isn't met. Reads the Wi-Fi state: call off Main.
+     */
+    fun isAutomaticSearchAllowed(): Boolean {
+        if (!app.settingsManager.stopSearchWhenAway) return true
+        return when (app.settingsManager.autoStartMode) {
+            SettingsManager.AutoStartMode.ALWAYS, SettingsManager.AutoStartMode.MANUAL -> true
+            else -> isAutoStartAllowed(getCurrentSsid(), isHotspotEnabled())
         }
     }
 

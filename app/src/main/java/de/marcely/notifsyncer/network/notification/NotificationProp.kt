@@ -161,7 +161,10 @@ class NotificationProperty<T>(
                 } catch (_: Exception) {
                     null
                 }
-                if (de.marcely.notifsyncer.overlay.isRingingAlarm(sbn.notification, sbn.packageName, hasClockLayout = clockLayout != null)) {
+                val ringing = tolerating("the alarm state") {
+                    de.marcely.notifsyncer.overlay.isRingingAlarm(sbn.notification, sbn.packageName, hasClockLayout = clockLayout != null)
+                }
+                if (ringing == true) {
                     putBoolean(EXTRA_ALARM_RINGING, true)
                 }
                 clockLayout?.let { clock ->
@@ -197,7 +200,7 @@ class NotificationProperty<T>(
             VT.NOTIFICATION_ACTION,
             {
                 it.notification.actions
-                    ?.map(SerializedNotificationAction::from)
+                    ?.map(SerializedNotificationAction::fromOrPlaceholder)
                     ?.toTypedArray()
             },
             { builder, value, context -> value?.forEach { action -> builder.addAction(action.build(context)) } }
@@ -248,7 +251,7 @@ class NotificationProperty<T>(
                     }
                 } else null
             },
-            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setBubbleMetadata(value.build()) }
+            { builder, value, _ -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) value.build()?.let { builder.setBubbleMetadata(it) } }
         )
 
 
@@ -303,7 +306,7 @@ class NotificationProperty<T>(
     }
 
     fun serializeInto(sbn: StatusBarNotification, container: NotificationPropsContainer) {
-        val value = serialize(sbn) ?: return
+        val value = tolerating("$name of ${sbn.packageName}") { serialize(sbn) } ?: return
 
         container[this as NotificationProperty<Any>] = value
     }

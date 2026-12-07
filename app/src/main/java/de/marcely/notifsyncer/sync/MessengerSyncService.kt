@@ -46,6 +46,12 @@ class MessengerSyncService : NotificationListenerService() {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val pipeline = Dispatchers.Default.limitedParallelism(1)
     private var bulkSyncJob: Job? = null
+    /**
+     * Posts and removals are sent in the order the system reported them: a removal overtaking
+     * (or overtaken by) a re-post of the same ID would leave the peer with the wrong state.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val outgoing = Dispatchers.Default.limitedParallelism(1)
 
     companion object {
         const val STATUS_NOTIFICATION_ID = 100
@@ -100,36 +106,7 @@ class MessengerSyncService : NotificationListenerService() {
         }.launchIn(scope + pipeline)
 
         app.connectionManager.incomingEvents.onEach { event ->
-            when (event) {
-                is NetPacket.NotificationAbsolute -> handleIncomingAbsolute(event)
-                is NetPacket.NotificationDelta -> handleIncomingDelta(event)
-                is NetPacket.NotificationRemoved -> {
-                    receiveProcessor.remove(event.packageName, event.notificationId)
-                }
-                is NetPacket.NotificationSwipeRequest -> handleSwipeRequest(event.id)
-                is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
-                is NetPacket.SyncSettings -> {
-                    // The peer stopped sending: drop its mirrors. It started again: fetch everything,
-                    // since it sent nothing while it was off.
-                    if (!event.isEnabled) clearMirroredNotifications()
-                    else app.connectionManager.sendEvent(NetPacket.RequestAll)
-                }
-                is NetPacket.RequestAll -> {
-                    sendActiveNotifications()
-                }
-                is NetPacket.SharedDestination -> {
-                    app.destinationSharingManager.handleIncomingSharedDestination(event)
-                }
-                is NetPacket.CarAppsRequest -> app.carAppsManager.handleRequest()
-                is NetPacket.CarAppsList -> app.carAppsManager.handleList(event)
-                is NetPacket.MediaSubscribe -> app.carAppsManager.handleMediaSubscribe(event)
-                is NetPacket.MediaCommand -> app.carAppsManager.handleMediaCommand(event)
-                is NetPacket.MediaStates -> app.carAppsManager.handleMediaStates(event)
-                is NetPacket.MediaCommandFailed -> app.carAppsManager.handleMediaCommandFailed(event)
-                is NetPacket.MediaBrowseRequest -> app.carAppsManager.handleBrowseRequest(event)
-                is NetPacket.MediaBrowseResult -> app.carAppsManager.handleBrowseResult(event)
-                else -> {}
-            }
+            guarded("handle ${event::class.simpleName}") { handleIncomingEvent(event) }
         }.launchIn(scope + pipeline)
 
         // settingsChanged fires for every setting (including each tick of a slider drag), but only
@@ -214,6 +191,56 @@ class MessengerSyncService : NotificationListenerService() {
         isListenerConnected = false
     }
 
+    private fun handleIncomingEvent(event: NetPacket) {
+        when (event) {
+            is NetPacket.NotificationAbsolute -> handleIncomingAbsolute(event)
+            is NetPacket.NotificationDelta -> handleIncomingDelta(event)
+            is NetPacket.NotificationRemoved -> {
+                receiveProcessor.remove(event.packageName, event.notificationId)
+            }
+            is NetPacket.NotificationSwipeRequest -> handleSwipeRequest(event.id)
+            is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
+            is NetPacket.SyncSettings -> {
+                // The peer stopped sending: drop its mirrors. It started again: fetch everything,
+                // since it sent nothing while it was off.
+                if (!event.isEnabled) clearMirroredNotifications()
+                else app.connectionManager.sendEvent(NetPacket.RequestAll)
+            }
+            is NetPacket.RequestAll -> {
+                sendActiveNotifications()
+            }
+            is NetPacket.SharedDestination -> {
+                app.destinationSharingManager.handleIncomingSharedDestination(event)
+            }
+            is NetPacket.CarAppsRequest -> app.carAppsManager.handleRequest()
+            is NetPacket.CarAppsList -> app.carAppsManager.handleList(event)
+            is NetPacket.MediaSubscribe -> app.carAppsManager.handleMediaSubscribe(event)
+            is NetPacket.MediaCommand -> app.carAppsManager.handleMediaCommand(event)
+            is NetPacket.MediaStates -> app.carAppsManager.handleMediaStates(event)
+            is NetPacket.MediaCommandFailed -> app.carAppsManager.handleMediaCommandFailed(event)
+            is NetPacket.MediaBrowseRequest -> app.carAppsManager.handleBrowseRequest(event)
+            is NetPacket.MediaBrowseResult -> app.carAppsManager.handleBrowseResult(event)
+            else -> {}
+        }
+    }
+
+    /**
+     * Runs [block] so that its failure stays with this one item: thrown further, it would end the
+     * collection of incoming events or the rest of a bulk sync. Errors too: a method missing on
+     * this Android version is a NoSuchMethodError, not an Exception.
+     */
+    private inline fun guarded(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("SyncService", "Failed to $what", e)
+        } catch (e: LinkageError) {
+            Log.e("SyncService", "Failed to $what", e)
+        }
+    }
+
     private fun handleIncomingAbsolute(event: NetPacket.NotificationAbsolute) {
         val peerId = app.connectionManager.currentPeerId ?: return
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
@@ -230,6 +257,11 @@ class MessengerSyncService : NotificationListenerService() {
         receiveProcessor.handle(event)
     }
 
+    /**
+     * Our own notifications and the mirrors we post (in stealth mode under the source app's
+     * package). Only the marker tells: app and ID alone also match the real notifications of an
+     * app installed on both devices.
+     */
     fun isFromShowNotificationsFeature(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName == packageName) return true
         val extras = sbn.notification.extras ?: return false
@@ -246,14 +278,14 @@ class MessengerSyncService : NotificationListenerService() {
         } catch (e: Exception) {
             Log.w("SyncService", "Couldn't read a clock layout", e)
         }
-        scope.launch(Dispatchers.Default) {
+        scope.launch(outgoing) {
             try {
                 app.overlayManager.onLocalNotificationPosted(sbn)
             } catch (e: Exception) {
                 Log.e("SyncService", "Failed to post to overlay manager", e)
             }
             try {
-                if (!isFromShowNotificationsFeature(sbn) && !receiveProcessor.contains(sbn)) {
+                if (!isFromShowNotificationsFeature(sbn)) {
                     if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
                         syncNotificationInternal(sbn)
                     }
@@ -416,16 +448,18 @@ class MessengerSyncService : NotificationListenerService() {
         }
         de.marcely.notifsyncer.overlay.ClockViews.forget(sbn.key)
         try { rememberReplyActions(sbn) } catch (e: Exception) { Log.w("SyncService", "Couldn't remember reply actions", e) }
-        scope.launch(Dispatchers.Default) {
+        scope.launch(outgoing) {
             try {
                 app.overlayManager.onLocalNotificationRemoved(sbn.key)
             } catch (e: Exception) {
                 Log.e("SyncService", "Failed to remove from overlay manager", e)
             }
             try {
-                if (sbn.packageName != packageName && !receiveProcessor.contains(sbn)) {
+                if (!isFromShowNotificationsFeature(sbn)) {
+                    val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
+                    // The peer forgets it, so a re-post of this ID must be sent in full again.
+                    sendProcessor.remove(sbn.packageName, notifId)
                     if (app.connectionManager.connectionStatus.value is ConnectionStatus.Connected) {
-                        val notifId = de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn)
                         app.connectionManager.sendEvent(NetPacket.NotificationRemoved(sbn.packageName, notifId))
                     }
                 }
@@ -576,13 +610,13 @@ class MessengerSyncService : NotificationListenerService() {
                         Log.i("SyncService", "Don't send notification from ourselves (${sbn.packageName})")
                         return@forEach
                     }
-                    if (receiveProcessor.contains(sbn)) {
+                    if (isFromShowNotificationsFeature(sbn)) {
                         Log.i("SyncService", "Don't send mirrored notification (${sbn.packageName})")
                         return@forEach
                     }
 
                     // Already existing notifications: the receiver must not treat them as new.
-                    syncNotificationInternal(sbn, initialSync = true)
+                    guarded("send ${sbn.packageName}") { syncNotificationInternal(sbn, initialSync = true) }
                 }
             } catch (e: CancellationException) {
                 throw e

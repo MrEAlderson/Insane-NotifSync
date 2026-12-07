@@ -18,6 +18,7 @@ import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.notification.NotificationImages
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
+import de.marcely.notifsyncer.network.notification.tolerating
 import java.util.concurrent.atomic.AtomicReference
 
 class MirrorRenderer(private val context: Context) {
@@ -182,7 +183,7 @@ class MirrorRenderer(private val context: Context) {
         }
 
         for ((type, value) in state.props) {
-            type.deserializeBuilder(builder, value, context)
+            tolerating("${type.name} of the mirror") { type.deserializeBuilder(builder, value, context) }
         }
 
         // Timers and stopwatches: the live chronometer counts from the source's "when", not

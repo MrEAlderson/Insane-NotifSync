@@ -12,6 +12,7 @@ import de.marcely.notifsyncer.network.notification.NotificationPropValue
 import de.marcely.notifsyncer.network.notification.NotificationProperty
 import de.marcely.notifsyncer.network.notification.NotificationPropsContainer
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
+import de.marcely.notifsyncer.network.notification.tolerating
 
 class NotificationSendProcessor(private val context: Context) {
 
@@ -21,6 +22,11 @@ class NotificationSendProcessor(private val context: Context) {
     @Synchronized
     fun reset() {
         notifications.clear()
+    }
+
+    @Synchronized
+    fun remove(pkgName: String, notificationId: Int) {
+        notifications.remove(pkgName, notificationId)
     }
 
     /** Forgets and returns (package, id) of everything sent so far that [predicate] matches. */
@@ -111,7 +117,7 @@ class NotificationSendProcessor(private val context: Context) {
                 return@forEach
             }
 
-            val delta = type.type.getDelta().computeDelta(prev, curr.value)
+            val delta = tolerating("the change of ${type.name}") { type.type.getDelta().computeDelta(prev, curr.value) }
 
             if (delta != null) {
                 if (BuildConfig.DEBUG) Log.i("SyncService", "-CHANGE: ${curr.type.name}: Before=${prev}, After=${curr.value}")

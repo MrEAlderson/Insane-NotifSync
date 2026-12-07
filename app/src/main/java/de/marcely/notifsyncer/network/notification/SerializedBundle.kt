@@ -34,7 +34,13 @@ data class SerializedBundle(
     //fun remove(key: String): Any? = map.remove(key)?.let(::unwrap)
     //fun get(key: String): Any? = map[key]?.let(::unwrap)
     fun set(key: String, value: Any?) {
-        wrap(withImagesPrepared(key, value))?.let { map[key] = it } ?: map.remove(key)
+        val prepared = try {
+            withImagesPrepared(key, value)
+        } catch (e: Exception) {
+            logSkipped("the images of $key", e)
+            value.takeIf { it is Array<*> } // keep the messages themselves
+        }
+        wrap(prepared)?.let { map[key] = it } ?: map.remove(key)
     }
 
     /**
@@ -57,7 +63,10 @@ data class SerializedBundle(
         }
     }
 
-    private fun wrap(o: Any?): BundleValue? = when (o) {
+    /** Null if [o] can't be sent; one bad entry or list element doesn't take the others with it. */
+    private fun wrap(o: Any?): BundleValue? = tolerating("a bundle value") { wrapValue(o) }
+
+    private fun wrapValue(o: Any?): BundleValue? = when (o) {
         null -> null
         is Boolean -> BundleValue.BooleanVal(o)
         is Byte -> BundleValue.ByteVal(o)
@@ -180,7 +189,7 @@ data class SerializedBundle(
                     // A Person is sent as its name (see wrap) so existing readers keep working.
                     // Its full data (key, uri, avatar) travels in a sibling entry for the overlay.
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && value is android.app.Person) {
-                        set(key + PERSON_DATA_SUFFIX, personToBundle(value))
+                        tolerating("a person's data") { set(key + PERSON_DATA_SUFFIX, personToBundle(value)) }
                     }
                 }
             }

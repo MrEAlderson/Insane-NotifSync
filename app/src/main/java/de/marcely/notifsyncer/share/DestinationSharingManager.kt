@@ -392,7 +392,9 @@ class DestinationSharingManager(private val app: MessengerApp) {
     private fun runSu(command: String): String {
         val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
-        if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) process.destroy()
+        // The timed wait needs Android 8; the output has ended by now, so waiting is short anyway.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) process.waitFor()
+        else if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) process.destroy()
         return output
     }
 

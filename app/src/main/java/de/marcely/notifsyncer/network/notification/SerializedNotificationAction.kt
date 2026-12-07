@@ -77,6 +77,20 @@ data class SerializedNotificationAction(
 
     companion object {
 
+        /**
+         * An unreadable action is replaced rather than left out: replies name actions by their
+         * position, so the others must keep theirs.
+         */
+        fun fromOrPlaceholder(action: Notification.Action): SerializedNotificationAction =
+            tolerating("an action") { from(action) } ?: SerializedNotificationAction(
+                title = tolerating("an action title") { action.title?.toString() }.orEmpty(),
+                icon = null,
+                remoteInputs = emptyArray(),
+                allowGeneratedReplies = false,
+                semanticAction = 0,
+                authRequired = false
+            )
+
         @JvmStatic
         fun from(action: Notification.Action): SerializedNotificationAction {
             val semanticAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
@@ -90,7 +104,7 @@ data class SerializedNotificationAction(
 
             return SerializedNotificationAction(
                 title = action.title?.toString() ?: "",
-                icon = action.getIcon(),
+                icon = tolerating("an action icon") { action.getIcon() },
                 remoteInputs = filteredRemoteInputs,
                 allowGeneratedReplies = action.allowGeneratedReplies,
                 semanticAction = semanticAction,

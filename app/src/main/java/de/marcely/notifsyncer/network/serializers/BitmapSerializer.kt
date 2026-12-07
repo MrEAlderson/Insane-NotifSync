@@ -64,6 +64,7 @@ object BitmapSerializer : KSerializer<Bitmap> {
             kotlinx.serialization.builtins.ByteArraySerializer()
         )
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IllegalArgumentException("Failed to decode Bitmap from byte array")
+            // A blank one instead of failing: that would lose the whole notification.
+            ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
     }
 }

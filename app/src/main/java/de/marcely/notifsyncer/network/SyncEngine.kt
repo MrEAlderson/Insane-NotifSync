@@ -309,7 +309,11 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 effectiveDeviceId,
                 Build.MODEL.trim(),
                 isProbe = false,
-                features = ConnectionManager.SUPPORTED_FEATURES
+                features = if (isPairingDiscoveryActive) {
+                    ConnectionManager.SUPPORTED_FEATURES + ConnectionManager.FEATURE_PAIRING_OPEN
+                } else {
+                    ConnectionManager.SUPPORTED_FEATURES
+                }
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
@@ -636,8 +640,16 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             is NetPacket.SecureWrapper -> {
                 val key = conn.peerKey
                 if (key != null && conn.isFullyVerified) {
+                    // Only a payload that doesn't decrypt says something about the key.
+                    val decryptedBytes = try {
+                        app.securityManager.decrypt(event.data, key)
+                    } catch (e: Exception) {
+                        Log.w("SyncEngine", "Decryption failed", e)
+                        sendEventInternal(NetPacket.NotAuthorized(effectiveDeviceId), conn)
+                        return
+                    }
+                    // One that can't be read is dropped; the connection stays.
                     try {
-                        val decryptedBytes = app.securityManager.decrypt(event.data, key)
                         val innerEvent = protobuf.decodeFromByteArray<NetPacket>(decryptedBytes)
                         if (innerEvent is NetPacket.SyncSettings) {
                             conn.peerId?.let { id ->
@@ -648,8 +660,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                             _incomingEvents.tryEmit(innerEvent)
                         }
                     } catch (e: Exception) {
-                        Log.w("SyncEngine", "Decryption failed or payload corrupt", e)
-                        sendEventInternal(NetPacket.NotAuthorized(effectiveDeviceId), conn)
+                        Log.w("SyncEngine", "Failed to read a decrypted event", e)
                     }
                 } else {
                     sendEventInternal(NetPacket.NotAuthorized(effectiveDeviceId), conn)
@@ -773,7 +784,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         if (isProtocolEvent) {
             sendEventInternal(event, conn)
         } else if (key != null && isFullConnected) {
-            val bytes = protobuf.encodeToByteArray<NetPacket>(event)
+            val bytes = encodeLeavingOutBroken(event) { protobuf.encodeToByteArray<NetPacket>(it) }
             // Encryption adds a little overhead; checking here avoids encrypting something that
             // sendEventInternal would drop anyway.
             if (bytes.size > MAX_FRAME_SIZE) {

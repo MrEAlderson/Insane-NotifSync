@@ -47,6 +47,11 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.cancelSearch()
     }
 
+    /** Ends the running search without pausing later ones. */
+    fun stopRunningSearch() {
+        _engine.value?.stopRunningSearch()
+    }
+
     companion object {
         const val PROTOCOL_MAGIC = 0x494E534E // "INSN"
         const val PROTOCOL_VERSION = 1
@@ -69,11 +74,20 @@ class ConnectionManager(private val app: MessengerApp) {
         /** [NetPacket.NotificationActionRequest.fromRecent]: replies to recent conversations. */
         const val FEATURE_CAR_RECENT_REPLIES = "car_recent_replies"
 
+        /** Reply fields of a notification arrive as [de.marcely.notifsyncer.network.serializers.PlainRemoteInput]. */
+        const val FEATURE_PLAIN_REMOTE_INPUT = "plain_remote_input"
+
+        /**
+         * Announced in the Handshake only while "Pair Device" is open: other devices list just
+         * those that announce it, as all others would reject the pairing.
+         */
+        const val FEATURE_PAIRING_OPEN = "pairing_open"
+
         /**
          * Announced in every Handshake. Only says which packets this version can read; whether a
          * feature is used is decided by its own (off by default) setting.
          */
-        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES)
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT)
     }
 
     fun start() {

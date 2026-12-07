@@ -6,11 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
-import android.graphics.drawable.IconHidden
 import android.os.Build
 import kotlin.math.max
 import androidx.core.graphics.createBitmap
-import dev.rikka.tools.refine.Refine
 import java.io.ByteArrayOutputStream
 
 import android.service.notification.StatusBarNotification
@@ -37,22 +35,6 @@ object Utils {
     fun asBitmapBinary(icon: Icon, context: Context): ByteArray {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             when (icon.type) {
-                // obtain data binary fast
-                Icon.TYPE_DATA -> {
-                    val iconHidden = Refine.unsafeCast<IconHidden>(icon)
-
-                    val bytes = iconHidden.dataBytes
-                    val offset = iconHidden.dataOffset
-                    val length = iconHidden.dataLength
-
-                    if (length <= MAX_RAW_ICON_BYTES) {
-                        return if (offset == 0 && length == bytes.size)
-                            bytes
-                        else
-                            bytes.copyOfRange(offset, offset + length)
-                    }
-                }
-
                 // read uri
                 Icon.TYPE_URI, Icon.TYPE_URI_ADAPTIVE_BITMAP -> {
                     runCatching {
@@ -72,7 +54,7 @@ object Utils {
             }
         }
 
-        // Fallback: If it's not a streamable URI, rasterize to PNG bytes
+        // Anything else, raw data icons too (their bytes have no public getter): rasterize
         val drawable = loadDrawableSafely(icon, context)
             ?: throw IllegalArgumentException("Failed to load icon")
 

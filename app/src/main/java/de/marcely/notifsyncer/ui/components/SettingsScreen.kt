@@ -79,6 +79,7 @@ fun SettingsScreen(
     val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
     val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsStateWithLifecycle()
     val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsStateWithLifecycle()
+    val stopSearchWhenAway by viewModel.stopSearchWhenAway.collectAsStateWithLifecycle()
 
     AnimatedContent(
         targetState = currentSubmenu,
@@ -320,7 +321,7 @@ fun SettingsScreen(
                         SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
                         SettingsManager.AutoStartMode.MANUAL -> "Start and stop syncing manually"
                         SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
-                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when hotspot is active"
+                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when this phone's hotspot is on"
                     }
                 
                     ListItem(
@@ -344,11 +345,39 @@ fun SettingsScreen(
                             HotspotSettingsUI()
                         }
 
+                        if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST ||
+                            autoMode == SettingsManager.AutoStartMode.HOTSPOT_WHITELIST) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Stop searching when away", style = MaterialTheme.typography.titleSmall)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        (if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) {
+                                            "No automatic searching outside your listed Wi-Fi networks."
+                                        } else {
+                                            "No automatic searching while this phone's hotspot is off."
+                                        }) + " You can still connect by hand.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Switch(
+                                    checked = stopSearchWhenAway,
+                                    onCheckedChange = { viewModel.setStopSearchWhenAway(it) }
+                                )
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text("Max Search Duration", style = MaterialTheme.typography.titleSmall)
+                        Text("Search Duration", style = MaterialTheme.typography.titleSmall)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Max time to search when automation triggers before stopping",
+                            "How long each search for your other device lasts. If it isn't found, " +
+                                "the app tries again after a pause of up to 2 minutes. Longer uses more battery.\n" +
+                                "Only one side needs to find the other. On a hotspot, the device that " +
+                                "joined it is usually quicker.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -360,8 +389,8 @@ fun SettingsScreen(
                             Slider(
                                 value = maxSearchSeconds.toFloat(),
                                 onValueChange = { viewModel.setAutomationMaxSearchSeconds(it.toInt()) },
-                                valueRange = 5f..60f,
-                                steps = 10,
+                                valueRange = 5f..180f,
+                                steps = 34,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(16.dp))

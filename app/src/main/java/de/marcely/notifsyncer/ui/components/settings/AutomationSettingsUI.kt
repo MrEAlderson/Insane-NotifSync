@@ -98,7 +98,7 @@ fun HotspotSettingsUI() {
             Text("Hotspot Auto-Start", style = MaterialTheme.typography.titleSmall)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Sync starts automatically when Hotspot is active and a whitelisted device connects. Manage trusted devices in the 'Devices' tab.",
+                "Use this on the phone that provides the hotspot. On the device that joins it, choose 'Always' or add the hotspot to its 'Wi-Fi Whitelist'.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

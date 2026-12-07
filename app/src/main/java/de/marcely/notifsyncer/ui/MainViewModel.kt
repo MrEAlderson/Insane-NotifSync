@@ -346,6 +346,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _autoStartMode.value = mode
     }
 
+    private val _stopSearchWhenAway = MutableStateFlow(app.settingsManager.stopSearchWhenAway)
+    val stopSearchWhenAway = _stopSearchWhenAway.asStateFlow()
+
+    fun setStopSearchWhenAway(enabled: Boolean) {
+        app.settingsManager.stopSearchWhenAway = enabled
+        _stopSearchWhenAway.value = enabled
+    }
+
     fun setAutomationMaxSearchSeconds(seconds: Int) {
         app.settingsManager.automationMaxSearchSeconds = seconds
         _automationMaxSearchSeconds.value = seconds
@@ -434,6 +442,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.connectionManager.disconnect()
             app.connectionManager.updateStatus(ConnectionStatus.Idle)
         }
+    }
+
+    override fun onCleared() {
+        // The app was closed with "Pair Device" open: stop announcing that we are pairing.
+        if (_isPairingDialogOpen.value) app.connectionManager.stopPairingDiscovery()
     }
 
     fun connectToPairingPeer(host: String, port: Int, peerName: String) {

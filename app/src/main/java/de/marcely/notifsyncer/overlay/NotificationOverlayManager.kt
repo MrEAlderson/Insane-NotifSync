@@ -259,19 +259,8 @@ class NotificationOverlayManager(private val context: Context) {
         if (sbn.packageName == context.packageName) return true
         val extras = sbn.notification.extras ?: Bundle()
         if (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false)) return true
-        if (extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)) return true
-
-        val service = syncService
-        val notifId = Utils.getNotificationUniqueId(sbn)
-        if (service != null && service.receiveProcessor.contains(sbn.packageName, notifId)) {
-            return true
-        }
-
-        if (_rawNotifications.value.values.any { it.isRemote && it.packageName == sbn.packageName && it.notificationId == notifId }) {
-            return true
-        }
-
-        return false
+        // Only the marker: the same app and ID on both devices are two different notifications.
+        return extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)
     }
 
     fun checkConsistency() {

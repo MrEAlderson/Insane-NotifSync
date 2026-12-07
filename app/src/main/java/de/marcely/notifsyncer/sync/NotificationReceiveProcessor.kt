@@ -1,9 +1,9 @@
 package de.marcely.notifsyncer.sync
 
-import android.service.notification.StatusBarNotification
 import android.util.Log
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
+import de.marcely.notifsyncer.network.notification.tolerating
 
 class NotificationReceiveProcessor(private val service: MessengerSyncService) {
 
@@ -22,7 +22,7 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
 
         val app = service.application as? de.marcely.notifsyncer.MessengerApp
         if (app?.settingsManager?.showNotifications == true) {
-            service.renderer.renderAndPost(notifState, service.notificationManager)
+            post(notifState)
         }
         app?.overlayManager?.onRemoteNotificationUpdated(notifState)
     }
@@ -51,15 +51,27 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
             val typeDelta = change.type.type.getDelta()
 
             notifState.props.computeIfPresent(change.type) { _, value ->
-                typeDelta.merge(value, change.deltaValue)
+                tolerating("the change of ${change.type.name}") { typeDelta.merge(value, change.deltaValue) } ?: value
             }
         }
 
         val app = service.application as? de.marcely.notifsyncer.MessengerApp
         if (app?.settingsManager?.showNotifications == true) {
-            service.renderer.renderAndPost(notifState, service.notificationManager, isUpdate = true)
+            post(notifState, isUpdate = true)
         }
         app?.overlayManager?.onRemoteNotificationUpdated(notifState)
+    }
+
+    /**
+     * Posts the mirror. A failure must stay here: thrown further, it would skip the overlay and
+     * end the collection of incoming events, so nothing more would arrive.
+     */
+    private fun post(state: NotificationsContainer.NotificationState, isUpdate: Boolean = false) {
+        try {
+            service.renderer.renderAndPost(state, service.notificationManager, isUpdate = isUpdate)
+        } catch (e: Exception) {
+            Log.e("SyncService", "Couldn't post the mirror of ${state.branding.pkgName}", e)
+        }
     }
 
     fun cancelSystemNotifications() {
@@ -72,7 +84,7 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
         val app = service.application as? de.marcely.notifsyncer.MessengerApp
         if (app?.settingsManager?.showNotifications != true) return
         notifications.getAll().forEach { notifState ->
-            service.renderer.renderAndPost(notifState, service.notificationManager, isUpdate = true)
+            post(notifState, isUpdate = true)
         }
     }
 
@@ -85,15 +97,4 @@ class NotificationReceiveProcessor(private val service: MessengerSyncService) {
 
     fun removeAll() =
         notifications.getAll().forEach { remove(it.branding.pkgName, it.id) }
-
-    fun contains(pkgName: String, notificationId: Int) =
-        notifications.contains(pkgName, notificationId)
-
-    fun contains(n: StatusBarNotification): Boolean {
-        val extras = n.notification.extras
-        if (extras != null && (extras.getBoolean("de.marcely.notifsyncer.IS_MIRRORED", false) || extras.getBoolean(MirrorRenderer.EXTRA_IS_MIRRORED, false))) {
-            return true
-        }
-        return notifications.contains(n.packageName, n.id)
-    }
 }
