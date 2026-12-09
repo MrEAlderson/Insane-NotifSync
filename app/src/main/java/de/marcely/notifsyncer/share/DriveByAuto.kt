@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.share
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Process
 import android.util.Log
 
@@ -12,8 +13,8 @@ import android.util.Log
  * destination is offered to its command provider, the one its voice assistant hooks use. It knows
  * which of its screens are on show and which one a destination belongs to.
  *
- * The provider only listens to assistants and root, and only while "Assistant commands in car
- * apps" is on there.
+ * The provider listens to us if both apps are signed with the same key; older versions of it only
+ * to root. Either way only while "Assistant commands in car apps" is on there.
  */
 object DriveByAuto {
 
@@ -26,8 +27,9 @@ object DriveByAuto {
     private const val METHOD = "command"
     private const val EXTRA_INTENT = "intent"
     private const val EXTRA_SINCE = "since"
+    private const val RESULT_HANDLED = "handled"
 
-    private const val MAPS_PACKAGE = "com.google.android.apps.maps"
+    const val MAPS_PACKAGE = "com.google.android.apps.maps"
 
     enum class Answer {
         /** One of its car screens navigates there now. */
@@ -42,24 +44,50 @@ object DriveByAuto {
 
     fun isInstalled(context: Context): Boolean = context.packageManager.resolveContentProvider(AUTHORITY, 0) != null
 
-    /** Offers the `geo:` address [destination]. Blocks; [runSu] runs a command as root and returns its output. */
-    fun offer(destination: String, runSu: (String) -> String): Answer {
-        // First without naming an app: the navigation screen on show takes it, whichever app it is.
-        val open = ask(destination, null, runSu)
-        if (open != Answer.LEFT) return open
-        // None navigates: asking for Maps by name lets a free window switch to it.
-        return ask(destination, MAPS_PACKAGE, runSu)
+    /**
+     * Offers the `geo:` address [destination]. Blocks. Asks directly first; should that not be
+     * listened to, again as root through [runSu], which runs a command and returns its output.
+     */
+    fun offer(context: Context, destination: String, runSu: ((String) -> String)?): Answer {
+        val direct = offerThrough { ask(context, destination, it) }
+        if (direct == Answer.TAKEN || direct == Answer.LEFT || runSu == null) return direct
+        return offerThrough { askAsRoot(destination, it, runSu) }
     }
 
-    private fun ask(destination: String, packageName: String?, runSu: (String) -> String): Answer {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(destination)).setPackage(packageName)
+    private fun offerThrough(ask: (String?) -> Answer): Answer {
+        // First without naming an app: the navigation screen on show takes it, whichever app it is.
+        val open = ask(null)
+        if (open != Answer.LEFT) return open
+        // None navigates: asking for Maps by name lets a free window switch to it.
+        return ask(MAPS_PACKAGE)
+    }
+
+    private fun commandFor(destination: String, packageName: String?): String =
+        Intent(Intent.ACTION_VIEW, Uri.parse(destination)).setPackage(packageName).toUri(Intent.URI_INTENT_SCHEME)
+
+    private fun ask(context: Context, destination: String, packageName: String?): Answer {
+        val extras = Bundle().apply {
+            putString(EXTRA_INTENT, commandFor(destination, packageName))
+            // Nothing of ours came up over the screens, so only those on show count.
+            putLong(EXTRA_SINCE, 0)
+        }
+        val result = context.contentResolver.call(Uri.parse("content://$AUTHORITY"), METHOD, null, extras)
+        Log.i(TAG, "Offered destination (app ${packageName ?: "any"}): $result")
+        return when {
+            result == null -> Answer.UNAVAILABLE
+            !result.containsKey(RESULT_HANDLED) -> Answer.NOT_LISTENING
+            result.getBoolean(RESULT_HANDLED) -> Answer.TAKEN
+            else -> Answer.LEFT
+        }
+    }
+
+    private fun askAsRoot(destination: String, packageName: String?, runSu: (String) -> String): Answer {
         val output = runSu(
             "content call --user ${Process.myUid() / 100_000} --uri content://$AUTHORITY --method $METHOD" +
-                " --extra ${quote("$EXTRA_INTENT:s:${bindingValue(intent.toUri(Intent.URI_INTENT_SCHEME))}")}" +
-                // Nothing of ours came up over the screens, so only those on show count.
+                " --extra ${quote("$EXTRA_INTENT:s:${bindingValue(commandFor(destination, packageName))}")}" +
                 " --extra $EXTRA_SINCE:l:0"
         )
-        Log.i(TAG, "Offered destination (app ${packageName ?: "any"}): ${output.trim()}")
+        Log.i(TAG, "Offered destination as root (app ${packageName ?: "any"}): ${output.trim()}")
         return answerOf(output)
     }
 

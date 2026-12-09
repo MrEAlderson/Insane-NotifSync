@@ -37,7 +37,7 @@ fun DestinationSharingSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         SettingsSwitchItem(
             title = "Open on Virtual Display (Root)",
-            description = "Open received destinations on the virtual display where your maps/navigation app already runs (e.g. in a car launcher) instead of fullscreen on the phone. DriveBy-Auto car screens on show navigate there themselves if \"Assistant commands in car apps\" is on in DriveBy-Auto. Requires root; without it, a visible secondary display is tried instead.",
+            description = "Start received destinations on the virtual display where your maps app runs, using root. Not needed for DriveBy-Auto signed with the same key as this app.",
             icon = Icons.Default.Navigation,
             checked = rootLaunch,
             enabled = enabled,

@@ -41,7 +41,8 @@ class MirrorRenderer(private val context: Context) {
         fun localNotificationId(pkgName: String, remoteId: Int): Int {
             val id = "$pkgName:$remoteId".hashCode()
             return if (id == MessengerSyncService.STATUS_NOTIFICATION_ID ||
-                id == de.marcely.notifsyncer.share.DestinationSharingManager.DESTINATION_SHARING_NOTIFICATION_ID) id.inv() else id
+                id == de.marcely.notifsyncer.share.DestinationSharingManager.DESTINATION_SHARING_NOTIFICATION_ID ||
+                id == de.marcely.notifsyncer.share.DestinationSharingManager.RECEIVED_NOTIFICATION_ID) id.inv() else id
         }
     }
 

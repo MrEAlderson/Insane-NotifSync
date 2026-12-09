@@ -128,6 +128,15 @@ fun detectClockKind(
     return ClockInfo(OverlayItemKind.NORMAL)
 }
 
+/**
+ * Whether a notification without MessagingStyle data is a conversation. The message category alone
+ * isn't enough, as any app can declare it (a banking app's ads do): it takes a reply action or a
+ * known messenger too. Without the category, it takes both; a reply action alone (mail, calendar)
+ * or a social app's likes and posts are regular notifications.
+ */
+fun isConversationWithoutMessagingStyle(category: String?, hasReplyAction: Boolean, isMessenger: Boolean): Boolean =
+    if (category == "msg") hasReplyAction || isMessenger else hasReplyAction && isMessenger
+
 /** Which notifications the notification center showed before it became a set of [OverlayContentType]. */
 enum class OverlayTypeFilter {
     /** Everything. */

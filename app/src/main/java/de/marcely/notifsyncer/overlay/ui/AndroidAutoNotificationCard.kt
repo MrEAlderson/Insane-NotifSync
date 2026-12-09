@@ -343,6 +343,7 @@ fun AndroidAutoNotificationCard(
             if (messagesToSpeak.isEmpty()) return emptyList()
             val directSender = messagesToSpeak.first().sender?.takeIf { it.isNotBlank() && it != "You" } ?: headline
             // Group chats: name each sender, like Android Auto ("Anna says ... Ben says ...").
+            // Several messages in a row from one of them name them only once.
             fun spokenBySender(msg: OverlayConversationMessage) =
                 spoken(msg, if (isGroup) getGroupAndSender(item, msg).second else directSender)
             if (isGroup) {
@@ -352,7 +353,6 @@ fun AndroidAutoNotificationCard(
             SpokenMessages.segments(
                 messagesToSpeak.map(::spokenBySender),
                 plan,
-                joinTexts = !isGroup,
                 history = incoming.map(::spokenBySender)
             ).forEach {
                 speech.add(it.text, it.language)

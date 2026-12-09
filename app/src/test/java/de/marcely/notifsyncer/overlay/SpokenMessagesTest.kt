@@ -7,7 +7,7 @@ class SpokenMessagesTest {
 
     private fun anna(text: String, image: String? = null) = SpokenMessage("Anna", text, image != null, image)
 
-    private fun english(vararg messages: SpokenMessage) = SpokenMessages.speech(messages.toList(), "en", joinTexts = true)
+    private fun english(vararg messages: SpokenMessage) = SpokenMessages.speech(messages.toList(), "en")
 
     @Test
     fun mediaAloneIsSomethingShared() {
@@ -31,19 +31,23 @@ class SpokenMessagesTest {
     @Test
     fun severalMessages() {
         assertEquals(
-            "Anna has shared 2 photos. Anna says: Nice. Right?. Anna has shared a video",
+            "Anna has shared 2 photos. Nice. Right?. And a video",
             english(anna("📷 Photo", "image/jpeg"), anna("Photo"), anna("Nice"), anna("Right?"), anna("Video")),
         )
         assertEquals(
             "Anna says: Hi. Ben has shared a photo. Anna says: Wow",
-            SpokenMessages.speech(listOf(anna("Hi"), SpokenMessage("Ben", "Photo"), anna("Wow")), "en", joinTexts = false),
+            english(anna("Hi"), SpokenMessage("Ben", "Photo"), anna("Wow")),
+        )
+        assertEquals(
+            "Anna says: Hi. And a photo: Look. Bye. Ben says: Yo. See you",
+            english(anna("Hi"), anna("📷 Look", "image/jpeg"), anna("Bye"), SpokenMessage("Ben", "Yo"), SpokenMessage("Ben", "See you")),
         )
     }
 
     @Test
     fun otherLanguages() {
-        assertEquals("Anna hat ein Foto geteilt", SpokenMessages.speech(listOf(anna("📷 Foto")), "de", true))
-        assertEquals("Anna a partagé 2 messages vocaux", SpokenMessages.speech(listOf(anna("Audio"), anna("Audio")), "fr", true))
+        assertEquals("Anna hat ein Foto geteilt", SpokenMessages.speech(listOf(anna("📷 Foto")), "de"))
+        assertEquals("Anna a partagé 2 messages vocaux", SpokenMessages.speech(listOf(anna("Audio"), anna("Audio")), "fr"))
     }
 
     @Test

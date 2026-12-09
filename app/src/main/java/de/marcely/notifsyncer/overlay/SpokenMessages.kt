@@ -14,19 +14,17 @@ data class SpokenMessage(
 /**
  * Conversations as they are read aloud: what was shared is named ("Anna has shared a photo")
  * instead of reading out what the messenger wrote for it, links are named (see [SpokenLinks])
- * and an emoji repeated in a row is said once. Each text is spoken in the language it is written
- * in, our words around it in theirs (see [SpeechPlan]).
+ * and an emoji repeated in a row is said once. Who writes is only named when it is someone else
+ * than before. Each text is spoken in the language it is written in, our words around it in theirs
+ * (see [SpeechPlan]).
  */
 object SpokenMessages {
 
     enum class Media { PHOTO, STICKER, GIF, VIDEO, VOICE }
 
-    /**
-     * [messages] in [language] ("en", "de", "fr", "es"). With [joinTexts], texts following each
-     * other from one sender are introduced only once.
-     */
-    fun speech(messages: List<SpokenMessage>, language: String, joinTexts: Boolean): String =
-        segments(messages, SpeechPlan(listOf(language), language, detect = false), joinTexts)
+    /** [messages] in [language] ("en", "de", "fr", "es"). */
+    fun speech(messages: List<SpokenMessage>, language: String): String =
+        segments(messages, SpeechPlan(listOf(language), language, detect = false))
             .joinToString(" ") { it.text }
 
     /**
@@ -36,7 +34,6 @@ object SpokenMessages {
     fun segments(
         messages: List<SpokenMessage>,
         plan: SpeechPlan,
-        joinTexts: Boolean,
         history: List<SpokenMessage> = messages,
     ): List<SpeechSegment> {
         val parts = mutableListOf<Part>()
@@ -44,18 +41,20 @@ object SpokenMessages {
             val part = partOf(message)
             val last = parts.lastOrNull()
             val sameKind = last != null && last.sender == part.sender && last.media == part.media
-            when {
-                // "2 photos" rather than the same sentence twice.
-                sameKind && part.media != null && part.texts.isEmpty() && last!!.texts.isEmpty() -> last.count++
-                sameKind && part.media == null && joinTexts -> last!!.texts += part.texts
-                else -> parts += part
+            // "2 photos" rather than the same sentence twice.
+            if (sameKind && part.media != null && part.texts.isEmpty() && last!!.texts.isEmpty()) {
+                last.count++
+            } else {
+                parts += part
             }
         }
         val written = history.filter { standInFor(it.text) == null }.groupBy({ it.sender }, { it.text })
         val speech = SpeechBuilder()
+        var previousSender: String? = null
         for (part in parts) {
             speech.separate(". ")
-            add(speech, part, plan, written[part.sender].orEmpty())
+            add(speech, part, plan, written[part.sender].orEmpty(), named = part.sender != previousSender)
+            previousSender = part.sender
         }
         return speech.build()
     }
@@ -81,7 +80,7 @@ object SpokenMessages {
         }
     }
 
-    private class Part(val sender: String, val media: Media?, val texts: MutableList<String>, var count: Int = 1)
+    private class Part(val sender: String, val media: Media?, val texts: List<String>, var count: Int = 1)
 
     private fun partOf(message: SpokenMessage): Part {
         val standIn = standInFor(message.text)
@@ -98,23 +97,26 @@ object SpokenMessages {
             standIn != null || !message.hasImage -> ""
             else -> imageCaptionOf(message.text)
         }
-        return Part(message.sender, media, if (media != null && text.isBlank()) mutableListOf() else mutableListOf(text))
+        return Part(message.sender, media, if (media != null && text.isBlank()) emptyList() else listOf(text))
     }
 
-    private fun add(speech: SpeechBuilder, part: Part, plan: SpeechPlan, context: List<String>) {
+    /** Without [named], the sender was the one before too and isn't named again. */
+    private fun add(speech: SpeechBuilder, part: Part, plan: SpeechPlan, context: List<String>, named: Boolean) {
         val language = plan.phraseLanguage
         val media = part.media
-        val intro = if (media == null) {
-            OverlayVoiceTranslations.getSays(part.sender, null, listOf(language))
-        } else {
-            shared(part.sender, amount(media, part.count, language), language)
+        val intro = when {
+            media == null -> if (named) OverlayVoiceTranslations.getSays(part.sender, null, listOf(language)) else null
+            named -> shared(part.sender, amount(media, part.count, language), language)
+            else -> alsoShared(amount(media, part.count, language), language)
         }
         if (media != null && part.texts.isEmpty()) {
-            speech.add(intro, plan.ownLanguage)
+            speech.add(intro.orEmpty(), plan.ownLanguage)
             return
         }
-        speech.add("$intro:", plan.ownLanguage)
-        speech.separate(" ")
+        if (intro != null) {
+            speech.add("$intro:", plan.ownLanguage)
+            speech.separate(" ")
+        }
         for (text in part.texts) {
             addText(speech, text, plan.languageOf(text, context), plan)
             speech.separate(". ")
@@ -126,6 +128,13 @@ object SpokenMessages {
         "fr" -> "$sender a partagé $what"
         "es" -> "$sender ha compartido $what"
         else -> "$sender has shared $what"
+    }
+
+    private fun alsoShared(what: String, language: String) = when (language) {
+        "de" -> "Und $what"
+        "fr" -> "Et $what"
+        "es" -> "Y $what"
+        else -> "And $what"
     }
 
     private fun amount(media: Media, count: Int, language: String): String {

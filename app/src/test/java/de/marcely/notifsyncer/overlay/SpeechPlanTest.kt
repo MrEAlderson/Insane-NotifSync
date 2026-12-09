@@ -8,7 +8,7 @@ class SpeechPlanTest {
     private fun anna(text: String) = SpokenMessage("Anna", text)
 
     private fun speak(plan: SpeechPlan, vararg texts: String, history: List<String> = texts.toList()) =
-        SpokenMessages.segments(texts.map(::anna), plan, joinTexts = true, history = history.map(::anna))
+        SpokenMessages.segments(texts.map(::anna), plan, history = history.map(::anna))
 
     private val english = SpeechPlan(listOf("en-US"), "en-US", detect = true)
 

@@ -1262,13 +1262,11 @@ class NotificationOverlayManager(private val context: Context) {
         }
         if (hasMessages || extras.containsKey("android.messagingStyleUser")) return true
 
-        if (category == Notification.CATEGORY_MESSAGE) return true
-
-        // Without MessagingStyle or the message category, only a reply action from a known messenger
-        // counts. A reply action alone (mail, calendar, ...) or a social app's likes/follows/posts
-        // are regular notifications, not conversations.
-        val hasReplyAction = actions.any { it.isReply }
-        return hasReplyAction && isMessengerPackage(packageName)
+        return isConversationWithoutMessagingStyle(
+            category = category,
+            hasReplyAction = actions.any { it.isReply },
+            isMessenger = isMessengerPackage(packageName)
+        )
     }
 
     private fun isMessengerPackage(packageName: String): Boolean =

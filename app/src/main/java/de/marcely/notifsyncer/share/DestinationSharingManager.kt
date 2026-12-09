@@ -5,8 +5,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -39,6 +41,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
     companion object {
         const val DESTINATION_SHARING_NOTIFICATION_ID = 200
         const val CHANNEL_ID = "destination_sharing"
+        const val RECEIVED_NOTIFICATION_ID = 201
+        const val RECEIVED_CHANNEL_ID = "destination_received"
         const val ACTION_CANCEL_DESTINATION_SHARING = "de.marcely.notifsyncer.ACTION_CANCEL_DESTINATION_SHARING"
     }
 
@@ -253,16 +257,13 @@ class DestinationSharingManager(private val app: MessengerApp) {
         // A link no geo app claims must not be forced into one of them.
         val handler = handlers.firstOrNull { canOpen(context, uri, it) }
 
-        // Prefer the virtual display (e.g. a car launcher) over taking over the phone's screen.
-        var carLauncher = false
-        if (app.settingsManager.destinationSharingRootLaunch) {
-            if (offerToDriveByAuto(context, uri)) return
-            if (withContext(Dispatchers.IO) { launchViaRoot(uri, handlers) }) return
-            carLauncher = withContext(Dispatchers.IO) { mayShowCarScreens(context) }
-        }
-        // Between DriveBy-Auto's car screens a phone app has no place: it opens on the phone instead.
-        if (!carLauncher && launchOnSecondaryDisplay(context, uri, handler)) return
+        val root = app.settingsManager.destinationSharingRootLaunch
+        // A car screen of DriveBy-Auto on show takes it directly.
+        if (offerToDriveByAuto(context, uri, root)) return
+        if (root && withContext(Dispatchers.IO) { launchViaRoot(uri, handlers) }) return
 
+        // No display is named: Android hands the link to the app where it already runs, be that a
+        // launcher's virtual display or the main screen, and else opens it on the main screen.
         try {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -278,27 +279,60 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 context.startActivity(fallbackIntent)
             } catch (e2: Exception) {
                 Log.e("DestinationSharing", "Failed to launch maps intent for: $urlOrText", e2)
+                Toast.makeText(context, "No app can open this destination", Toast.LENGTH_LONG).show()
+                return
             }
         }
+        // Without the overlay permission Android drops launches from the background, with no error.
+        if (!Settings.canDrawOverlays(context)) offerAsNotification(uri)
+    }
+
+    private fun offerAsNotification(uri: Uri) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(RECEIVED_CHANNEL_ID, "Received Destinations", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val open = PendingIntent.getActivity(
+            app,
+            0,
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        notificationManager.notify(
+            RECEIVED_NOTIFICATION_ID,
+            NotificationCompat.Builder(app, RECEIVED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Received destination")
+                .setContentText("Tap to open")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+        )
     }
 
     private fun canOpen(context: Context, uri: Uri, pkg: String): Boolean =
         context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg), 0) != null
 
     /** Whether one of DriveBy-Auto's car screens took the destination. */
-    private suspend fun offerToDriveByAuto(context: Context, uri: Uri): Boolean {
+    private suspend fun offerToDriveByAuto(context: Context, uri: Uri, root: Boolean): Boolean {
         if (!DriveByAuto.isInstalled(context)) return false
         val destination = MapsLinks.destinationOf(uri.toString()) ?: return false
         val answer = withContext(Dispatchers.IO) {
             try {
-                DriveByAuto.offer(destination, ::runSu)
+                DriveByAuto.offer(context, destination, if (root) ::runSu else null)
             } catch (e: Exception) {
                 Log.w("DestinationSharing", "Offering the destination to DriveBy-Auto failed", e)
                 DriveByAuto.Answer.UNAVAILABLE
             }
         }
         if (answer == DriveByAuto.Answer.NOT_LISTENING) {
-            Toast.makeText(context, "To navigate in DriveBy-Auto, turn on \"Assistant commands in car apps\" there.", Toast.LENGTH_LONG).show()
+            val sameKey = context.packageManager.checkSignatures(context.packageName, DriveByAuto.PACKAGE) ==
+                PackageManager.SIGNATURE_MATCH
+            val hint = if (sameKey) "To navigate in DriveBy-Auto, turn on \"Assistant commands in car apps\" there."
+            else "DriveBy-Auto is signed with a different key than this app: it only takes destinations with root."
+            Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
         }
         return answer == DriveByAuto.Answer.TAKEN
     }
@@ -317,7 +351,11 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 ?.activityInfo?.packageName?.let { result.add(it) }
             for (intent in listOf(geo, Intent(Intent.ACTION_VIEW, uri))) {
                 pm.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-                    .forEach { result.add(it.activityInfo.packageName) }
+                    .map { it.activityInfo.packageName }
+                    // Without a default the system's order is arbitrary, and other apps claim geo: too
+                    // (head unit receivers, app managers): maps apps go first.
+                    .sortedBy { if (it == DriveByAuto.MAPS_PACKAGE) 0 else if ("maps" in it) 1 else 2 }
+                    .forEach { result.add(it) }
             }
         } catch (e: Exception) {
             Log.w("DestinationSharing", "Resolving handler apps failed", e)
@@ -326,32 +364,6 @@ class DestinationSharingManager(private val app: MessengerApp) {
         result.remove("android")
         result.remove(context.packageName)
         return result.toList()
-    }
-
-    /**
-     * Without root: try the displays visible to us other than the default one. Android only allows
-     * this for displays that accept launches from other apps, so a SecurityException just means
-     * "not possible here" and we fall back to the normal launch.
-     */
-    private fun launchOnSecondaryDisplay(context: Context, uri: Uri, pkg: String?): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager ?: return false
-        for (display in dm.displays) {
-            if (display.displayId == android.view.Display.DEFAULT_DISPLAY) continue
-            try {
-                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    pkg?.let { setPackage(it) }
-                }
-                val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
-                context.startActivity(intent, options.toBundle())
-                Log.i("DestinationSharing", "Opened destination on display ${display.displayId}")
-                return true
-            } catch (e: Exception) {
-                Log.d("DestinationSharing", "Launch on display ${display.displayId} not allowed", e)
-            }
-        }
-        return false
     }
 
     /** With root: find the display one of the handler apps is already running on and start the link there. */
@@ -364,19 +376,6 @@ class DestinationSharingManager(private val app: MessengerApp) {
         } catch (e: Exception) {
             Log.w("DestinationSharing", "Root launch failed", e)
             false
-        }
-    }
-
-    /** Whether DriveBy-Auto has a car screen on a virtual display, or root doesn't let us find out. */
-    private fun mayShowCarScreens(context: Context): Boolean {
-        if (!DriveByAuto.isInstalled(context)) return false
-        return try {
-            val dump = runSu(ActivityDump.COMMAND)
-            val displays = ActivityDump.displaysOf(dump, DriveByAuto.PACKAGE)
-            "Display #" !in dump || displays.any { it != 0 }
-        } catch (e: Exception) {
-            Log.w("DestinationSharing", "Looking for car screens failed", e)
-            true
         }
     }
 
