@@ -114,6 +114,13 @@ class ConnectionManager(private val app: MessengerApp) {
      */
     val userClosedPeers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Peers the user connected by hand: "Hotspot Detection" doesn't leave them out. */
+    val userRequestedPeers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Whether to neither search for nor accept [deviceId] right now. */
+    fun isLeftOutByHotspot(deviceId: String): Boolean =
+        deviceId !in userRequestedPeers && app.syncController.isLeftOutByHotspot(deviceId)
+
     fun disconnect() {
         _engine.value?.disconnect()
     }
@@ -121,7 +128,10 @@ class ConnectionManager(private val app: MessengerApp) {
     /** "Close connection": disconnect and keep it closed until the user reconnects. */
     fun closeByUser() {
         _engine.value?.let { engine ->
-            engine.currentPeerId?.let { userClosedPeers.add(it) }
+            engine.currentPeerId?.let {
+                userClosedPeers.add(it)
+                userRequestedPeers.remove(it)
+            }
             engine.disconnect()
         }
     }
@@ -149,6 +159,7 @@ class ConnectionManager(private val app: MessengerApp) {
     fun connectToDevice(deviceId: String) {
         if (!app.securityManager.isDeviceAuthorized(deviceId)) return
         userClosedPeers.remove(deviceId)
+        userRequestedPeers.add(deviceId)
         if (_engine.value == null) {
             start()
         }

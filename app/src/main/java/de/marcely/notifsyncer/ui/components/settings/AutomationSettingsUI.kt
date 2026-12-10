@@ -1,7 +1,9 @@
 package de.marcely.notifsyncer.ui.components.settings
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +15,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -25,9 +29,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
@@ -87,7 +93,10 @@ fun WifiWhitelistUI(ssidWhitelist: Set<String>, viewModel: MainViewModel) {
 }
 
 @Composable
-fun HotspotSettingsUI() {
+fun HotspotSettingsUI(viewModel: MainViewModel) {
+    val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
+    val whitelist by viewModel.hotspotWhitelist.collectAsStateWithLifecycle()
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -102,6 +111,50 @@ fun HotspotSettingsUI() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            val (listed, unlisted) = devices.partition { it.id in whitelist }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Devices", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Box {
+                    var isMenuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { isMenuOpen = true }, enabled = unlisted.isNotEmpty()) {
+                        Icon(Icons.Default.Add, contentDescription = "Add device")
+                    }
+                    DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
+                        unlisted.forEach { device ->
+                            DropdownMenuItem(
+                                text = { Text(device.name) },
+                                onClick = {
+                                    isMenuOpen = false
+                                    viewModel.addHotspotDevice(device.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                when {
+                    devices.isEmpty() -> "Pair a device first to add it here."
+                    listed.isEmpty() -> "None added: all paired devices are used."
+                    else -> "While the hotspot is on, only these devices are searched for and accepted. You can still connect to the others by hand."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            listed.forEach { device ->
+                ListItem(
+                    headlineContent = { Text(device.name) },
+                    trailingContent = {
+                        IconButton(onClick = { viewModel.removeHotspotDevice(device.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
         }
     }
 }

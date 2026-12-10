@@ -26,7 +26,12 @@ sealed class NetPacket {
          * match. A packet behind a feature must only be sent to a peer that lists it: decoding an
          * unknown packet type fails on the other side.
          */
-        val features: List<String> = emptyList()
+        val features: List<String> = emptyList(),
+        /**
+         * The user of the connecting device asked for this connection, so "Hotspot Detection" on
+         * the other side accepts it even from a device that isn't on its list.
+         */
+        val userRequested: Boolean = false
     ) : NetPacket() {
         override fun isProtocolEvent(): Boolean = true
     }

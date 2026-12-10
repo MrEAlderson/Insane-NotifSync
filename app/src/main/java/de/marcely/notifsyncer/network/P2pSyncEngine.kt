@@ -49,8 +49,14 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     /** The user cancelled the automatic search: the retry loop waits for a new trigger. */
     @Volatile private var autoSearchPaused = false
 
+    /** The running search was asked for by the user, so the other side is told. */
+    @Volatile private var searchByUser = false
+
+    override val isConnectingByUser: Boolean get() = searchByUser && searchJob?.isActive == true
+
     /** Starts [block] as the current search (at most [maxSeconds] long), tracked in [search]. */
-    private fun launchSearch(targets: Set<String>, maxSeconds: Int, block: suspend () -> Unit): Job {
+    private fun launchSearch(targets: Set<String>, maxSeconds: Int, byUser: Boolean = false, block: suspend () -> Unit): Job {
+        searchByUser = byUser
         val job = scope.launch(start = CoroutineStart.LAZY) { block() }
         searchJob = job
         _search.value = SearchState(targets, System.currentTimeMillis(), maxSeconds)
@@ -60,12 +66,17 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         return job
     }
 
-    /** Devices a search for all of them would look for: authorized, not connected, not closed by the user. */
+    /**
+     * Devices a search for all of them would look for: authorized, not connected, not closed by
+     * the user, not left out by "Hotspot Detection".
+     */
     private fun missingDevices(): Set<String> {
         val connected = connectedPeers.value
         val closedByUser = app.connectionManager.userClosedPeers
         return app.securityManager.getAuthorizedDevices().map { it.id }
-            .filterTo(HashSet()) { it !in connected && it !in closedByUser }
+            .filterTo(HashSet()) {
+                it !in connected && it !in closedByUser && !app.connectionManager.isLeftOutByHotspot(it)
+            }
     }
 
     /**
@@ -378,9 +389,14 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         if (!app.securityManager.isDeviceAuthorized(targetDeviceId)) return
         if (connectedPeers.value.contains(targetDeviceId)) return
         autoSearchPaused = false
-        if (searchJob?.isActive == true) return
+        if (searchJob?.isActive == true) {
+            // The running search takes this request over. It may have left the device out so far.
+            searchByUser = true
+            _search.update { it?.copy(targets = it.targets + targetDeviceId) }
+            return
+        }
 
-        launchSearch(setOf(targetDeviceId), app.settingsManager.automationMaxSearchSeconds) {
+        launchSearch(setOf(targetDeviceId), app.settingsManager.automationMaxSearchSeconds, byUser = true) {
             searchForPeer(targetDeviceId)
         }
     }
@@ -539,7 +555,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 onServiceResolved = { host: String, port: Int, peerId: String, peerName: String ->
                     if (!app.securityManager.isDeviceAuthorized(peerId) || areAllDevicesConnected())
                         return@discoverServices
-                    if (peerId in app.connectionManager.userClosedPeers)
+                    if (peerId in app.connectionManager.userClosedPeers || app.connectionManager.isLeftOutByHotspot(peerId))
                         return@discoverServices
                     if (connectedPeers.value.contains(peerId) || currentPeerId == peerId)
                         return@discoverServices
@@ -586,7 +602,9 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         if (authorized.isEmpty()) return false
         val connected = connectedPeers.value
         val closedByUser = app.connectionManager.userClosedPeers
-        return authorized.all { connected.contains(it.id) || it.id in closedByUser }
+        return authorized.all {
+            connected.contains(it.id) || it.id in closedByUser || app.connectionManager.isLeftOutByHotspot(it.id)
+        }
     }
 
     /** Connects to [host]:[port] and, on success, hands the socket off to its own connection coroutine. */

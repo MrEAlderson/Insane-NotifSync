@@ -421,6 +421,10 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
         }
     }
 
+    BubblePositionSetting(viewModel, enabled, size, bgColorHex, form, hideBackground)
+
+    SettingsHeader("Appearance")
+
     SliderSetting(
         title = "Size",
         valueLabel = "$size dp",
@@ -937,7 +941,7 @@ private fun PageRow(title: String, summary: String, icon: ImageVector, enabled: 
 
 /** Title with the current value on the right, an optional description, and a slider. */
 @Composable
-private fun SliderSetting(
+internal fun SliderSetting(
     title: String,
     valueLabel: String,
     value: Float,

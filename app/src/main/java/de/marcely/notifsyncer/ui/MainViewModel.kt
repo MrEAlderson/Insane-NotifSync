@@ -43,6 +43,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _authorizedDevices = MutableStateFlow<List<SecurityManager.DeviceInfo>>(emptyList())
     val authorizedDevices = _authorizedDevices.asStateFlow()
 
+    private val _hotspotWhitelist = MutableStateFlow(app.settingsManager.hotspotWhitelist)
+    val hotspotWhitelist = _hotspotWhitelist.asStateFlow()
+
     private val _autoStartMode = MutableStateFlow(app.settingsManager.autoStartMode)
     val autoStartMode = _autoStartMode.asStateFlow()
 
@@ -382,6 +385,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.connectionManager.sendEvent(NetPacket.SyncSettings(app.connectionManager.connectionStatus.value is ConnectionStatus.Connected, enabled))
     }
 
+    fun addHotspotDevice(deviceId: String) = setHotspotWhitelist(app.settingsManager.hotspotWhitelist + deviceId)
+
+    fun removeHotspotDevice(deviceId: String) = setHotspotWhitelist(app.settingsManager.hotspotWhitelist - deviceId)
+
+    private fun setHotspotWhitelist(deviceIds: Set<String>) {
+        app.settingsManager.hotspotWhitelist = deviceIds
+        _hotspotWhitelist.value = deviceIds
+        // The new list counts from now on, even after earlier connects by hand.
+        app.connectionManager.userRequestedPeers.clear()
+    }
+
     fun addSsid(ssid: String) {
         app.settingsManager.addSsid(ssid)
         _ssidWhitelist.value = app.settingsManager.ssidWhitelist
@@ -553,6 +567,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayIconSizeDp = sizeDp
         _overlayIconSizeDp.value = sizeDp
     }
+
+    val overlayIconPosition = app.settingsManager.overlayIconPositionFlow.asStateFlow()
+
+    fun setOverlayIconPosition(x: Int, y: Int) = app.settingsManager.setOverlayIconPosition(x, y)
+
+    fun resetOverlayIconPosition() = app.settingsManager.resetOverlayIconPosition()
 
     fun setOverlayPanelPosition(position: OverlayPanelPosition) {
         app.settingsManager.overlayPanelPosition = position

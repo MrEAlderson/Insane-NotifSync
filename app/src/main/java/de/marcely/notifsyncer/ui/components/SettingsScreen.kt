@@ -342,7 +342,7 @@ fun SettingsScreen(
                         }
                     
                         if (autoMode == SettingsManager.AutoStartMode.HOTSPOT_WHITELIST) {
-                            HotspotSettingsUI()
+                            HotspotSettingsUI(viewModel)
                         }
 
                         if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST ||

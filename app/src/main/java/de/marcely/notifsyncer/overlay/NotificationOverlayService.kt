@@ -140,6 +140,8 @@ class NotificationOverlayService : Service() {
         app.settingsManager.overlayPanelPositionFlow.onEach { updateViews() }.launchIn(scope)
         app.settingsManager.overlayPanelSizePercentFlow.onEach { updateViews() }.launchIn(scope)
         app.settingsManager.overlayPanelMarginDpFlow.onEach { updateViews() }.launchIn(scope)
+        // Moved in the settings: follow right away.
+        app.settingsManager.overlayIconPositionFlow.onEach { moveFloatingIcon() }.launchIn(scope)
     }
 
     override fun onDestroy() {
@@ -161,19 +163,6 @@ class NotificationOverlayService : Service() {
 
         // Setup Floating Icon View
         val iconSizePx = floatingWindowSizePx()
-        val (displayWidth, displayHeight) = displaySize()
-
-        val initialX = if (app.settingsManager.overlayIconX != -1) {
-            app.settingsManager.overlayIconX
-        } else {
-            displayWidth - iconSizePx + floatingEdgeOverhangPx()
-        }
-
-        val initialY = if (app.settingsManager.overlayIconY != -1) {
-            app.settingsManager.overlayIconY
-        } else {
-            displayHeight / 2 - iconSizePx / 2
-        }
 
         floatingParams = WindowManager.LayoutParams(
             iconSizePx,
@@ -195,10 +184,8 @@ class NotificationOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            x = initialX
-            y = initialY
         }
-        clampFloatingPosition(floatingParams)
+        applyStoredFloatingPosition(floatingParams)
 
         floatingComposeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -960,17 +947,30 @@ class NotificationOverlayService : Service() {
         }
     }
 
-    /** Exactly the size of [FloatingIconView]: the icon plus its 4 dp padding on each side. */
-    private fun floatingWindowSizePx(): Int {
-        val iconDp = app.settingsManager.overlayIconSizeDp.coerceIn(36, 200) + 8
-        return (iconDp * resources.displayMetrics.density).toInt()
+    /** Exactly the size of [FloatingIconView]. */
+    private fun floatingWindowSizePx(): Int =
+        BubblePosition.windowSizePx(app.settingsManager.overlayIconSizeDp, resources.displayMetrics.density)
+
+    private fun floatingEdgeOverhangPx(): Int = BubblePosition.overhangPx(resources.displayMetrics.density)
+
+    private fun applyStoredFloatingPosition(params: WindowManager.LayoutParams) {
+        val (width, height) = displaySize()
+        val overhang = floatingEdgeOverhangPx()
+        val x = app.settingsManager.overlayIconX
+        val y = app.settingsManager.overlayIconY
+        params.x = if (x != BubblePosition.UNSET) x else BubblePosition.defaultX(width, params.width, overhang)
+        params.y = if (y != BubblePosition.UNSET) y else BubblePosition.defaultY(height, params.height, overhang)
+        clampFloatingPosition(params)
     }
 
-    /**
-     * How far the floating window may stick out of the screen: its transparent padding, so the icon
-     * itself can sit right at the edge but never leaves the screen.
-     */
-    private fun floatingEdgeOverhangPx(): Int = (4 * resources.displayMetrics.density).toInt()
+    private fun moveFloatingIcon() {
+        // The finger wins while the icon is being dragged.
+        if (isIconDragging || !::floatingParams.isInitialized) return
+        applyStoredFloatingPosition(floatingParams)
+        try {
+            windowManager.updateViewLayout(floatingComposeView, floatingParams)
+        } catch (_: Exception) {}
+    }
 
     /** Full display size (the floating window ignores the system bars). */
     private fun displaySize(): Pair<Int, Int> {
@@ -988,9 +988,8 @@ class NotificationOverlayService : Service() {
     private fun clampFloatingPosition(params: WindowManager.LayoutParams) {
         val (width, height) = displaySize()
         val overhang = floatingEdgeOverhangPx()
-        val size = params.width
-        params.x = params.x.coerceIn(-overhang, (width - size + overhang).coerceAtLeast(-overhang))
-        params.y = params.y.coerceIn(-overhang, (height - size + overhang).coerceAtLeast(-overhang))
+        params.x = BubblePosition.axis(width, params.width, overhang).clamp(params.x)
+        params.y = BubblePosition.axis(height, params.height, overhang).clamp(params.y)
     }
 
     /**
@@ -1070,8 +1069,7 @@ class NotificationOverlayService : Service() {
                     endGesture()
                     if (wasDragging) {
                         // Save new position permanently
-                        app.settingsManager.overlayIconX = params.x
-                        app.settingsManager.overlayIconY = params.y
+                        app.settingsManager.setOverlayIconPosition(params.x, params.y)
                     } else if (!movedBeforeHold) {
                         // This tap's touch-down already closed the open panel (it's outside the
                         // panel): that was the "close", don't reopen it.
@@ -1083,8 +1081,7 @@ class NotificationOverlayService : Service() {
 
                 MotionEvent.ACTION_CANCEL -> {
                     if (dragMode) {
-                        app.settingsManager.overlayIconX = params.x
-                        app.settingsManager.overlayIconY = params.y
+                        app.settingsManager.setOverlayIconPosition(params.x, params.y)
                     }
                     endGesture()
                     true

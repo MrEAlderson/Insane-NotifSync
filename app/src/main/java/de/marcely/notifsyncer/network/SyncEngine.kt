@@ -111,6 +111,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         /** Optional packets the peer understands, from its Handshake. */
         @Volatile var peerFeatures: Set<String> = emptySet()
 
+        /** The peer's user asked for this connection (from its Handshake). */
+        @Volatile var requestedByPeerUser = false
+
         /** SystemClock.elapsedRealtime() when data last arrived. */
         @Volatile var lastReceivedAt = android.os.SystemClock.elapsedRealtime()
         private val closing = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -159,6 +162,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     }
 
     @Volatile protected open var isPairingDiscoveryActive = false
+    /** Whether connections made now were asked for by the user. */
+    protected open val isConnectingByUser: Boolean get() = false
     /** Engine-level: the user started or accepted a pairing (also admits unknown peers). */
     @Volatile protected var isPairingUserInitiated = false
 
@@ -313,7 +318,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                     ConnectionManager.SUPPORTED_FEATURES + ConnectionManager.FEATURE_PAIRING_OPEN
                 } else {
                     ConnectionManager.SUPPORTED_FEATURES
-                }
+                },
+                userRequested = !isIncoming && isConnectingByUser
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
@@ -378,11 +384,22 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 return
             }
 
+            // Pairing is always the user's doing, so it isn't filtered.
+            val isPairingByUser = isPairingDiscoveryActive || isPairingUserInitiated ||
+                    connectionStatus.value is ConnectionStatus.PairingRequested
+            val requestedByPeerUser = isIncoming && firstEvent.userRequested
+            if (isAuthorized && !isPairingByUser && !requestedByPeerUser &&
+                app.connectionManager.isLeftOutByHotspot(remotePeerId)) {
+                Log.d("SyncEngine", "Not connecting to $remotePeerId: not on the Hotspot Detection list")
+                return
+            }
+
             val resolvedPeerName = peerName ?: firstEvent.deviceName
 
             val acquired = acquireSocketForPeer(socket, out, inp, remotePeerId, isIncoming) ?: return
             conn = acquired
             acquired.peerFeatures = firstEvent.features.toSet()
+            acquired.requestedByPeerUser = requestedByPeerUser
 
             val nonce = app.securityManager.generateNonce()
             acquired.sentNonce = nonce
@@ -674,6 +691,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         if (!conn.isFullyVerified || connection !== conn) return
         val peerId = conn.peerId ?: return
         val deviceName = app.securityManager.getDeviceName(peerId)
+        // Only now that it has proven its key: so it can also reconnect after a drop.
+        if (conn.requestedByPeerUser) app.connectionManager.userRequestedPeers.add(peerId)
         // Together with the check: a connection that ends right now must not be added after its
         // cleanup, or the device would show as connected forever.
         synchronized(this) {

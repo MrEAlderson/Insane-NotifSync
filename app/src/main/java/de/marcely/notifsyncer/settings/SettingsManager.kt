@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import androidx.core.content.edit
 import de.marcely.notifsyncer.overlay.OverlayTypeFilter
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
+import de.marcely.notifsyncer.overlay.BubblePosition
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlaySoundChannel
@@ -96,6 +97,16 @@ class SettingsManager(private val context: Context) {
         current.remove(ssid)
         ssidWhitelist = current
     }
+
+    /**
+     * The paired devices "Hotspot Detection" is limited to. Empty means all of them.
+     */
+    var hotspotWhitelist: Set<String>
+        get() = prefs.getStringSet("hotspot_whitelist", emptySet()) ?: emptySet()
+        set(value) {
+            if (value == hotspotWhitelist) return
+            prefs.edit().putStringSet("hotspot_whitelist", value).apply()
+        }
 
     var stealthModeEnabled: Boolean
         get() = false
@@ -765,19 +776,28 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
-    var overlayIconX: Int
-        get() = prefs.getInt("overlay_icon_x", -1)
-        set(value) {
-            if (value == overlayIconX) return
-            prefs.edit().putInt("overlay_icon_x", value).apply()
-        }
+    val overlayIconX: Int
+        get() = prefs.getInt("overlay_icon_x", BubblePosition.UNSET)
 
-    var overlayIconY: Int
-        get() = prefs.getInt("overlay_icon_y", -1)
-        set(value) {
-            if (value == overlayIconY) return
-            prefs.edit().putInt("overlay_icon_y", value).apply()
-        }
+    val overlayIconY: Int
+        get() = prefs.getInt("overlay_icon_y", BubblePosition.UNSET)
+
+    /** Both coordinates at once, so the bubble never jumps to a half-updated position. */
+    val overlayIconPositionFlow = MutableStateFlow(overlayIconX to overlayIconY)
+
+    fun setOverlayIconPosition(x: Int, y: Int) {
+        // A chosen position must not look like an unset one.
+        val newX = if (x == BubblePosition.UNSET) 0 else x
+        val newY = if (y == BubblePosition.UNSET) 0 else y
+        if (newX == overlayIconX && newY == overlayIconY) return
+        prefs.edit().putInt("overlay_icon_x", newX).putInt("overlay_icon_y", newY).apply()
+        overlayIconPositionFlow.value = newX to newY
+    }
+
+    fun resetOverlayIconPosition() {
+        prefs.edit().remove("overlay_icon_x").remove("overlay_icon_y").apply()
+        overlayIconPositionFlow.value = BubblePosition.UNSET to BubblePosition.UNSET
+    }
 
     var overlayIconBgColorHex: String
         get() = prefs.getString("overlay_icon_bg_color", DEFAULT_ICON_BG_COLOR) ?: DEFAULT_ICON_BG_COLOR

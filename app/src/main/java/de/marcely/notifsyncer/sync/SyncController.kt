@@ -159,6 +159,8 @@ class SyncController(private val context: Context) {
         }
         val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
         val hasLocalNetwork = isWifiConnected || isApEnabled
+        // Devices connected by hand stay allowed until this hotspot session ends.
+        if (!isApEnabled) app.connectionManager.userRequestedPeers.clear()
         // Any change here counts for the UI, including an IP address that only arrived now.
         val addressesChanged = hasLocalNetwork != _hasLocalNetwork.value || ip != _localIpAddress.value
         if (addressesChanged) {
@@ -208,6 +210,18 @@ class SyncController(private val context: Context) {
                 isAutoStartAllowed(getCurrentSsid(), isHotspotEnabled())
         }
     }
+
+    /**
+     * Whether "Hotspot Detection" currently leaves [deviceId] alone: the hotspot is on and the
+     * list names other devices, but not this one.
+     */
+    fun isLeftOutByHotspot(deviceId: String): Boolean = isLeftOutByHotspot(
+        app.settingsManager.autoStartMode,
+        app.settingsManager.hotspotWhitelist,
+        deviceId,
+        app.securityManager::isDeviceAuthorized,
+        ::isHotspotEnabled
+    )
 
     /** ALWAYS always starts; MANUAL never starts on its own; the whitelist modes only start on a listed SSID / with the hotspot on. */
     private fun isAutoStartAllowed(ssid: String?, isApEnabled: Boolean): Boolean {
@@ -343,5 +357,20 @@ class SyncController(private val context: Context) {
         releaseMulticastLock()
         app.connectionManager.stop()
         app.nsdManagerHelper.release()
+    }
+
+    companion object {
+        /**
+         * A list without any paired device counts as empty, so removing the last listed device
+         * doesn't leave all others out. The hotspot is only asked about if the answer matters.
+         */
+        internal fun isLeftOutByHotspot(
+            mode: SettingsManager.AutoStartMode,
+            whitelist: Set<String>,
+            deviceId: String,
+            isPaired: (String) -> Boolean,
+            isHotspotOn: () -> Boolean
+        ): Boolean = mode == SettingsManager.AutoStartMode.HOTSPOT_WHITELIST &&
+            deviceId !in whitelist && whitelist.any(isPaired) && isHotspotOn()
     }
 }
