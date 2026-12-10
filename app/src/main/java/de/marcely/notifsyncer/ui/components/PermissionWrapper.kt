@@ -1,9 +1,13 @@
 package de.marcely.notifsyncer.ui.components
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,6 +35,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showDialog by remember { mutableStateOf(false) }
+    var showBatteryDialog by remember { mutableStateOf(false) }
+    // Asked once per launch until granted: "Not Now" must not bring it back on every resume.
+    var batteryDialogDismissed by rememberSaveable { mutableStateOf(false) }
     
     // Requested together up front for convenience, but only requiredPermissions gates the
     // dialog below: the others (location/NEARBY_WIFI_DEVICES for discovery, RECORD_AUDIO for
@@ -78,6 +86,9 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         viewModel.updatePermissionStatus(isNotificationListenerEnabled, allGranted)
 
         showDialog = !requiredGranted || !isNotificationListenerEnabled
+
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        showBatteryDialog = !powerManager.isIgnoringBatteryOptimizations(context.packageName)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -111,7 +122,39 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
         )
     }
 
+    // After the permissions dialog, never on top of it.
+    if (showBatteryDialog && !showDialog && !batteryDialogDismissed) {
+        AlertDialog(
+            onDismissRequest = { batteryDialogDismissed = true },
+            title = { Text("Stay connected") },
+            text = { Text("Battery optimisation pauses the app while the screen is off, which disconnects your devices. Allow the app to run in the background to keep the connection.") },
+            confirmButton = {
+                Button(onClick = {
+                    batteryDialogDismissed = true
+                    requestBatteryExemption(context)
+                }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { batteryDialogDismissed = true }) { Text("Not Now") }
+            },
+        )
+    }
+
     content()
+}
+
+@SuppressLint("BatteryLife")
+private fun requestBatteryExemption(context: Context) {
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+        )
+    } catch (_: Exception) {
+        // Some head units don't have the request screen; the list may still be there.
+        try {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: Exception) {}
+    }
 }
 
 /**

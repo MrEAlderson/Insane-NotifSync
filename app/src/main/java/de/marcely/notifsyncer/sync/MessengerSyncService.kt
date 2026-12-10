@@ -20,11 +20,14 @@ import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 
 class MessengerSyncService : NotificationListenerService() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, t ->
@@ -36,6 +39,8 @@ class MessengerSyncService : NotificationListenerService() {
     lateinit var renderer: MirrorRenderer
     private lateinit var networkReceiver: NetworkReceiver
     lateinit var notificationManager: NotificationManager
+    /** See [needsForeground]. */
+    @Volatile private var keepForeground = false
 
     private var isListenerConnected = false
     /**
@@ -59,6 +64,25 @@ class MessengerSyncService : NotificationListenerService() {
         private val OS_STATUS_PACKAGES = setOf("android", "com.android.systemui")
         private const val RECENT_ACTIONS_MAX = 50
         private const val RECENT_ACTIONS_KEEP_MS = 12 * 60 * 60 * 1000L
+
+        /**
+         * Whether the process has to stay in the foreground, or the system freezes it with the
+         * screen off: a peer is connected, one is being connected to, or one is waited for.
+         */
+        internal fun needsForeground(
+            status: ConnectionStatus,
+            isAnyPeerConnected: Boolean,
+            isAutomaticSearchAllowed: () -> Boolean
+        ): Boolean = isAnyPeerConnected || when (status) {
+            is ConnectionStatus.Scanning,
+            is ConnectionStatus.Connecting,
+            is ConnectionStatus.Handshaking,
+            is ConnectionStatus.PairingRequested,
+            is ConnectionStatus.Connected -> true
+            is ConnectionStatus.ServerListening -> isAutomaticSearchAllowed()
+            is ConnectionStatus.Idle,
+            is ConnectionStatus.Error -> false
+        }
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -91,6 +115,22 @@ class MessengerSyncService : NotificationListenerService() {
             }
             updateStatusNotification(status)
         }.launchIn(scope + pipeline)
+
+        combine(
+            app.connectionManager.connectionStatus,
+            app.connectionManager.isAnyPeerConnected,
+            app.syncController.networkVersion,
+            app.settingsManager.settingsChanged.onStart { emit(Unit) }
+        ) { status, connected, _, _ -> status to connected }
+            // Reading the Wi-Fi state is a binder call.
+            .map { (status, connected) -> needsForeground(status, connected, app.syncController::isAutomaticSearchAllowed) }
+            .flowOn(Dispatchers.IO)
+            .distinctUntilChanged()
+            .onEach { needed ->
+                keepForeground = needed
+                updateStatusNotification(app.connectionManager.connectionStatus.value)
+            }
+            .launchIn(scope + pipeline)
 
         // A device left (also when another one takes its place): drop what it mirrored. The status
         // alone can't tell: a normal disconnect goes back to ServerListening, and a search for
@@ -504,15 +544,6 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
-    // Android 15+: dataSync foreground services have a cumulative time limit. Drop foreground state
-    // within the grace period; the listener stays alive through its system binding and the status
-    // notification is kept as a plain ongoing notification via the fallback in updateStatusNotification.
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w("SyncService", "Foreground service timeout (type=$fgsType), leaving foreground")
-        try { stopForeground(STOP_FOREGROUND_DETACH) } catch (_: Exception) {}
-        try { stopSelf(startId) } catch (_: Exception) {}
-    }
-
     // Swiping the app out of recents doesn't stop sync (the listener keeps running), so the
     // mirrored notifications stay valid and are no longer cleared here.
 
@@ -536,12 +567,16 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
+    @Synchronized
     private fun updateStatusNotification(status: ConnectionStatus) {
         if (!::notificationManager.isInitialized) {
             notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         }
 
-        if (!app.settingsManager.showNotifications || !app.settingsManager.showPersistentNotification || !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+        val showStatus = app.settingsManager.showNotifications && app.settingsManager.showPersistentNotification &&
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+
+        if (!showStatus && !keepForeground) {
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } catch (_: Exception) {}
@@ -551,22 +586,29 @@ class MessengerSyncService : NotificationListenerService() {
             return
         }
 
+        // A foreground service must have a notification. With the status turned off it is a
+        // silent, collapsed one on its own channel, which the user can hide in system settings.
+        val channelId = if (showStatus) "sync_status" else "sync_background"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (notificationManager.getNotificationChannel("sync_status") == null) {
-                val channel = NotificationChannel("sync_status", "Sync Status", NotificationManager.IMPORTANCE_LOW)
+            if (notificationManager.getNotificationChannel(channelId) == null) {
+                val channel = if (showStatus) {
+                    NotificationChannel(channelId, "Sync Status", NotificationManager.IMPORTANCE_LOW)
+                } else {
+                    NotificationChannel(channelId, "Background Sync", NotificationManager.IMPORTANCE_MIN)
+                }
                 notificationManager.createNotificationChannel(channel)
             }
         }
 
         val intent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        val builder = NotificationCompat.Builder(this, "sync_status")
+        val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Messenger Sync")
-            .setContentText(status.toDisplayString())
+            .setContentText(if (showStatus) status.toDisplayString() else "Running in the background")
             .setOngoing(true)
             .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(if (showStatus) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
 
         val notification = builder.build()
 
@@ -575,7 +617,7 @@ class MessengerSyncService : NotificationListenerService() {
                 startForeground(
                     STATUS_NOTIFICATION_ID,
                     notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
                 )
             } else {
                 startForeground(STATUS_NOTIFICATION_ID, notification)
