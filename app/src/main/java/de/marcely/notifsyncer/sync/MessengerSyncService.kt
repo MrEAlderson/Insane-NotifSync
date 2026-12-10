@@ -212,6 +212,9 @@ class MessengerSyncService : NotificationListenerService() {
             is NetPacket.SharedDestination -> {
                 app.destinationSharingManager.handleIncomingSharedDestination(event)
             }
+            is NetPacket.SharedDestinationResult -> {
+                app.destinationSharingManager.handleSharedDestinationResult(event)
+            }
             is NetPacket.CarAppsRequest -> app.carAppsManager.handleRequest()
             is NetPacket.CarAppsList -> app.carAppsManager.handleList(event)
             is NetPacket.MediaSubscribe -> app.carAppsManager.handleMediaSubscribe(event)

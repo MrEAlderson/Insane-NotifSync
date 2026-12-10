@@ -48,8 +48,8 @@ object MapsLinks {
     }
 
     /**
-     * The `geo:` address of the one point the web link [url] means; null if it names none, in
-     * which case the link itself says more than we could.
+     * The `geo:` address of the one point the web link [url] means; null if it names none or
+     * leads there past other stops, in which case the link itself says more than we could.
      */
     fun pointOf(url: String): String? {
         val link = Link.parse(url)?.takeIf { it.isWeb } ?: return null
@@ -57,15 +57,16 @@ object MapsLinks {
         // Links of services we don't know often carry their point in the usual places.
         val destination = if (format != null) format.read(link) else
             (Coordinates.inQuery(link) ?: Coordinates.inViewport(link))?.let { MapDestination(it) }
-        return destination?.takeIf { it.point != null }?.toGeoUri()
+        return destination?.takeIf { it.point != null && it.via.isEmpty() }?.toGeoUri()
     }
 
     /**
      * Where [url] leads, as a `geo:` address: a point if it has one, else the words it searches
-     * for. Null if it is no destination.
+     * for. A route with stops on the way is a `google.navigation:` address. Null if it is no
+     * destination.
      */
     fun destinationOf(url: String): String? {
         if (url.startsWith("geo:", ignoreCase = true)) return url
-        return pointOf(url) ?: describe(url)?.toGeoUri()
+        return pointOf(url) ?: describe(url)?.toAddress()
     }
 }

@@ -10,6 +10,8 @@ object GoogleMapsFormat : MapLinkFormat {
 
     private val PLACE_PIN = Regex("""!3d${Coordinates.NUMBER}!4d${Coordinates.NUMBER}""")
     private val ROUTE_STOP = Regex("""!2m2!1d${Coordinates.NUMBER}!2d${Coordinates.NUMBER}""")
+    /** In a link's data: the start of a stop, followed by that many entries of its own. */
+    private val STOP_BLOCK = Regex("""1m(\d{1,3})""")
     private val HOST = Regex("""(?:www\.|maps\.)?google(?:\.[a-z]{2,3}){1,2}""")
 
     override fun handles(link: Link): Boolean = when {
@@ -48,23 +50,53 @@ object GoogleMapsFormat : MapLinkFormat {
     }
 
     private fun readRoute(link: Link): MapDestination? {
-        val target = (link.query["daddr"] ?: link.query["destination"] ?: stops(link).lastOrNull())
+        val written = link.query["daddr"] ?: link.query["destination"]
+        val targets: List<Pair<String, GeoPoint?>> = if (written != null) {
+            val via = link.query["waypoints"]?.split('|').orEmpty()
             // Further stops of the old spelling follow as "+to:".
-            ?.substringAfterLast(" to:")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        Coordinates.parse(target)?.let { return MapDestination(it, isRoute = true) }
-        // The `@…` of a route is the middle of the map shown, somewhere along the way: never taken.
-        val points = ROUTE_STOP.findAll(link.decoded).toList()
-        // Only when every stop has a point is it clear that the last one belongs to the target.
-        val point = points.lastOrNull()?.takeIf { points.size == stops(link).size }?.let {
-            val (lng, lat) = it.destructured
-            GeoPoint(lat, lng)
+            (via + written.split(" to:")).map { it to null }
+        } else {
+            val path = stops(link)
+            val points = stopPoints(link, path.size)
+            // The first is the start: whoever drives there starts where they are.
+            path.mapIndexed { i, text -> text to points?.get(i) }.drop(1)
         }
-        return MapDestination(point, target, isRoute = true)
+        val read = targets.mapNotNull { (text, pin) ->
+            val words = text.trim().takeIf { it.isNotEmpty() }
+            val point = words?.let(Coordinates::parse)
+            when {
+                point != null -> MapDestination(point, isRoute = true)
+                words != null -> MapDestination(pin, words, isRoute = true)
+                else -> null
+            }
+        }
+        return read.lastOrNull()?.copy(via = read.dropLast(1))
     }
 
     /** The stops written into a `/maps/dir/from/to/@…/data=…` path; an empty one is "here". */
     private fun stops(link: Link): List<String> =
         link.after("dir").takeWhile { !it.startsWith("@") && !it.startsWith("data=") }.dropLastWhile { it.isEmpty() }
+
+    /**
+     * The point of each stop as `/data=` has it, null for one without: a block per stop, which
+     * says it as `!2m2!1d<lng>!2d<lat>` or as a place's pin, `!3d<lat>!4d<lng>`. Null as a whole
+     * unless there are [count] blocks, as only then is it clear which point belongs to which stop.
+     */
+    private fun stopPoints(link: Link, count: Int): List<GeoPoint?>? {
+        val entries = link.decoded.substringAfter("/data=", "").substringBefore('?').split('!')
+        val blocks = ArrayList<String>()
+        var at = 0
+        while (at < entries.size) {
+            val size = STOP_BLOCK.matchEntire(entries[at++])?.groupValues?.get(1)?.toInt() ?: continue
+            blocks.add(entries.drop(at).take(size).joinToString("!", prefix = "!"))
+            at += size
+        }
+        if (blocks.size != count) return null
+        return blocks.map { block ->
+            ROUTE_STOP.find(block)?.destructured?.let { (lng, lat) -> GeoPoint(lat, lng) }
+                ?: PLACE_PIN.find(block)?.let(Coordinates::of)
+        }
+    }
 
     private fun placeName(link: Link): String? = link.after("place").firstOrNull()
         ?.takeUnless { it.isEmpty() || it.startsWith("@") || it.startsWith("data=") }

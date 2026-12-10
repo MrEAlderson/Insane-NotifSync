@@ -40,6 +40,7 @@ class SettingsManager(private val context: Context) {
     /** ALWAYS (the default) connects at startup and on every network change; MANUAL never does. */
     enum class AutoStartMode { ALWAYS, MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
     enum class AppTheme { SYSTEM, LIGHT, DARK }
+    enum class DestinationSharingDirection { BOTH, RECEIVE, SEND }
 
     var automationMaxSearchSeconds: Int
         get() = prefs.getInt("automation_max_search_seconds", 15)
@@ -826,6 +827,20 @@ class SettingsManager(private val context: Context) {
             destinationSharingEnabledFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
+
+    var destinationSharingDirection: DestinationSharingDirection
+        get() = enumOrDefault(prefs.getString("destination_sharing_direction", null), DestinationSharingDirection.BOTH)
+        set(value) {
+            if (value == destinationSharingDirection) return
+            prefs.edit().putString("destination_sharing_direction", value.name).apply()
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    val canSendDestinations: Boolean
+        get() = destinationSharingEnabled && destinationSharingDirection != DestinationSharingDirection.RECEIVE
+
+    val canReceiveDestinations: Boolean
+        get() = destinationSharingEnabled && destinationSharingDirection != DestinationSharingDirection.SEND
 
     val destinationSharingRootLaunchFlow = MutableStateFlow(destinationSharingRootLaunch)
 

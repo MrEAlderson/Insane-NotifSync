@@ -13,8 +13,8 @@ import android.util.Log
  * destination is offered to its command provider, the one its voice assistant hooks use. It knows
  * which of its screens are on show and which one a destination belongs to.
  *
- * The provider listens to us if both apps are signed with the same key; older versions of it only
- * to root. Either way only while "Assistant commands in car apps" is on there.
+ * The provider listens to us if both apps are signed with the same key, and else to root. Older
+ * versions of it only did while "Assistant commands in car apps" was on there.
  */
 object DriveByAuto {
 
@@ -36,7 +36,7 @@ object DriveByAuto {
         TAKEN,
         /** None of its screens on show has a use for it. */
         LEFT,
-        /** It is not listening: the setting is off there. */
+        /** It is not listening: too old, with that setting off, or signed with another key. */
         NOT_LISTENING,
         /** Not installed, too old to have the provider, or not reachable. */
         UNAVAILABLE,

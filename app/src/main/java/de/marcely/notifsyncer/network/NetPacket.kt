@@ -378,4 +378,15 @@ sealed class NetPacket {
         val urlOrText: String,
         val timestamp: Long = System.currentTimeMillis()
     ) : NetPacket()
+
+    /**
+     * Answer to a [SharedDestination]: whether the receiver takes it, or rejects it because it
+     * doesn't receive destinations. Feature-gated by [ConnectionManager.FEATURE_DESTINATION_RESULT].
+     */
+    @Serializable
+    data class SharedDestinationResult(
+        /** [SharedDestination.timestamp] of the answered one. */
+        val timestamp: Long,
+        val accepted: Boolean
+    ) : NetPacket()
 }

@@ -77,6 +77,9 @@ class ConnectionManager(private val app: MessengerApp) {
         /** Reply fields of a notification arrive as [de.marcely.notifsyncer.network.serializers.PlainRemoteInput]. */
         const val FEATURE_PLAIN_REMOTE_INPUT = "plain_remote_input"
 
+        /** [NetPacket.SharedDestinationResult]: a shared destination is answered. */
+        const val FEATURE_DESTINATION_RESULT = "destination_result"
+
         /**
          * Announced in the Handshake only while "Pair Device" is open: other devices list just
          * those that announce it, as all others would reject the pairing.
@@ -87,7 +90,7 @@ class ConnectionManager(private val app: MessengerApp) {
          * Announced in every Handshake. Only says which packets this version can read; whether a
          * feature is used is decided by its own (off by default) setting.
          */
-        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT)
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT, FEATURE_DESTINATION_RESULT)
     }
 
     fun start() {

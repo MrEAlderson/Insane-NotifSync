@@ -256,6 +256,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _destinationSharingEnabled = MutableStateFlow(app.settingsManager.destinationSharingEnabled)
     val destinationSharingEnabled = _destinationSharingEnabled.asStateFlow()
 
+    private val _destinationSharingDirection = MutableStateFlow(app.settingsManager.destinationSharingDirection)
+    val destinationSharingDirection = _destinationSharingDirection.asStateFlow()
+
     private val _destinationSharingRootLaunch = MutableStateFlow(app.settingsManager.destinationSharingRootLaunch)
     val destinationSharingRootLaunch = _destinationSharingRootLaunch.asStateFlow()
 
@@ -329,6 +332,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.destinationSharingManager.updateShortcuts()
         // Destinations still waiting for their device must not go out once the feature is off.
         if (!enabled) app.destinationSharingManager.cancelAll()
+    }
+
+    fun setDestinationSharingDirection(direction: SettingsManager.DestinationSharingDirection) {
+        app.settingsManager.destinationSharingDirection = direction
+        _destinationSharingDirection.value = direction
+        app.destinationSharingManager.updateShortcuts()
+        if (!app.settingsManager.canSendDestinations) app.destinationSharingManager.cancelAll()
     }
 
     fun setDestinationSharingRootLaunch(enabled: Boolean) {

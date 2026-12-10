@@ -28,8 +28,8 @@ class DestinationShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as MessengerApp
 
-        if (!app.settingsManager.destinationSharingEnabled) {
-            Toast.makeText(this, "Destination Sharing is disabled in settings.", Toast.LENGTH_SHORT).show()
+        if (!app.settingsManager.canSendDestinations) {
+            Toast.makeText(this, "Sending destinations is disabled in settings.", Toast.LENGTH_SHORT).show()
             finish()
             return
         }

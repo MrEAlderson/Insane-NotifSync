@@ -1,5 +1,6 @@
 package de.marcely.notifsyncer.share.maps
 
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -11,7 +12,7 @@ object ShortLinks {
     // Short links (Firebase Dynamic Links) forward a desktop browser straight to the long link.
     private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
 
-    /** Where [url] ends up; [url] itself if it is no short link. Blocks, and throws if offline. */
+    /** Where [url] ends up; [url] itself if it is no short link. Blocks, and throws if it can't be followed. */
     fun follow(url: String): String {
         var current = url
         var hops = 0
@@ -24,7 +25,7 @@ object ShortLinks {
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 val code = connection.responseCode
                 val location = connection.getHeaderField("Location")
-                if (code !in 300..399 || location == null) break
+                if (code !in 300..399 || location == null) throw IOException("Short link not forwarded: HTTP $code")
                 current = URL(URL(current), location).toString()
             } finally {
                 connection.disconnect()

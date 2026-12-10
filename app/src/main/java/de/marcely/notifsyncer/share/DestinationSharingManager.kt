@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.share
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,6 +18,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
+import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.share.maps.MapsLinks
 import de.marcely.notifsyncer.share.maps.ShortLinks
@@ -37,12 +39,18 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     private val queuedDestinations = ConcurrentHashMap<String, QueuedDestination>()
     private val timeoutJobs = ConcurrentHashMap<String, Job>()
+    /** Devices whose queued destination was sent and not yet answered. */
+    private val awaitingReply: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private var lastReceivedTimestamp = 0L
 
     companion object {
+        private val RETRY_PAUSES_MS = longArrayOf(1_000, 3_000, 6_000)
         const val DESTINATION_SHARING_NOTIFICATION_ID = 200
         const val CHANNEL_ID = "destination_sharing"
         const val RECEIVED_NOTIFICATION_ID = 201
         const val RECEIVED_CHANNEL_ID = "destination_received"
+        const val FAILED_NOTIFICATION_ID = 202
+        const val FAILED_CHANNEL_ID = "destination_failed"
         const val ACTION_CANCEL_DESTINATION_SHARING = "de.marcely.notifsyncer.ACTION_CANCEL_DESTINATION_SHARING"
     }
 
@@ -53,7 +61,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         // Observe connected peers to send queued destinations when target device connects
         scope.launch {
             app.connectionManager.connectedPeers.collect { connectedSet ->
-                if (!app.settingsManager.destinationSharingEnabled) return@collect
+                if (!app.settingsManager.canSendDestinations) return@collect
                 for (deviceId in connectedSet) {
                     val queued = queuedDestinations[deviceId]
                     if (queued != null) {
@@ -78,7 +86,15 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     fun updateShortcuts() {
-        if (!app.settingsManager.destinationSharingEnabled) {
+        val canSend = app.settingsManager.canSendDestinations
+        // The entry in the share sheet only exists while this device sends destinations.
+        app.packageManager.setComponentEnabledSetting(
+            ComponentName(app, DestinationShareActivity::class.java),
+            if (canSend) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        if (!canSend) {
             ShortcutManagerCompat.removeAllDynamicShortcuts(app)
             return
         }
@@ -109,7 +125,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     }
 
     fun queueDestination(targetDeviceId: String, urlOrText: String) {
-        if (!app.settingsManager.destinationSharingEnabled) return
+        if (!app.settingsManager.canSendDestinations) return
         val deviceName = app.securityManager.getDeviceName(targetDeviceId)
         val timeoutMinutes = app.settingsManager.destinationSharingTimeoutMinutes
         val expiresAt = System.currentTimeMillis() + (timeoutMinutes * 60 * 1000L)
@@ -123,22 +139,28 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
         // Silently replace any existing queued item for this device
         queuedDestinations[targetDeviceId] = item
+        awaitingReply.remove(targetDeviceId)
+        notificationManager.cancel(targetDeviceId, FAILED_NOTIFICATION_ID)
 
         // Schedule / reset auto-cancel timeout
         timeoutJobs[targetDeviceId]?.cancel()
         timeoutJobs[targetDeviceId] = scope.launch {
             delay(timeoutMinutes * 60 * 1000L)
+            val sent = targetDeviceId in awaitingReply
             if (queuedDestinations.remove(targetDeviceId) != null) {
                 Log.i("DestinationSharing", "Destination share for $targetDeviceId timed out.")
+                awaitingReply.remove(targetDeviceId)
                 updateNotification()
+                reportFailure(
+                    item,
+                    if (sent) "$deviceName didn't confirm the destination."
+                    else "No device to receive it: $deviceName didn't connect within $timeoutMinutes minutes."
+                )
             }
         }
 
-        // Check if device is already connected
-        val isConnected = app.connectionManager.currentPeerId == targetDeviceId ||
-                app.connectionManager.connectedPeers.value.contains(targetDeviceId)
-
-        if (isConnected) {
+        // Only a verified connection counts: anything sent before that is blocked and would be lost.
+        if (app.connectionManager.connectedPeers.value.contains(targetDeviceId)) {
             sendQueuedDestination(item)
         } else {
             updateNotification()
@@ -147,18 +169,60 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     private fun sendQueuedDestination(item: QueuedDestination) {
         scope.launch {
+            // Replaced, cancelled or timed out in the meantime.
+            if (queuedDestinations[item.targetDeviceId] !== item) return@launch
+
             // Display syncing state in notification briefly
             updateNotification(syncingDeviceName = item.targetDeviceName)
 
-            app.connectionManager.sendEvent(NetPacket.SharedDestination(item.urlOrText))
-
-            // Remove from queue after sending
-            queuedDestinations.remove(item.targetDeviceId)
-            timeoutJobs.remove(item.targetDeviceId)?.cancel()
+            val answers = app.connectionManager.peerSupports(ConnectionManager.FEATURE_DESTINATION_RESULT)
+            if (answers) awaitingReply.add(item.targetDeviceId)
+            app.connectionManager.sendEvent(NetPacket.SharedDestination(item.urlOrText, item.queuedAt))
+            // Older versions don't answer: sent is all there is to know. Otherwise it stays queued
+            // until the answer (or the timeout), and is sent again should the device reconnect.
+            if (!answers) removeFromQueue(item.targetDeviceId)
 
             delay(1000)
             updateNotification()
         }
+    }
+
+    fun handleSharedDestinationResult(event: NetPacket.SharedDestinationResult) {
+        scope.launch {
+            val item = queuedDestinations.values.firstOrNull { it.queuedAt == event.timestamp } ?: return@launch
+            removeFromQueue(item.targetDeviceId)
+            updateNotification()
+            if (!event.accepted) {
+                reportFailure(item, "No device to receive it: ${item.targetDeviceName} has receiving destinations turned off.")
+            }
+        }
+    }
+
+    private fun removeFromQueue(targetDeviceId: String) {
+        queuedDestinations.remove(targetDeviceId)
+        awaitingReply.remove(targetDeviceId)
+        timeoutJobs.remove(targetDeviceId)?.cancel()
+    }
+
+    private fun reportFailure(item: QueuedDestination, reason: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(FAILED_CHANNEL_ID, "Undelivered Destinations", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        notificationManager.notify(
+            item.targetDeviceId,
+            FAILED_NOTIFICATION_ID,
+            NotificationCompat.Builder(app, FAILED_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Destination not received")
+                .setContentText(reason)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+        )
+        Toast.makeText(app, reason, Toast.LENGTH_LONG).show()
     }
 
     private fun updateNotification(syncingDeviceName: String? = null) {
@@ -179,6 +243,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
         val statusText = when {
             syncingDeviceName != null -> "Syncing destination to $syncingDeviceName..."
+            awaitingReply.containsAll(queuedDestinations.keys) && queuedDestinations.size == 1 ->
+                "Waiting for ${queuedDestinations.values.first().targetDeviceName} to confirm..."
             queuedDestinations.size == 1 -> {
                 val targetName = queuedDestinations.values.first().targetDeviceName
                 "Waiting for $targetName to connect..."
@@ -200,17 +266,26 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     fun cancelAll() {
         queuedDestinations.clear()
+        awaitingReply.clear()
         timeoutJobs.values.forEach { it.cancel() }
         timeoutJobs.clear()
         notificationManager.cancel(DESTINATION_SHARING_NOTIFICATION_ID)
     }
 
     fun handleIncomingSharedDestination(event: NetPacket.SharedDestination) {
-        if (!app.settingsManager.destinationSharingEnabled) {
-            Log.i("DestinationSharing", "Ignored shared destination: destination sharing is disabled.")
+        val accepted = app.settingsManager.canReceiveDestinations
+        // Tell the sender either way, so it doesn't assume a rejected destination arrived.
+        if (app.connectionManager.peerSupports(ConnectionManager.FEATURE_DESTINATION_RESULT)) {
+            app.connectionManager.sendEvent(NetPacket.SharedDestinationResult(event.timestamp, accepted))
+        }
+        if (!accepted) {
+            Log.i("DestinationSharing", "Rejected shared destination: receiving destinations is disabled.")
             return
         }
         scope.launch(Dispatchers.Main) {
+            // Sent again if our answer got lost with the connection: open it only once.
+            if (event.timestamp == lastReceivedTimestamp) return@launch
+            lastReceivedTimestamp = event.timestamp
             val urlOrText = event.urlOrText
             Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()
             openDestination(urlOrText)
@@ -221,16 +296,34 @@ class DestinationSharingManager(private val app: MessengerApp) {
     fun openDestination(urlOrText: String) {
         val context: Context = app
         scope.launch {
-            val uri = withContext(Dispatchers.IO) {
-                try {
-                    resolveMapsUri(urlOrText)
-                } catch (e: Exception) {
-                    Log.w("DestinationSharing", "Resolving destination failed", e)
-                    parseMapsUri(urlOrText)
-                }
+            val uri = resolveWithRetries(urlOrText)
+            if (uri == null) {
+                // The short link itself leads nowhere but to an error page in a browser.
+                Toast.makeText(context, "Couldn't look up the map link, please send it again", Toast.LENGTH_LONG).show()
+                return@launch
             }
             launchMapsUri(context, urlOrText, uri)
         }
+    }
+
+    /**
+     * The address to open for [urlOrText], null for a short link that couldn't be followed. A link
+     * Maps has only just made for sharing can be unknown (HTTP 404) for a moment: asked again.
+     */
+    private suspend fun resolveWithRetries(urlOrText: String): Uri? {
+        var pauses = 0
+        while (true) {
+            try {
+                return withContext(Dispatchers.IO) { resolveMapsUri(urlOrText) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("DestinationSharing", "Resolving destination failed", e)
+                if (pauses == RETRY_PAUSES_MS.size) break
+                delay(RETRY_PAUSES_MS[pauses++])
+            }
+        }
+        return parseMapsUri(urlOrText).takeUnless { MapsLinks.isShortLink(it.toString()) }
     }
 
     /**
@@ -254,8 +347,9 @@ class DestinationSharingManager(private val app: MessengerApp) {
         // Whatever app handles it on this device; may be Google Maps, a patched build of it, or another navigation app.
         val handlers = findHandlerPackages(context, uri)
 
-        // A link no geo app claims must not be forced into one of them.
-        val handler = handlers.firstOrNull { canOpen(context, uri, it) }
+        // A link no geo app claims must not be forced into one of them, nor into an app that merely
+        // claims every web link (browsers, app managers): then the system's default decides.
+        val handler = handlers.firstOrNull { canOpen(context, uri, it) && !opensAnyLink(context, it) }
 
         val root = app.settingsManager.destinationSharingRootLaunch
         // A car screen of DriveBy-Auto on show takes it directly.
@@ -315,6 +409,9 @@ class DestinationSharingManager(private val app: MessengerApp) {
     private fun canOpen(context: Context, uri: Uri, pkg: String): Boolean =
         context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg), 0) != null
 
+    private fun opensAnyLink(context: Context, pkg: String): Boolean =
+        canOpen(context, Uri.parse("https://any.invalid/"), pkg)
+
     /** Whether one of DriveBy-Auto's car screens took the destination. */
     private suspend fun offerToDriveByAuto(context: Context, uri: Uri, root: Boolean): Boolean {
         if (!DriveByAuto.isInstalled(context)) return false
@@ -330,7 +427,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         if (answer == DriveByAuto.Answer.NOT_LISTENING) {
             val sameKey = context.packageManager.checkSignatures(context.packageName, DriveByAuto.PACKAGE) ==
                 PackageManager.SIGNATURE_MATCH
-            val hint = if (sameKey) "To navigate in DriveBy-Auto, turn on \"Assistant commands in car apps\" there."
+            val hint = if (sameKey) "To navigate in DriveBy-Auto, update it, or turn on \"Assistant commands in car apps\" there."
             else "DriveBy-Auto is signed with a different key than this app: it only takes destinations with root."
             Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
         }

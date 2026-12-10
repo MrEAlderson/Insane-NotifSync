@@ -44,6 +44,41 @@ class MapsLinksTest {
     }
 
     @Test
+    fun routeFromHereTakesThePinOfItsTarget() {
+        // The first stop has no pin, and the target's is written as a place's.
+        val url = "https://www.google.com/maps/dir/48.1,11.5/Some+Cafe/data=!4m10!4m9!1m1!4e1" +
+            "!1m5!1m4!1s0x1:0x2!8m2!3d53.551086!4d9.993682!3e0?utm_source=x"
+        assertEquals("geo:53.551086,9.993682?q=53.551086,9.993682(Some%20Cafe)", MapsLinks.pointOf(url))
+    }
+
+    @Test
+    fun routeKeepsTheStopsOnItsWay() {
+        // From here, past a place with a pin and a dragged point, to a place.
+        val url = "https://www.google.com/maps/dir/48.1,11.5/Bakery/50.5,10.5/Some+Cafe/data=!4m16!4m15!1m1!4e1" +
+            "!1m5!1m4!1s0x1:0x2!8m2!3d49.5!4d11.25!1m0!1m5!1m1!1s0x3:0x4!2m2!1d9.993682!2d53.551086!3e0"
+        // The link says more than one point, so it is left as it is for apps that take it.
+        assertNull(MapsLinks.pointOf(url))
+        assertEquals(
+            "google.navigation:q=53.551086,9.993682&waypoints=49.5,11.25%7C50.5,10.5",
+            MapsLinks.destinationOf(url),
+        )
+    }
+
+    @Test
+    fun routeParametersWithStops() {
+        assertEquals(
+            "google.navigation:q=Hamburg&waypoints=Kassel%7C52.4,9.7",
+            MapsLinks.destinationOf(
+                "https://www.google.com/maps/dir/?api=1&destination=Hamburg&waypoints=Kassel%7C52.4,9.7",
+            ),
+        )
+        assertEquals(
+            "google.navigation:q=Hamburg&waypoints=Kassel",
+            MapsLinks.destinationOf("https://maps.google.com/?saddr=Berlin&daddr=Kassel+to:Hamburg"),
+        )
+    }
+
+    @Test
     fun routeParameters() {
         assertEquals(
             "geo:0,0?q=Main%20Street%201%2C%20Town",

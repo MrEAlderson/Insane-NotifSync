@@ -34,8 +34,24 @@ data class MapDestination(
     val name: String? = null,
     /** The link asks for the way there, not just for the place. */
     val isRoute: Boolean = false,
+    /** The stops of a route to pass before this one, in their order. */
+    val via: List<MapDestination> = emptyList(),
 ) {
-    /** As a `geo:` address; null if there is nothing to put into one. */
+    /**
+     * The address to hand to a navigation app: `geo:`, or with stops on the way, which that
+     * can't hold, `google.navigation:`. Null if there is nothing to put into one.
+     */
+    fun toAddress(): String? {
+        if (via.isEmpty()) return toGeoUri()
+        val target = asStop() ?: return null
+        val stops = via.mapNotNull { it.asStop() }
+        return "google.navigation:q=$target&waypoints=" + stops.joinToString("%7C")
+    }
+
+    private fun asStop(): String? = point?.let { "${it.lat},${it.lng}" }
+        ?: name?.trim()?.takeIf { it.isNotEmpty() }?.let(Link::encode)
+
+    /** As a `geo:` address of this stop alone; null if there is nothing to put into one. */
     fun toGeoUri(): String? {
         val words = name?.trim()?.takeIf { it.isNotEmpty() }
         if (point == null) return words?.let { "geo:0,0?q=" + Link.encode(it) }
