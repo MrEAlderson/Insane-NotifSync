@@ -37,7 +37,10 @@ class SettingsManager(private val context: Context) {
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
-    /** ALWAYS (the default) connects at startup and on every network change; MANUAL never does. */
+    /**
+     * ALWAYS (the default) connects at startup and on every network change; MANUAL never searches
+     * on its own. MANUAL is shown as "Off"; the name stays because it is what's stored.
+     */
     enum class AutoStartMode { ALWAYS, MANUAL, WIFI_WHITELIST, HOTSPOT_WHITELIST }
     enum class AppTheme { SYSTEM, LIGHT, DARK }
     enum class DestinationSharingDirection { BOTH, RECEIVE, SEND }

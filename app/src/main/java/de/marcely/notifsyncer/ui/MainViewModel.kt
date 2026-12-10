@@ -354,6 +354,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoStartMode(mode: SettingsManager.AutoStartMode) {
         app.settingsManager.autoStartMode = mode
         _autoStartMode.value = mode
+        // "Off": a search that is already running must not carry on either.
+        if (mode == SettingsManager.AutoStartMode.MANUAL) app.connectionManager.stopRunningSearch()
     }
 
     private val _stopSearchWhenAway = MutableStateFlow(app.settingsManager.stopSearchWhenAway)
@@ -413,7 +415,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshJobs.clear()
         _refreshingDeviceIds.value = emptySet()
         viewModelScope.launch {
-            _uiFeedback.emit("Automatic connecting paused until the network changes.")
+            _uiFeedback.emit(
+                if (app.settingsManager.autoStartMode == SettingsManager.AutoStartMode.MANUAL) "Search stopped."
+                else "Automatic connecting paused until the network changes."
+            )
         }
     }
 

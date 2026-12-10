@@ -196,14 +196,16 @@ class SyncController(private val context: Context) {
     private var wasAutoStartAllowed = false
 
     /**
-     * Whether the engine may start a search on its own. Only false with "stop searching when away"
-     * on, in a whitelist mode whose condition isn't met. Reads the Wi-Fi state: call off Main.
+     * Whether the engine may start a search on its own. Never in MANUAL ("Off"); in a whitelist
+     * mode only false with "stop searching when away" on and its condition not met. Reads the
+     * Wi-Fi state: call off Main.
      */
     fun isAutomaticSearchAllowed(): Boolean {
-        if (!app.settingsManager.stopSearchWhenAway) return true
         return when (app.settingsManager.autoStartMode) {
-            SettingsManager.AutoStartMode.ALWAYS, SettingsManager.AutoStartMode.MANUAL -> true
-            else -> isAutoStartAllowed(getCurrentSsid(), isHotspotEnabled())
+            SettingsManager.AutoStartMode.ALWAYS -> true
+            SettingsManager.AutoStartMode.MANUAL -> false
+            else -> !app.settingsManager.stopSearchWhenAway ||
+                isAutoStartAllowed(getCurrentSsid(), isHotspotEnabled())
         }
     }
 

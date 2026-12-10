@@ -313,13 +313,13 @@ fun SettingsScreen(
                 items(SettingsManager.AutoStartMode.entries) { mode ->
                     val label = when (mode) {
                         SettingsManager.AutoStartMode.ALWAYS -> "Always"
-                        SettingsManager.AutoStartMode.MANUAL -> "Manual"
+                        SettingsManager.AutoStartMode.MANUAL -> "Off"
                         SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Wi-Fi Whitelist"
                         SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Hotspot Detection"
                     }
                     val desc = when (mode) {
                         SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
-                        SettingsManager.AutoStartMode.MANUAL -> "Start and stop syncing manually"
+                        SettingsManager.AutoStartMode.MANUAL -> "Never search automatically, only when you connect by hand"
                         SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
                         SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when this phone's hotspot is on"
                     }
