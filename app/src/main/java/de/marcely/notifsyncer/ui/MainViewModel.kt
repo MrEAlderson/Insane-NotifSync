@@ -456,10 +456,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Stops the running search; automatic retries pause until the network changes or the user connects. */
     fun cancelConnecting() {
-        app.connectionManager.cancelSearch()
-        refreshJobs.values.forEach { it.cancel() }
+        val jobs = refreshJobs.values.toList()
         refreshJobs.clear()
+        jobs.forEach { it.cancel() }
         _refreshingDeviceIds.value = emptySet()
+        app.connectionManager.cancelSearch()
         viewModelScope.launch {
             _uiFeedback.emit(
                 if (app.settingsManager.autoStartMode == SettingsManager.AutoStartMode.MANUAL) "Search stopped."
