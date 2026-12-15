@@ -24,6 +24,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- DriveBy-Auto's assistant actions: alarms and timers in the clock app, text messages from this phone's SIM. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Head units and tablets have no SIM: the app is for them too. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name="de.marcely.notifsyncer.MessengerApp"
@@ -72,6 +77,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- DriveBy-Auto hands over its assistant's actions here; the provider checks the caller itself. -->
+        <!-- The assistant's replies to the overlay's conversations, through our own PendingIntents only. -->
+        <receiver
+            android:name="de.marcely.notifsyncer.assistant.AssistantMessages$Receiver"
+            android:exported="false" />
+
+        <provider
+            android:name="de.marcely.notifsyncer.assistant.AssistantActionsProvider"
+            android:authorities="de.marcely.notifsyncer.assistant"
+            android:exported="true" />
 
         <provider
             android:name="de.marcely.notifsyncer.sync.MemoryImageProvider"

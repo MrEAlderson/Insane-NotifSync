@@ -30,6 +30,7 @@ enum class SettingsSubmenu(val title: String, val parent: SettingsSubmenu? = nul
     ShowNotifications("Show Notifications"),
     NotificationsOverlay("Notifications Overlay"),
     DestinationSharing("Destination Sharing"),
+    AssistantActions("Assistant Actions"),
     OverlayContent("What's Shown", NotificationsOverlay),
     OverlayBubble("Floating Bubble", NotificationsOverlay),
     OverlayPanel("Notification Center", NotificationsOverlay),
@@ -77,18 +78,20 @@ fun SettingsNavigationItem(
     icon: ImageVector,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val dim = if (enabled) 1f else 0.38f
     ListItem(
-        headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text(description) },
-        leadingContent = { Icon(icon, contentDescription = null) },
+        headlineContent = { Text(title, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = dim)) },
+        supportingContent = { Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = dim)) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = LocalContentColor.current.copy(alpha = dim)) },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Switch(checked = checked, onCheckedChange = onCheckedChange)
+                Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
                 Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },

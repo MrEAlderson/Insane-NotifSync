@@ -215,11 +215,10 @@ class NsdManagerHelper(context: Context) {
             unregisterServiceInternal()
             registerServiceInternal(port)
             if (isDiscovering) {
-                // The old JmDNS instances (and their listeners) are gone: search on the new ones.
-                // Native discovery is restarted too, it can miss services on a new interface.
+                // JmDNS already searches on its new instances. Native discovery is restarted
+                // too, it can miss services on a new interface.
                 stopNativeDiscovery()
                 startNativeDiscovery()
-                startJmDnsDiscovery()
             }
         }
     }
@@ -274,6 +273,10 @@ class NsdManagerHelper(context: Context) {
 
         isRegistered = true
         Log.d("NsdManagerHelper", "Registered NSD service on port $port")
+
+        // JmDNS can only search on the instances created above. A search that was started before
+        // them (engine start, new interfaces) had none to listen on.
+        if (isDiscovering) startJmDnsDiscovery()
     }
 
     fun unregisterService() {

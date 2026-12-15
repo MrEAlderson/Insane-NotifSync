@@ -51,6 +51,10 @@ class MessengerSyncService : NotificationListenerService() {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val pipeline = Dispatchers.Default.limitedParallelism(1)
     private var bulkSyncJob: Job? = null
+    /** A pending [fillSyncGaps] pass after a send was dropped. */
+    @Volatile private var gapFillJob: Job? = null
+    /** When the running full sync read the notifications: older ones count as already existing. */
+    @Volatile private var bulkSyncStartedAt = 0L
     /**
      * Posts and removals are sent in the order the system reported them: a removal overtaking
      * (or overtaken by) a re-post of the same ID would leave the peer with the wrong state.
@@ -64,6 +68,19 @@ class MessengerSyncService : NotificationListenerService() {
         private val OS_STATUS_PACKAGES = setOf("android", "com.android.systemui")
         private const val RECENT_ACTIONS_MAX = 50
         private const val RECENT_ACTIONS_KEEP_MS = 12 * 60 * 60 * 1000L
+
+        /**
+         * Passes after the full sync that send what it didn't (see [fillSyncGaps]): a notification
+         * the listener only reports a little later (the app was just reinstalled), or one whose
+         * packet was dropped while the connection was still settling.
+         */
+        internal val SYNC_GAP_PASSES_MS = longArrayOf(2_000L, 8_000L)
+
+        /** Whether a notification posted at [postTime] already existed when the full sync started at [syncStartedAt]. */
+        internal fun isInitialSyncItem(postTime: Long, syncStartedAt: Long): Boolean =
+            syncStartedAt > 0L && postTime <= syncStartedAt
+        /** Pause before a pass that resends what the connection dropped. */
+        private const val GAP_FILL_DELAY_MS = 2_000L
 
         /**
          * Whether the process has to stay in the foreground, or the system freezes it with the
@@ -255,6 +272,7 @@ class MessengerSyncService : NotificationListenerService() {
             is NetPacket.SharedDestinationResult -> {
                 app.destinationSharingManager.handleSharedDestinationResult(event)
             }
+            // NetPacket.AssistantAction*: AssistantActionsManager listens itself (no notification access needed).
             is NetPacket.CarAppsRequest -> app.carAppsManager.handleRequest()
             is NetPacket.CarAppsList -> app.carAppsManager.handleList(event)
             is NetPacket.MediaSubscribe -> app.carAppsManager.handleMediaSubscribe(event)
@@ -377,7 +395,39 @@ class MessengerSyncService : NotificationListenerService() {
         }
 
         val event = sendProcessor.compute(sbn, initialSync) ?: return
-        app.connectionManager.sendEvent(event)
+        if (!app.connectionManager.sendEvent(event)) {
+            // Not sent: forget it, so it isn't taken as known to the peer and goes out in full
+            // with the next pass instead of being skipped as unchanged.
+            sendProcessor.remove(sbn.packageName, de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn))
+            scheduleGapFill()
+        }
+    }
+
+    /** Runs [fillSyncGaps] soon, unless a pass is already waiting. */
+    private fun scheduleGapFill() {
+        if (gapFillJob?.isActive == true) return
+        gapFillJob = scope.launch(Dispatchers.Default) {
+            delay(GAP_FILL_DELAY_MS)
+            fillSyncGaps()
+        }
+    }
+
+    /**
+     * Sends every active notification the peer doesn't have yet (one [sendProcessor] doesn't
+     * know); the ones it has are left alone. Those that existed before the full sync count as
+     * part of it, so the receiver doesn't pop them up as new.
+     */
+    private fun fillSyncGaps() {
+        if (!isListenerConnected || app.connectionManager.connectionStatus.value !is ConnectionStatus.Connected) return
+        val active = try { activeNotifications } catch (e: Exception) { null } ?: return
+        val startedAt = bulkSyncStartedAt
+        for (sbn in active) {
+            if (isFromShowNotificationsFeature(sbn)) continue
+            if (sendProcessor.contains(sbn.packageName, de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(sbn))) continue
+            guarded("send ${sbn.packageName}") {
+                syncNotificationInternal(sbn, initialSync = isInitialSyncItem(sbn.postTime, startedAt))
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -646,6 +696,7 @@ class MessengerSyncService : NotificationListenerService() {
             delay(500)
             try {
                 sendProcessor.reset()
+                bulkSyncStartedAt = System.currentTimeMillis()
                 val active = try { activeNotifications } catch (e: Exception) { null }
                 Log.i("SyncService", "Processing bulk sync for ${active?.size ?: 0} notifications")
 
@@ -662,6 +713,11 @@ class MessengerSyncService : NotificationListenerService() {
 
                     // Already existing notifications: the receiver must not treat them as new.
                     guarded("send ${sbn.packageName}") { syncNotificationInternal(sbn, initialSync = true) }
+                }
+
+                for (pause in SYNC_GAP_PASSES_MS) {
+                    delay(pause)
+                    fillSyncGaps()
                 }
             } catch (e: CancellationException) {
                 throw e

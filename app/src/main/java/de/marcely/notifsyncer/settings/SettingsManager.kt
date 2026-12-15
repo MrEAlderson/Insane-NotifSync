@@ -885,4 +885,62 @@ class SettingsManager(private val context: Context) {
             destinationSharingTimeoutMinutesFlow.value = value
             _settingsChanged.tryEmit(Unit)
         }
+
+    // ── Assistant actions (DriveBy-Auto) ───────────────────────────────────
+
+    val assistantActionsEnabledFlow = MutableStateFlow(assistantActionsEnabled)
+
+    /** Alarms, timers and text messages of DriveBy-Auto's assistant pass between the devices. Off until turned on. */
+    var assistantActionsEnabled: Boolean
+        get() = prefs.getBoolean("assistant_actions_enabled", false)
+        set(value) {
+            if (value == assistantActionsEnabled) return
+            prefs.edit().putBoolean("assistant_actions_enabled", value).apply()
+            assistantActionsEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    val assistantActionsForwardFlow = MutableStateFlow(assistantActionsForward)
+
+    /** DriveBy-Auto on this device may pass them to the connected device. */
+    var assistantActionsForward: Boolean
+        get() = prefs.getBoolean("assistant_actions_forward", true)
+        set(value) {
+            if (value == assistantActionsForward) return
+            prefs.edit().putBoolean("assistant_actions_forward", value).apply()
+            assistantActionsForwardFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    val assistantActionsReceiveFlow = MutableStateFlow(assistantActionsReceive)
+
+    /** Those the connected device passes on are carried out on this device. */
+    var assistantActionsReceive: Boolean
+        get() = prefs.getBoolean("assistant_actions_receive", true)
+        set(value) {
+            if (value == assistantActionsReceive) return
+            prefs.edit().putBoolean("assistant_actions_receive", value).apply()
+            assistantActionsReceiveFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** Paired devices that said (once verified) that DriveBy-Auto is installed on them. */
+    var driveByAutoPeers: Set<String>
+        get() = prefs.getStringSet("assistant_actions_driveby_peers", null).orEmpty()
+        set(value) {
+            prefs.edit().putStringSet("assistant_actions_driveby_peers", value).apply()
+        }
+
+    val canForwardAssistantActions: Boolean get() = assistantActionsEnabled && assistantActionsForward
+    val canReceiveAssistantActions: Boolean get() = assistantActionsEnabled && assistantActionsReceive
+
+    /**
+     * SHA-256 of the signing certificate of the DriveBy-Auto that may pass actions on, taken when
+     * the feature was turned on (or on its first use). Null: not yet known.
+     */
+    var trustedDriveByAutoCert: String?
+        get() = prefs.getString("assistant_actions_trusted_cert", null)
+        set(value) {
+            prefs.edit().putString("assistant_actions_trusted_cert", value).apply()
+        }
 }

@@ -18,6 +18,7 @@ import io.ktor.utils.io.writeInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -267,11 +268,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                     }
                 }
             }
-            while (isPairingDiscoveryActive && isActive) {
-                probeRound(shouldStop = { !isPairingDiscoveryActive }) { host, port ->
-                    probeTargetPeer(host, port, knownAddresses)
-                }
-                delay(PROBE_ROUND_INTERVAL)
+            probeRepeatedly(isDone = { !isPairingDiscoveryActive }) { host, port ->
+                probeTargetPeer(host, port, knownAddresses)
             }
         }
     }
@@ -459,11 +457,24 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
      * address only shows up a little later in the search is still found.
      */
     private fun launchProbeLoop(targetDeviceId: String?, isDone: () -> Boolean): Job = scope.launch(Dispatchers.IO) {
-        while (isActive && !stopped && !isDone()) {
-            probeRound(shouldStop = isDone) { host, port ->
-                tryConnectDirectly(host, port, targetDeviceId)
+        probeRepeatedly(isDone) { host, port ->
+            tryConnectDirectly(host, port, targetDeviceId)
+        }
+    }
+
+    /** Counts network changes, so running probe loops start over. */
+    private val networkGeneration = MutableStateFlow(0)
+
+    /**
+     * Probe rounds until [isDone]. A network change abandons the running round (or pause) and
+     * starts over: its candidates were listed for the old networks. Only ends by cancellation.
+     */
+    private suspend fun probeRepeatedly(isDone: () -> Boolean, attempt: suspend (String, Int) -> ProbeResult) {
+        networkGeneration.collectLatest {
+            while (!stopped && !isDone()) {
+                probeRound(shouldStop = isDone, attempt = attempt)
+                delay(PROBE_ROUND_INTERVAL)
             }
-            delay(PROBE_ROUND_INTERVAL)
         }
     }
 
@@ -471,6 +482,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     fun onNetworkChanged() {
         if (stopped) return
         app.nsdManagerHelper.refreshForNetworkChange()
+        networkGeneration.update { it + 1 }
         if (!isPeerConnected()) requestRetrySoon()
     }
 

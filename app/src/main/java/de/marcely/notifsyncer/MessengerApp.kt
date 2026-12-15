@@ -31,6 +31,8 @@ class MessengerApp : Application() {
     val carAppsManager by carAppsManagerLazy
     val isCarAppsManagerCreated: Boolean get() = carAppsManagerLazy.isInitialized()
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
+    /** DriveBy-Auto's assistant actions, passed between the devices. */
+    val assistantActionsManager by lazy { de.marcely.notifsyncer.assistant.AssistantActionsManager(this) }
     lateinit var nsdManagerHelper: NsdManagerHelper
     lateinit var securityManager: SecurityManager
     lateinit var settingsManager: SettingsManager
@@ -73,6 +75,11 @@ class MessengerApp : Application() {
             syncController.onNetworkChanged()
         }
         destinationSharingManager.init()
+        // Has to know before the first settings screen whether the feature has a use here.
+        connectionManagerScope.launch {
+            withContext(Dispatchers.IO) { securityManager.getAuthorizedDevices() }
+            assistantActionsManager.start()
+        }
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var activeActivities = 0

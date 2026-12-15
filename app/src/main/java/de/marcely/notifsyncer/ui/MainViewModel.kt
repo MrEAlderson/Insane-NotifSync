@@ -354,6 +354,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _destinationSharingTimeoutMinutes.value = minutes
     }
 
+    val assistantActionsEnabled = app.settingsManager.assistantActionsEnabledFlow.asStateFlow()
+    val assistantActionsForward = app.settingsManager.assistantActionsForwardFlow.asStateFlow()
+    val assistantActionsReceive = app.settingsManager.assistantActionsReceiveFlow.asStateFlow()
+
+    val assistantActionsAvailable = app.assistantActionsManager.available
+
+    /** On the settings screen: DriveBy-Auto may have come or gone meanwhile. */
+    fun refreshAssistantActionsAvailability() = app.assistantActionsManager.refreshAvailability()
+
+    /** In the car it passes actions on, on the phone it carries them out: one or the other. */
+    fun setAssistantActionsRole(inCar: Boolean) {
+        setAssistantActionsForward(inCar)
+        setAssistantActionsReceive(!inCar)
+    }
+
+    fun setAssistantActionsEnabled(enabled: Boolean) {
+        if (enabled && !app.assistantActionsManager.available.value) return
+        app.settingsManager.assistantActionsEnabled = enabled
+        // Turning it on trusts the DriveBy-Auto installed now; off, the next one is asked anew.
+        app.settingsManager.trustedDriveByAutoCert = if (enabled) {
+            de.marcely.notifsyncer.assistant.AssistantActionsProvider.certDigest(app, de.marcely.notifsyncer.assistant.AssistantActionsProvider.DRIVE_BY_AUTO)
+        } else null
+    }
+
+    fun setAssistantActionsForward(enabled: Boolean) {
+        app.settingsManager.assistantActionsForward = enabled
+    }
+
+    fun setAssistantActionsReceive(enabled: Boolean) {
+        app.settingsManager.assistantActionsReceive = enabled
+    }
+
     fun setAutoStartMode(mode: SettingsManager.AutoStartMode) {
         app.settingsManager.autoStartMode = mode
         _autoStartMode.value = mode

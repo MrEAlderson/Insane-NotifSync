@@ -99,7 +99,9 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         val socket: Socket,
         val out: ByteWriteChannel,
         val inp: ByteReadChannel,
-        peerId: String
+        peerId: String,
+        /** [DuplicateSocketPolicy.socketKey] of this socket, the same on both ends. */
+        val socketKey: Long = 0L
     ) {
         @Volatile var peerId: String? = peerId
         @Volatile var peerKey: SecretKey? = null
@@ -130,6 +132,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         }
     }
 
+    private val tieBreakRandom = java.security.SecureRandom()
+
     private class OutgoingFrame(val connection: Connection, val bytes: ByteArray, val counted: Boolean)
 
     protected val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, t ->
@@ -141,8 +145,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
     val connectionStatus = _connectionStatus.asStateFlow()
 
+    // Roomy: dropping the oldest loses notification packets, e.g. the burst of the full sync after
+    // connecting while the receive pipeline is still busy rendering the first ones.
     private val _incomingEvents = MutableSharedFlow<NetPacket>(
-        extraBufferCapacity = 64,
+        extraBufferCapacity = 1024,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val incomingEvents = _incomingEvents.asSharedFlow()
@@ -240,7 +246,8 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         out: ByteWriteChannel,
         inp: ByteReadChannel,
         peerDeviceId: String,
-        isIncoming: Boolean
+        isIncoming: Boolean,
+        socketKey: Long
     ): Connection? {
         fun reject(): Connection? {
             try { out.close() } catch (_: Exception) {}
@@ -261,10 +268,12 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 Log.d("SyncEngine", "Rejecting connection from $peerDeviceId: active verified connection already established with $activePeer")
                 return reject()
             } else if (activePeer == peerDeviceId) {
-                val winnerIsIncoming = peerDeviceId > effectiveDeviceId
-                return if (isIncoming == winnerIsIncoming) {
+                val newWins = DuplicateSocketPolicy.newSocketWins(
+                    effectiveDeviceId, peerDeviceId, active.socketKey, socketKey, isIncoming
+                )
+                return if (newWins) {
                     Log.d("SyncEngine", "Replacing pending socket with higher-priority socket (isIncoming=$isIncoming) for peer $peerDeviceId")
-                    val replacement = Connection(socket, out, inp, peerDeviceId)
+                    val replacement = Connection(socket, out, inp, peerDeviceId, socketKey)
                     connection = replacement
                     active.close()
                     replacement
@@ -288,7 +297,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             releaseQueued(frame)
         }
 
-        return Connection(socket, out, inp, peerDeviceId).also { connection = it }
+        return Connection(socket, out, inp, peerDeviceId, socketKey).also { connection = it }
     }
 
     protected suspend fun handleConnection(
@@ -308,18 +317,20 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             localOut = out
             localIn = inp
 
+            val ourTieBreak = generateSequence { tieBreakRandom.nextLong() }.first { it != 0L }
             val handshakeEvent: NetPacket = NetPacket.Handshake(
                 ConnectionManager.PROTOCOL_MAGIC,
                 ConnectionManager.PROTOCOL_VERSION,
                 effectiveDeviceId,
                 Build.MODEL.trim(),
                 isProbe = false,
-                features = if (isPairingDiscoveryActive) {
-                    ConnectionManager.SUPPORTED_FEATURES + ConnectionManager.FEATURE_PAIRING_OPEN
-                } else {
-                    ConnectionManager.SUPPORTED_FEATURES
-                },
-                userRequested = !isIncoming && isConnectingByUser
+                features = ConnectionManager.SUPPORTED_FEATURES +
+                    listOfNotNull(
+                        ConnectionManager.FEATURE_PAIRING_OPEN.takeIf { isPairingDiscoveryActive },
+                        ConnectionManager.FEATURE_HAS_DRIVEBY_AUTO.takeIf { app.assistantActionsManager.driveByAutoHere() }
+                    ),
+                userRequested = !isIncoming && isConnectingByUser,
+                socketTieBreak = ourTieBreak
             )
             val ourHandshake = protobuf.encodeToByteArray<NetPacket>(handshakeEvent)
             withContext(Dispatchers.IO) {
@@ -396,7 +407,10 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
 
             val resolvedPeerName = peerName ?: firstEvent.deviceName
 
-            val acquired = acquireSocketForPeer(socket, out, inp, remotePeerId, isIncoming) ?: return
+            val acquired = acquireSocketForPeer(
+                socket, out, inp, remotePeerId, isIncoming,
+                DuplicateSocketPolicy.socketKey(ourTieBreak, firstEvent.socketTieBreak)
+            ) ?: return
             conn = acquired
             acquired.peerFeatures = firstEvent.features.toSet()
             acquired.requestedByPeerUser = requestedByPeerUser
@@ -793,14 +807,18 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         sendEventInternal(NetPacket.Deauthorize, connection)
     }
 
-    fun sendEvent(event: NetPacket) = sendEvent(event, connection)
+    /**
+     * Queues [event] for the active connection. False if it was dropped (no verified connection,
+     * queue full, too large): the caller must not count it as delivered.
+     */
+    fun sendEvent(event: NetPacket): Boolean = sendEvent(event, connection)
 
-    private fun sendEvent(event: NetPacket, conn: Connection?) {
+    private fun sendEvent(event: NetPacket, conn: Connection?): Boolean {
         val key = conn?.peerKey
         val isFullConnected = conn?.isFullyVerified == true
         val isProtocolEvent = event.isProtocolEvent()
 
-        if (isProtocolEvent) {
+        return if (isProtocolEvent) {
             sendEventInternal(event, conn)
         } else if (key != null && isFullConnected) {
             val bytes = encodeLeavingOutBroken(event) { protobuf.encodeToByteArray<NetPacket>(it) }
@@ -808,26 +826,30 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             // sendEventInternal would drop anyway.
             if (bytes.size > MAX_FRAME_SIZE) {
                 Log.w("SyncEngine", "Dropping oversized ${event::class.simpleName} (${bytes.size} bytes)")
-                return
+                return false
             }
             val encrypted = app.securityManager.encrypt(bytes, key)
             sendEventInternal(NetPacket.SecureWrapper(encrypted), conn)
         } else if (!isFullConnected) {
             Log.w("SyncEngine", "Blocked sensitive event before authorization.")
+            false
         } else {
             sendEventInternal(event, conn)
         }
     }
 
-    /** Queues [event] for [conn]; frames for a connection that has since closed are skipped by the writer. */
-    private fun sendEventInternal(event: NetPacket, conn: Connection?) {
-        if (conn == null) return
+    /**
+     * Queues [event] for [conn]; frames for a connection that has since closed are skipped by the
+     * writer. False if it wasn't queued.
+     */
+    private fun sendEventInternal(event: NetPacket, conn: Connection?): Boolean {
+        if (conn == null) return false
         val bytes = protobuf.encodeToByteArray<NetPacket>(event)
         // The receiver treats a frame above MAX_FRAME_SIZE as a broken stream and disconnects, so
         // sending one would cause a reconnect loop. Drop it instead.
         if (bytes.size > MAX_FRAME_SIZE) {
             Log.w("SyncEngine", "Dropping oversized ${event::class.simpleName} frame (${bytes.size} bytes)")
-            return
+            return false
         }
 
         // Handshake/auth/pairing frames are tiny and must never be dropped. Everything else
@@ -837,13 +859,17 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
         if (counted) {
             if (queuedFrames.get() >= MAX_QUEUED_FRAMES || queuedBytes.get() + bytes.size > MAX_QUEUED_BYTES) {
                 Log.w("SyncEngine", "Send queue full (${queuedFrames.get()} frames, ${queuedBytes.get()} bytes), dropping ${event::class.simpleName}")
-                return
+                return false
             }
             queuedFrames.incrementAndGet()
             queuedBytes.addAndGet(bytes.size.toLong())
         }
         val frame = OutgoingFrame(conn, bytes, counted)
-        if (sendChannel.trySend(frame).isFailure) releaseQueued(frame)
+        if (sendChannel.trySend(frame).isFailure) {
+            releaseQueued(frame)
+            return false
+        }
+        return true
     }
 
     /** Disconnects the active connection. */

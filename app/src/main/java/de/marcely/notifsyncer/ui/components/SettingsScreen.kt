@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import de.marcely.notifsyncer.overlay.NotificationOverlayService
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
+import de.marcely.notifsyncer.ui.components.settings.AssistantActionsSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.BackupSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.DestinationSharingSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.HotspotSettingsUI
@@ -78,6 +80,14 @@ fun SettingsScreen(
     val swipeSyncEnabled by viewModel.swipeSyncEnabled.collectAsStateWithLifecycle()
     val overlayEnabled by viewModel.overlayEnabled.collectAsStateWithLifecycle()
     val destinationSharingEnabled by viewModel.destinationSharingEnabled.collectAsStateWithLifecycle()
+    val assistantActionsEnabled by viewModel.assistantActionsEnabled.collectAsStateWithLifecycle()
+    val assistantActionsAvailable by viewModel.assistantActionsAvailable.collectAsStateWithLifecycle()
+    // DriveBy-Auto may have been installed or removed while the app was away.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.refreshAssistantActionsAvailability()
+        onPauseOrDispose {}
+    }
+    val assistantActionsNeeds = "Needs DriveBy-Auto here or on a paired device"
     val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsStateWithLifecycle()
     val stopSearchWhenAway by viewModel.stopSearchWhenAway.collectAsStateWithLifecycle()
 
@@ -199,6 +209,28 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingsSubmenu.AssistantActions -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 32.dp, top = 8.dp)
+                        ) {
+                            item {
+                                SettingsSwitchItem(
+                                    title = "Assistant Actions",
+                                    description = if (assistantActionsAvailable) "Alarms, timers and texts you ask for in the car are done on your phone."
+                                    else "$assistantActionsNeeds.",
+                                    icon = Icons.Default.Alarm,
+                                    checked = assistantActionsEnabled && assistantActionsAvailable,
+                                    enabled = assistantActionsAvailable,
+                                    onCheckedChange = { viewModel.setAssistantActionsEnabled(it) }
+                                )
+
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                                AssistantActionsSettingsUI(viewModel = viewModel, enabled = assistantActionsEnabled && assistantActionsAvailable)
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -249,6 +281,17 @@ fun SettingsScreen(
                         checked = destinationSharingEnabled,
                         onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
                         onClick = { onOpenSubmenu(SettingsSubmenu.DestinationSharing) }
+                    )
+
+                    SettingsNavigationItem(
+                        title = "Assistant Actions",
+                        description = if (assistantActionsAvailable) "Voice alarms, timers and texts from the car, done on your phone"
+                        else assistantActionsNeeds,
+                        icon = Icons.Default.Alarm,
+                        checked = assistantActionsEnabled && assistantActionsAvailable,
+                        enabled = assistantActionsAvailable,
+                        onCheckedChange = { viewModel.setAssistantActionsEnabled(it) },
+                        onClick = { onOpenSubmenu(SettingsSubmenu.AssistantActions) }
                     )
 
                     // Experimental car apps, on the phone that has the apps. Here rather than in

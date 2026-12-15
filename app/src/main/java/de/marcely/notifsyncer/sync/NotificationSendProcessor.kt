@@ -24,6 +24,10 @@ class NotificationSendProcessor(private val context: Context) {
         notifications.clear()
     }
 
+    /** Whether the notification was sent (and is so known to the peer). */
+    @Synchronized
+    fun contains(pkgName: String, notificationId: Int): Boolean = notifications.contains(pkgName, notificationId)
+
     @Synchronized
     fun remove(pkgName: String, notificationId: Int) {
         notifications.remove(pkgName, notificationId)

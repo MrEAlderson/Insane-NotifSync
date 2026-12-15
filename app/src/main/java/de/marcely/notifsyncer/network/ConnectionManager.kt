@@ -80,6 +80,15 @@ class ConnectionManager(private val app: MessengerApp) {
         /** [NetPacket.SharedDestinationResult]: a shared destination is answered. */
         const val FEATURE_DESTINATION_RESULT = "destination_result"
 
+        /** [NetPacket.AssistantActionRequest] and [NetPacket.AssistantActionResult]: DriveBy-Auto's assistant actions. */
+        const val FEATURE_ASSISTANT_ACTIONS = "assistant_actions"
+
+        /**
+         * Not a packet: DriveBy-Auto is installed on the announcing device. Only says whether
+         * "Assistant Actions" has a use with that device.
+         */
+        const val FEATURE_HAS_DRIVEBY_AUTO = "has_driveby_auto"
+
         /**
          * Announced in the Handshake only while "Pair Device" is open: other devices list just
          * those that announce it, as all others would reject the pairing.
@@ -90,7 +99,7 @@ class ConnectionManager(private val app: MessengerApp) {
          * Announced in every Handshake. Only says which packets this version can read; whether a
          * feature is used is decided by its own (off by default) setting.
          */
-        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT, FEATURE_DESTINATION_RESULT)
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT, FEATURE_DESTINATION_RESULT, FEATURE_ASSISTANT_ACTIONS)
     }
 
     fun start() {
@@ -184,9 +193,8 @@ class ConnectionManager(private val app: MessengerApp) {
         _engine.value?.connectTo(host, port, peerName, onConnected)
     }
 
-    fun sendEvent(event: NetPacket) {
-        _engine.value?.sendEvent(event)
-    }
+    /** See [SyncEngine.sendEvent]: false if the event was dropped. */
+    fun sendEvent(event: NetPacket): Boolean = _engine.value?.sendEvent(event) == true
 
     /** See [SyncEngine.peerSupports]. */
     fun peerSupports(feature: String): Boolean = _engine.value?.peerSupports(feature) == true

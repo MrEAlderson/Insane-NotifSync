@@ -31,7 +31,12 @@ sealed class NetPacket {
          * The user of the connecting device asked for this connection, so "Hotspot Detection" on
          * the other side accepts it even from a device that isn't on its list.
          */
-        val userRequested: Boolean = false
+        val userRequested: Boolean = false,
+        /**
+         * Random per socket, never 0. Lets both ends agree which of several sockets to the same
+         * peer survives (see [DuplicateSocketPolicy]). Older versions don't send it (0).
+         */
+        val socketTieBreak: Long = 0L
     ) : NetPacket() {
         override fun isProtocolEvent(): Boolean = true
     }
@@ -393,5 +398,44 @@ sealed class NetPacket {
         /** [SharedDestination.timestamp] of the answered one. */
         val timestamp: Long,
         val accepted: Boolean
+    ) : NetPacket()
+
+    /**
+     * An alarm, timer or text message of DriveBy-Auto's assistant, to be carried out by the
+     * receiver. Feature-gated by [ConnectionManager.FEATURE_ASSISTANT_ACTIONS]; always answered
+     * with an [AssistantActionResult].
+     */
+    @Serializable
+    data class AssistantActionRequest(
+        val requestId: Long,
+        val action: AssistantActionData
+    ) : NetPacket()
+
+    @Serializable
+    data class AssistantActionData(
+        /**
+         * "alarm", "timer", "sms", "stop_timer", "stop_alarm" or "snooze_alarm" ([minute]: its
+         * length, 0 = the clock app's); others are answered with FAILED.
+         */
+        val kind: String,
+        val hour: Int = 0,
+        val minute: Int = 0,
+        /** As AlarmClock.EXTRA_DAYS (Calendar.SUNDAY = 1 ...). */
+        val days: List<Int> = emptyList(),
+        val seconds: Int = 0,
+        val message: String? = null,
+        val to: String? = null,
+        val text: String? = null,
+        /** Stopping / snoozing: the phone's notification of that timer or alarm; null = whichever rings, else the newest. */
+        val targetPackage: String? = null,
+        val targetId: Int? = null
+    )
+
+    @Serializable
+    data class AssistantActionResult(
+        /** [AssistantActionRequest.requestId] of the answered one. */
+        val requestId: Long,
+        /** A name of [de.marcely.notifsyncer.assistant.AssistantActionResultCode]; unknown ones count as FAILED. */
+        val result: String
     ) : NetPacket()
 }

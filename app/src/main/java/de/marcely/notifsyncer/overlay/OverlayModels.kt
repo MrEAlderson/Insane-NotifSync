@@ -52,6 +52,9 @@ fun isRingingAlarm(
 }
 
 fun isRingingAlarm(notification: android.app.Notification, packageName: String, hasClockLayout: Boolean): Boolean =
+    // Samsung rings in a screen of its own: its notification only says so by its channel.
+    (isClockPackage(packageName) && notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 &&
+        notification.channelId.orEmpty().lowercase().let { "firing" in it || "ringing" in it }) ||
     isRingingAlarm(
         category = notification.category,
         packageName = packageName,
@@ -95,12 +98,17 @@ fun detectClockKind(
     channelId: String? = null
 ): ClockInfo {
     val words = listOf(title, text, channelId.orEmpty().replace('_', ' ').replace('-', ' ')).joinToString(" ").lowercase()
+    // What the notification says outweighs its channel ("firing_alarm_and_timer" names both).
+    val said = "$title $text".lowercase()
+    val saysAlarm = alarmWords.any { it in said } && timerWords.none { it in said }
     val isClockApp = isClockPackage(packageName)
 
     if (layout != null) {
         // The layout's chronometer is the live truth: a countdown is a timer, else a stopwatch.
         val layoutWords = words + " " + layout.details.joinToString(" ").lowercase()
         val kind = when {
+            // A ringing alarm may draw a counting layout too (Samsung): its words tell.
+            ringing && saysAlarm && timerWords.none { it in layoutWords } -> OverlayItemKind.ALARM
             layout.countDown || timerWords.any { it in layoutWords } -> OverlayItemKind.TIMER
             ringing -> OverlayItemKind.ALARM
             else -> OverlayItemKind.STOPWATCH
@@ -108,7 +116,7 @@ fun detectClockKind(
         return ClockInfo(kind, layout.base, layout.running, layout.shownTime, layout.details, ringing)
     }
     if (ringing) {
-        val kind = if (timerWords.any { it in words }) OverlayItemKind.TIMER else OverlayItemKind.ALARM
+        val kind = if (!saysAlarm && timerWords.any { it in words }) OverlayItemKind.TIMER else OverlayItemKind.ALARM
         // A ringing timer with Android's own chronometer keeps its live (over)time.
         return ClockInfo(kind, `when`, running = usesChronometer, ringing = true)
     }
@@ -116,7 +124,7 @@ fun detectClockKind(
     if (category == "stopwatch") return ClockInfo(OverlayItemKind.STOPWATCH, `when`, usesChronometer)
     if (isClockApp) {
         when {
-            timerWords.any { it in words } -> return ClockInfo(OverlayItemKind.TIMER, `when`, usesChronometer && countDown)
+            !saysAlarm && timerWords.any { it in words } -> return ClockInfo(OverlayItemKind.TIMER, `when`, usesChronometer && countDown)
             stopwatchWords.any { it in words } || usesChronometer -> return ClockInfo(OverlayItemKind.STOPWATCH, `when`, usesChronometer)
             category == "alarm" || alarmWords.any { it in words } -> return ClockInfo(OverlayItemKind.ALARM, `when`)
         }
