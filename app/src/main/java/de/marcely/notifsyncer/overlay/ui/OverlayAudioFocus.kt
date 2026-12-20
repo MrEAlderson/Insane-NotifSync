@@ -5,6 +5,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 
@@ -25,7 +27,22 @@ object OverlayAudioFocus {
     private val holders = mutableMapOf<String, Mode>()
     private var heldMode: Mode? = null
     private var request: AudioFocusRequest? = null
-    private val listener = AudioManager.OnAudioFocusChangeListener { }
+    private val main = Handler(Looper.getMainLooper())
+    private var pendingAbandon: Runnable? = null
+
+    /** Focus lost to someone else for good (another app started playing): ask again next time. */
+    private val listener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            synchronized(this) { heldMode = null; request = null }
+        }
+    }
+
+    /**
+     * Between two steps of a voice flow (recognizer closes, TTS speaks) nobody holds focus for a
+     * moment. Letting go that quickly would bring the music back to full volume for a split second
+     * (or resume it, and not pause it again), so letting go waits a little.
+     */
+    private const val RELEASE_DELAY_MS = 700L
 
     private fun otherAudioMode(): OverlayOtherAudioMode = try {
         MessengerApp.instance.settingsManager.overlayOtherAudioMode
@@ -42,14 +59,15 @@ object OverlayAudioFocus {
 
     @Synchronized
     fun acquire(context: Context, holder: String, mode: Mode) {
+        cancelPendingAbandon()
         val setting = otherAudioMode()
         if (setting == OverlayOtherAudioMode.OFF) return
         // "Pause" also pauses other audio during read-outs instead of lowering it.
         holders[holder] = if (setting == OverlayOtherAudioMode.PAUSE) Mode.EXCLUSIVE else mode
-        val wanted = if (holders.values.any { it == Mode.EXCLUSIVE }) Mode.EXCLUSIVE else Mode.DUCK
+        val wanted = wantedMode()
         if (heldMode == wanted) return
-        // Switching DUCK <-> EXCLUSIVE needs a new request.
-        abandon(context)
+        // Switching DUCK <-> EXCLUSIVE: the new request replaces the old one (same listener), so
+        // focus is never given back in between.
         requestFocus(context, wanted)
     }
 
@@ -57,20 +75,38 @@ object OverlayAudioFocus {
     fun release(context: Context, holder: String) {
         if (holders.remove(holder) == null) return
         if (holders.isEmpty()) {
-            abandon(context)
+            scheduleAbandon(context)
             return
         }
-        val wanted = if (holders.values.any { it == Mode.EXCLUSIVE }) Mode.EXCLUSIVE else Mode.DUCK
-        if (heldMode != wanted) {
-            abandon(context)
-            requestFocus(context, wanted)
-        }
+        val wanted = wantedMode()
+        if (heldMode != wanted) requestFocus(context, wanted)
     }
 
     @Synchronized
     fun releaseAll(context: Context) {
         holders.clear()
+        cancelPendingAbandon()
         abandon(context)
+    }
+
+    private fun wantedMode() = if (holders.values.any { it == Mode.EXCLUSIVE }) Mode.EXCLUSIVE else Mode.DUCK
+
+    private fun cancelPendingAbandon() {
+        pendingAbandon?.let { main.removeCallbacks(it) }
+        pendingAbandon = null
+    }
+
+    private fun scheduleAbandon(context: Context) {
+        cancelPendingAbandon()
+        val appContext = context.applicationContext
+        val task = Runnable {
+            synchronized(this) {
+                pendingAbandon = null
+                if (holders.isEmpty()) abandon(appContext)
+            }
+        }
+        pendingAbandon = task
+        main.postDelayed(task, RELEASE_DELAY_MS)
     }
 
     private fun audioManager(context: Context): AudioManager? =
@@ -89,20 +125,21 @@ object OverlayAudioFocus {
                     )
                     .setOnAudioFocusChangeListener(listener)
                     .build()
-                am.requestAudioFocus(req)
+                val result = am.requestAudioFocus(req)
                 request = req
+                heldMode = if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) mode else null
             } else {
                 @Suppress("DEPRECATION")
-                am.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, mode.focusGain)
+                val result = am.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, mode.focusGain)
+                heldMode = if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) mode else null
             }
-            heldMode = mode
         } catch (_: Exception) {
             heldMode = null
         }
     }
 
     private fun abandon(context: Context) {
-        if (heldMode == null) return
+        if (heldMode == null && request == null) return
         val am = audioManager(context)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

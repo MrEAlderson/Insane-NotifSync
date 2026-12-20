@@ -99,7 +99,20 @@ class GoogleSpeechEngine(private val context: Context) : SpeechEngine {
                 else callbacks.onResults(alternatives)
             }
             override fun onPartialResults(results: Bundle?) {
-                if (turn != t || request.yesNo) return
+                if (turn != t) return
+                if (request.yesNo) {
+                    // An answer is clear as soon as it is said: no need to wait for the recognizer
+                    // to decide the speaker is done (which takes a second or more).
+                    val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        .map { it.trim() }.filter { it.isNotBlank() }
+                    if (guesses.any(request.isAnswer)) {
+                        turn++
+                        release()
+                        main.removeCallbacksAndMessages(null)
+                        callbacks.onResults(guesses)
+                    }
+                    return
+                }
                 results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     ?.takeIf { it.isNotBlank() }
                     ?.let {
@@ -111,8 +124,8 @@ class GoogleSpeechEngine(private val context: Context) : SpeechEngine {
         })
 
         val primary = request.languages.firstOrNull()?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
-        val silenceMs = if (request.yesNo) 1_500L else 2_500L
-        val intent = recognizerIntent(request, primary.replace('_', '-'), offline, partial = !request.yesNo).apply {
+        val silenceMs = if (request.yesNo) 900L else 2_500L
+        val intent = recognizerIntent(request, primary.replace('_', '-'), offline, partial = true).apply {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
         }

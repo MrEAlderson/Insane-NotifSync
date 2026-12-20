@@ -84,7 +84,7 @@ class VoiceReplyController(
     /** Bumped on every step so callbacks of an earlier step (TTS, recognizer) are ignored. */
     private var session = 0
     /** One more try per step when nothing was understood. */
-    private var retriesLeft = 1
+    private var retriesLeft = 2
     private val focusHolder = "recognizer@" + System.identityHashCode(this)
 
     companion object {
@@ -205,8 +205,11 @@ class VoiceReplyController(
 
     private fun enter(newPhase: Phase): Int {
         session++
+        // A recognizer of the previous step must not keep the mic (and audio focus) open while the
+        // next step speaks. Silent: the next step either plays its own sound or none at all.
+        stopRecognizer(playSound = false)
         phase = newPhase
-        retriesLeft = 1
+        retriesLeft = 2
         return session
     }
 
@@ -344,7 +347,8 @@ class VoiceReplyController(
     }
 
     private fun listen(yesNo: Boolean, s: Int) {
-        stopRecognizer()
+        if (session != s) return
+        stopRecognizer(playSound = false)
         val model = localModel(showHints = false)
         val detect = detectsLanguage()
         val created: SpeechEngine = when {
@@ -381,34 +385,39 @@ class VoiceReplyController(
             memory = if (detect) languageMemory else null,
             isAnswer = { OverlayVoiceTranslations.classifyAnswer(it) != OverlayVoiceTranslations.Answer.UNKNOWN }
         )
-        created.start(request, object : SpeechCallbacks {
-            override fun onListening() {
-                if (session == s) micActive = true
-            }
-            override fun onLevel(level: Float) {
-                if (session == s) this@VoiceReplyController.level = level
-            }
-            override fun onSpeechEnded() {
-                if (session != s) return
-                micActive = false
-                level = 0f
-                isTranscribing = true
-            }
-            override fun onPartial(text: String) {
-                if (session == s && phase == Phase.DICTATING) transcript = replaceSpokenEmojis(text, languages)
-            }
-            override fun onResults(alternatives: List<String>) {
-                if (session == s) isTranscribing = false
-                handleResult(s, alternatives)
-            }
-            override fun onError(error: SpeechError, detail: String?) {
-                if (session == s) isTranscribing = false
-                handleError(s, error, detail)
-            }
-        })
+        try {
+            created.start(request, object : SpeechCallbacks {
+                override fun onListening() {
+                    if (session == s) micActive = true
+                }
+                override fun onLevel(level: Float) {
+                    if (session == s) this@VoiceReplyController.level = level
+                }
+                override fun onSpeechEnded() {
+                    if (session != s) return
+                    micActive = false
+                    level = 0f
+                    isTranscribing = true
+                }
+                override fun onPartial(text: String) {
+                    if (session == s && phase == Phase.DICTATING) transcript = replaceSpokenEmojis(text, languages)
+                }
+                override fun onResults(alternatives: List<String>) {
+                    if (session == s) isTranscribing = false
+                    handleResult(s, alternatives)
+                }
+                override fun onError(error: SpeechError, detail: String?) {
+                    if (session == s) isTranscribing = false
+                    handleError(s, error, detail)
+                }
+            })
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start the recognizer", e)
+            handleError(s, SpeechError.FAILED, e.message)
+        }
     }
 
-    private fun stopRecognizer() {
+    private fun stopRecognizer(playSound: Boolean = true) {
         isTranscribing = false
         val current = engine ?: return
         engine = null
@@ -419,7 +428,7 @@ class VoiceReplyController(
             holdsMicForeground = false
             OverlayMicHost.exit()
         }
-        playSound(SoundType.INVERTED_BLINK)
+        if (playSound) playSound(SoundType.INVERTED_BLINK)
         OverlayAudioFocus.release(context, focusHolder)
     }
 }
