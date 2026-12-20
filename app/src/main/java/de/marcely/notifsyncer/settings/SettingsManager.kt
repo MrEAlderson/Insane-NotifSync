@@ -649,6 +649,30 @@ class SettingsManager(private val context: Context) {
             _settingsChanged.tryEmit(Unit)
         }
 
+    /** Keeps a history of the places paired devices sent, with a button for it in the notification center. */
+    val locationHistoryEnabledFlow = MutableStateFlow(prefs.getBoolean("location_history_enabled", false))
+
+    var locationHistoryEnabled: Boolean
+        get() = prefs.getBoolean("location_history_enabled", false)
+        set(value) {
+            if (value == locationHistoryEnabled) return
+            prefs.edit().putBoolean("location_history_enabled", value).apply()
+            locationHistoryEnabledFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
+    /** How many days a place stays in the history. */
+    val locationHistoryDaysFlow = MutableStateFlow(prefs.getInt("location_history_days", 14))
+
+    var locationHistoryDays: Int
+        get() = prefs.getInt("location_history_days", 14)
+        set(value) {
+            if (value == locationHistoryDays) return
+            prefs.edit().putInt("location_history_days", value).apply()
+            locationHistoryDaysFlow.value = value
+            _settingsChanged.tryEmit(Unit)
+        }
+
     /**
      * Experimental: an "Apps" view in the notification center that lists the Android Auto apps of
      * the other device (and of this one, when its notifications are included). Off by default; while

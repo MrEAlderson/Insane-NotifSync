@@ -285,6 +285,14 @@ class NotificationOverlayService : Service() {
                 val isConnected by app.connectionManager.isAnyPeerConnected.collectAsStateWithLifecycle()
                 val hasLocalNetwork by app.syncController.hasLocalNetwork.collectAsStateWithLifecycle()
 
+                val historyEnabled by app.settingsManager.locationHistoryEnabledFlow.collectAsStateWithLifecycle()
+                val historyDays by app.settingsManager.locationHistoryDaysFlow.collectAsStateWithLifecycle()
+                // Places that outlived their days are dropped whenever the panel opens.
+                LaunchedEffect(historyEnabled, historyDays, isPanelExpanded) {
+                    if (historyEnabled) app.locationHistory.prune(historyDays)
+                }
+                val locationHistory = if (historyEnabled) app.locationHistory.entries.collectAsStateWithLifecycle().value else null
+
                 // Experimental car apps: the manager isn't even created while the feature is off.
                 val carAppsEnabled by app.settingsManager.experimentalCarAppsEnabledFlow.collectAsStateWithLifecycle()
                 val carApps = if (carAppsEnabled) {
@@ -403,7 +411,9 @@ class NotificationOverlayService : Service() {
                     onCarAppsShownChanged = { carAppsShown = it },
                     onNavigate = { url -> navigateTo(url) },
                     navigationRequestKey = navigationRequest,
-                    onNavigationRequestHandled = { app.overlayManager.consumeNavigationRequest(it) }
+                    onNavigationRequestHandled = { app.overlayManager.consumeNavigationRequest(it) },
+                    locationHistory = locationHistory,
+                    onClearLocationHistory = { app.locationHistory.clear() }
                 )
                 }
             }

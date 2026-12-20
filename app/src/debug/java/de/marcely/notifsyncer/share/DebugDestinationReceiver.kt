@@ -19,6 +19,7 @@ class DebugDestinationReceiver : BroadcastReceiver() {
         Log.i(TAG, "Received debug destination broadcast for: $urlOrText")
         val app = context.applicationContext as MessengerApp
         Toast.makeText(app, "Received shared destination: $urlOrText", Toast.LENGTH_LONG).show()
+        app.destinationSharingManager.recordInHistory(urlOrText, "Debug")
         app.destinationSharingManager.openDestination(urlOrText)
     }
 

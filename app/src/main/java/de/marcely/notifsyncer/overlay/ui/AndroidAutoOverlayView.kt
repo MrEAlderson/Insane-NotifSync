@@ -65,6 +65,7 @@ import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.overlay.OverlayNotificationItem
 import de.marcely.notifsyncer.overlay.navigationLinksOf
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
+import de.marcely.notifsyncer.share.LocationHistoryEntry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -139,6 +140,9 @@ fun AndroidAutoOverlayView(
     /** Conversation whose places to choose from are asked for (from the heads-up). */
     navigationRequestKey: String? = null,
     onNavigationRequestHandled: (String) -> Unit = {},
+    /** Location history: null while the feature is off (no button); else the places sent, newest first. */
+    locationHistory: List<LocationHistoryEntry>? = null,
+    onClearLocationHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // One TTS engine for all cards: created on the first speech, released with the overlay.
@@ -212,6 +216,9 @@ fun AndroidAutoOverlayView(
         if (item != null) navigationChoices = navigationLinksOf(item)
         onNavigationRequestHandled(key)
     }
+
+    var showHistory by remember { mutableStateOf(false) }
+    LaunchedEffect(isVisible, locationHistory == null) { if (!isVisible || locationHistory == null) showHistory = false }
 
     val animOffsetX = remember { Animatable(0f) }
     val animOffsetY = remember { Animatable(0f) }
@@ -368,6 +375,9 @@ fun AndroidAutoOverlayView(
                                 reversed = headerReversed,
                                 onClearAllClick = onClearAllClick,
                                 onCloseClick = onCloseClick,
+                                onHistoryClick = if (locationHistory != null) {
+                                    { showHistory = true }
+                                } else null,
                                 onAppsClick = if (carAppsEnabled) {
                                     {
                                         openPage(lastAppsPage)
@@ -509,6 +519,20 @@ fun AndroidAutoOverlayView(
                             }
                         }
                     }
+                }
+
+                if (showHistory && locationHistory != null) {
+                    AndroidAutoLocationHistory(
+                        entries = locationHistory,
+                        onPick = {
+                            showHistory = false
+                            onNavigate(it.url)
+                        },
+                        onClear = onClearLocationHistory,
+                        onClose = { showHistory = false },
+                        onCloseClick = onCloseClick,
+                        reversed = headerReversed
+                    )
                 }
 
                 if (navigationChoices.isNotEmpty()) {

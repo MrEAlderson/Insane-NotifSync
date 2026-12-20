@@ -675,6 +675,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.settingsManager.overlayCloseOnOutsideTap = enabled
     }
 
+    val locationHistoryEnabled = app.settingsManager.locationHistoryEnabledFlow.asStateFlow()
+
+    fun setLocationHistoryEnabled(enabled: Boolean) {
+        app.settingsManager.locationHistoryEnabled = enabled
+        // Turning it off forgets what was kept: nothing stays behind unseen.
+        if (!enabled) app.locationHistory.clear()
+    }
+
+    val locationHistoryDays = app.settingsManager.locationHistoryDaysFlow.asStateFlow()
+
+    fun setLocationHistoryDays(days: Int) {
+        app.settingsManager.locationHistoryDays = days
+        app.locationHistory.prune(days)
+    }
+
     val overlayClockHeadsUpEnabled = app.settingsManager.overlayClockHeadsUpEnabledFlow.asStateFlow()
 
     fun setOverlayClockHeadsUpEnabled(enabled: Boolean) {

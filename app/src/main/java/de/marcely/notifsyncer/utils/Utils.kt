@@ -56,18 +56,43 @@ object Utils {
 
         // Anything else, raw data icons too (their bytes have no public getter): rasterize
         val drawable = loadDrawableSafely(icon, context)
-            ?: throw IllegalArgumentException("Failed to load icon")
+            ?: throw IllegalArgumentException("Failed to load icon: ${describeIcon(icon, context)}")
 
         return asBitmapBinary(drawable)
+    }
+
+    /** Human-readable details of [icon] for logs: type, package (and whether it's installed), resource/uri. */
+    fun describeIcon(icon: Icon, context: Context): String {
+        val sb = StringBuilder()
+        // Icon.toString() is public API and lists type plus package/resource id, uri or bitmap size.
+        runCatching { sb.append(icon.toString()) }.onFailure { sb.append("Icon(?)") }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                if (icon.type == Icon.TYPE_RESOURCE) {
+                    val pkg = icon.resPackage
+                    val installed = pkg == "android" || runCatching {
+                        context.packageManager.getPackageInfo(pkg, 0); true
+                    }.getOrDefault(false)
+                    sb.append(" [resPackage=").append(pkg)
+                        .append(", installed=").append(installed)
+                        .append(", resId=0x").append(Integer.toHexString(icon.resId)).append(']')
+                } else if (icon.type == Icon.TYPE_URI || icon.type == Icon.TYPE_URI_ADAPTIVE_BITMAP) {
+                    sb.append(" [uri=").append(icon.uri).append(']')
+                }
+            }
+        }
+        return sb.toString()
     }
 
     fun loadDrawableSafely(icon: Icon, context: Context): Drawable? {
         // Icon.getType/getResPackage/getResId are public only from API 28; on 24-27 they throw
         // NoSuchMethodError, so older devices go straight to loadDrawable() below.
+        var resPackage: String? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             if (icon.type == Icon.TYPE_RESOURCE) {
                 val pkg = icon.resPackage
                 val resId = icon.resId
+                resPackage = pkg
                 if (pkg != null && resId != 0) {
                     try {
                         val res = if (pkg == "android") {
@@ -78,16 +103,24 @@ object Utils {
                         res.getResourceName(resId)
                         return res.getDrawable(resId, null)
                     } catch (_: Exception) {
-                        return null
+                        // fall through to the other strategies below
                     }
                 }
             }
         }
-        return try {
-            icon.loadDrawable(context)
+        try {
+            icon.loadDrawable(context)?.let { return it }
         } catch (_: Exception) {
-            null
         }
+        // Last resort: load it in the context of the app that owns the resource
+        if (resPackage != null && resPackage != "android") {
+            try {
+                val pkgContext = context.createPackageContext(resPackage, 0)
+                return icon.loadDrawable(pkgContext)
+            } catch (_: Exception) {
+            }
+        }
+        return null
     }
 
     fun asBitmapBinary(drawable: Drawable): ByteArray {

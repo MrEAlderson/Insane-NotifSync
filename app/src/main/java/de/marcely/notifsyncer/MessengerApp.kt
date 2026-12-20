@@ -30,6 +30,7 @@ class MessengerApp : Application() {
     private val carAppsManagerLazy = lazy { de.marcely.notifsyncer.carapps.CarAppsManager(this) }
     val carAppsManager by carAppsManagerLazy
     val isCarAppsManagerCreated: Boolean get() = carAppsManagerLazy.isInitialized()
+    val locationHistory by lazy { de.marcely.notifsyncer.share.LocationHistory(this) }
     val destinationSharingManager by lazy { de.marcely.notifsyncer.share.DestinationSharingManager(this) }
     /** DriveBy-Auto's assistant actions, passed between the devices. */
     val assistantActionsManager by lazy { de.marcely.notifsyncer.assistant.AssistantActionsManager(this) }

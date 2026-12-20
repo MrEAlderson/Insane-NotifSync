@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.DoNotDisturb
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -373,6 +374,29 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
         enabled = enabled,
         onCheckedChange = { viewModel.setOverlayShowImages(it) }
     )
+
+    val historyEnabled by viewModel.locationHistoryEnabled.collectAsStateWithLifecycle()
+    val historyDays by viewModel.locationHistoryDays.collectAsStateWithLifecycle()
+    SettingsSwitchItem(
+        title = "Location History",
+        description = "A button in the notification center's top bar lists the places other devices sent you, so you can navigate to one again. The same place sent twice is listed once. Off by default; turning it off deletes the history",
+        icon = Icons.Default.History,
+        checked = historyEnabled,
+        enabled = enabled,
+        onCheckedChange = { viewModel.setLocationHistoryEnabled(it) }
+    )
+    if (historyEnabled) {
+        SliderSetting(
+            title = "Keep Locations For",
+            valueLabel = if (historyDays == 1) "1 day" else "$historyDays days",
+            description = "Older places are removed from the history",
+            value = historyDays.toFloat(),
+            range = 1f..90f,
+            steps = 88,
+            enabled = enabled,
+            onChange = { viewModel.setLocationHistoryDays(it.roundToInt()) }
+        )
+    }
 
     val singleDevice = devices.size <= 1
     SettingsSwitchItem(

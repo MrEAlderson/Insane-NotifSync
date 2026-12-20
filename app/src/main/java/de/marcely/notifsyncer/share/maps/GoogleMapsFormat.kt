@@ -12,6 +12,8 @@ object GoogleMapsFormat : MapLinkFormat {
     private val ROUTE_STOP = Regex("""!2m2!1d${Coordinates.NUMBER}!2d${Coordinates.NUMBER}""")
     /** In a link's data: the start of a stop, followed by that many entries of its own. */
     private val STOP_BLOCK = Regex("""1m(\d{1,3})""")
+    /** The first stop's block of `/data=` that stands for "your location". */
+    private val START_IS_HERE = Regex("""!4m\d+!4m\d+!1m1!4e1""")
     private val HOST = Regex("""(?:www\.|maps\.)?google(?:\.[a-z]{2,3}){1,2}""")
 
     override fun handles(link: Link): Boolean = when {
@@ -51,13 +53,17 @@ object GoogleMapsFormat : MapLinkFormat {
 
     private fun readRoute(link: Link): MapDestination? {
         val written = link.query["daddr"] ?: link.query["destination"]
+        var hasStart = false
         val targets: List<Pair<String, GeoPoint?>> = if (written != null) {
+            hasStart = isNamedStart(link.query["saddr"] ?: link.query["origin"])
             val via = link.query["waypoints"]?.split('|').orEmpty()
             // Further stops of the old spelling follow as "+to:".
             (via + written.split(" to:")).map { it to null }
         } else {
             val path = stops(link)
             val points = stopPoints(link, path.size)
+            // Maps writes a start of "my location" as coordinates, but marks it as such in the data.
+            hasStart = isNamedStart(path.firstOrNull()) && !START_IS_HERE.containsMatchIn(link.decoded)
             // The first is the start: whoever drives there starts where they are.
             path.mapIndexed { i, text -> text to points?.get(i) }.drop(1)
         }
@@ -70,7 +76,25 @@ object GoogleMapsFormat : MapLinkFormat {
                 else -> null
             }
         }
-        return read.lastOrNull()?.copy(via = read.dropLast(1))
+        return read.lastOrNull()?.copy(via = read.dropLast(1), hasStart = hasStart, travelMode = travelModeOf(link))
+    }
+
+    /** The way of travel the link asks for, from its data (`!3e0`) or the old `dirflg` parameter. */
+    private fun travelModeOf(link: Link): String? {
+        val fromData = Regex("""!3e(\d)""").find(link.decoded)?.groupValues?.get(1)
+        return when (fromData ?: link.query["dirflg"]?.lowercase()?.take(1)) {
+            "0", "d" -> "driving"
+            "1", "b" -> "bicycling"
+            "2", "w" -> "walking"
+            "3", "r" -> "transit"
+            else -> null
+        }
+    }
+
+    /** A start that is a place, not empty or "your location". */
+    private fun isNamedStart(text: String?): Boolean {
+        val t = text?.trim().orEmpty()
+        return t.isNotEmpty() && !t.equals("Your location", true) && !t.equals("My location", true)
     }
 
     /** The stops written into a `/maps/dir/from/to/@…/data=…` path; an empty one is "here". */

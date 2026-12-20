@@ -36,7 +36,22 @@ data class MapDestination(
     val isRoute: Boolean = false,
     /** The stops of a route to pass before this one, in their order. */
     val via: List<MapDestination> = emptyList(),
+    /** The link names a start other than "here" for the route. */
+    val hasStart: Boolean = false,
+    /** "driving", "walking", "bicycling" or "transit" as the link asks for; null if it doesn't say. */
+    val travelMode: String? = null,
 ) {
+    /**
+     * The route as a Google Maps link without a start, which Maps takes as the current location
+     * (Maps only offers to begin guidance from there). Null if a stop can't be written down.
+     */
+    fun toRouteFromHere(): String? {
+        val target = asNamedStop() ?: return null
+        val stops = via.map { it.asNamedStop() ?: return null }
+        return "https://www.google.com/maps/dir/?api=1&travelmode=${travelMode ?: "driving"}&destination=$target" +
+            if (stops.isEmpty()) "" else "&waypoints=" + stops.joinToString("%7C")
+    }
+
     /**
      * The address to hand to a navigation app: `geo:`, or with stops on the way, which that
      * can't hold, `google.navigation:`. Null if there is nothing to put into one.
@@ -47,6 +62,13 @@ data class MapDestination(
         val stops = via.mapNotNull { it.asStop() }
         return "google.navigation:q=$target&waypoints=" + stops.joinToString("%7C")
     }
+
+    /**
+     * A stop as the link wrote it: by its name if it has one ("Bremen" stays a city, where its
+     * coordinates would be shown as some random spot there), else by its point.
+     */
+    private fun asNamedStop(): String? =
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let(Link::encode) ?: asStop()
 
     private fun asStop(): String? = point?.let { "${it.lat},${it.lng}" }
         ?: name?.trim()?.takeIf { it.isNotEmpty() }?.let(Link::encode)

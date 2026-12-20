@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -37,7 +39,9 @@ fun AndroidAutoHeader(
     onClearAllClick: () -> Unit,
     onCloseClick: () -> Unit,
     /** Experimental car apps: shows the Apps button. Null (the default) leaves the header as it was. */
-    onAppsClick: (() -> Unit)? = null
+    onAppsClick: (() -> Unit)? = null,
+    /** Location history enabled: shows its button. Null (the default) leaves the header as it was. */
+    onHistoryClick: (() -> Unit)? = null
 ) {
     // Reversed = mirrored: close button on the far left, title on the right. Laying the header out
     // right-to-left flips both groups, their inner order and the start/end padding in one go.
@@ -78,6 +82,36 @@ fun AndroidAutoHeader(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onHistoryClick != null) {
+                // Looks like the other header icons, with a larger touch area to hit it easily. A pin
+                // with a small clock: the places that were sent before.
+                IconButton(onClick = onHistoryClick, modifier = Modifier.size(52.dp)) {
+                    Box(modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = "Recent places",
+                            tint = AutoColors.TextPrimary,
+                            modifier = Modifier.size(26.dp).align(Alignment.TopStart)
+                        )
+                        // The clock sits on a plate of the panel's color, so it stays readable over the pin.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(AutoColors.PanelBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = AutoColors.TextPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
             if (onAppsClick != null) {
                 AndroidAutoAppsButton(onClick = onAppsClick)
                 Spacer(modifier = Modifier.width(2.dp))

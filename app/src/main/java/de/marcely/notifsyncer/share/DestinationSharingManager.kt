@@ -287,9 +287,17 @@ class DestinationSharingManager(private val app: MessengerApp) {
             if (event.timestamp == lastReceivedTimestamp) return@launch
             lastReceivedTimestamp = event.timestamp
             val urlOrText = event.urlOrText
+            recordInHistory(urlOrText)
             Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()
             openDestination(urlOrText)
         }
+    }
+
+    /** Remembers a place another device sent, if the location history is on. */
+    fun recordInHistory(urlOrText: String, sender: String? = null) {
+        if (!app.settingsManager.locationHistoryEnabled) return
+        val name = sender ?: app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: "Other device"
+        app.locationHistory.record(urlOrText, name, app.settingsManager.locationHistoryDays)
     }
 
     /** Opens the destination in [urlOrText] in maps, wherever the settings want it. */
@@ -334,6 +342,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
         val link = parseMapsUri(urlOrText).toString()
         val resolved = ShortLinks.follow(link)
         MapsLinks.pointOf(resolved)?.let { return Uri.parse(it) }
+        // A route from somewhere else: Maps can only start guidance from where you are.
+        MapsLinks.routeFromHere(resolved)?.let { return Uri.parse(it) }
         return Uri.parse(if (MapsLinks.isShortLink(resolved)) link else resolved)
     }
 

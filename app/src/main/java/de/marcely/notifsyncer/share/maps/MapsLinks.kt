@@ -48,6 +48,15 @@ object MapsLinks {
     }
 
     /**
+     * [url] as a route from the current location, if it is a route that starts somewhere else;
+     * null if it is none or already starts here.
+     */
+    fun routeFromHere(url: String): String? {
+        val destination = describe(url)?.takeIf { it.isRoute && it.hasStart } ?: return null
+        return destination.toRouteFromHere()
+    }
+
+    /**
      * The `geo:` address of the one point the web link [url] means; null if it names none or
      * leads there past other stops, in which case the link itself says more than we could.
      */

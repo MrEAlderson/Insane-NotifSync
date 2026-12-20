@@ -139,6 +139,12 @@ private fun DestinationRow(link: NavigationLink, onClick: () -> Unit) {
                     color = colors.TextBody, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
+            if (shown != null && shown.stops.isNotEmpty()) {
+                Text(
+                    text = "via " + shown.stops.joinToString(" · "),
+                    color = colors.TextSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "${link.sender} · ${formatRelativeTime(link.timestamp, now)}",

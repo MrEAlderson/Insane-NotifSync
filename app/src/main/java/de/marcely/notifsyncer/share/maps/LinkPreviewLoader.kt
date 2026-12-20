@@ -30,9 +30,16 @@ object LinkPreviewLoader {
         val destination = resolved?.let { MapsLinks.describe(it) }
         val point = destination?.point
         val address = if (point != null && destination.name == null) addressAt(context, point) else null
-        val preview = LinkPreview.of(service, destination, address)
+        // Stops of a route known only by their point are looked up as well.
+        val stopAddresses = destination?.via.orEmpty().map { stop ->
+            stop.point?.takeIf { stop.name == null }?.let { addressAt(context, it) }
+        }
+        val preview = LinkPreview.of(service, destination, address, stopAddresses)
+        val stopsKnown = destination?.via.orEmpty().indices.all { i ->
+            destination!!.via[i].let { it.name != null || it.point == null } || stopAddresses[i] != null
+        }
         // What couldn't be looked up is tried again next time.
-        if (destination != null && (destination.name != null || address != null)) cache[url] = preview
+        if (destination != null && (destination.name != null || address != null) && stopsKnown) cache[url] = preview
         preview
     }
 

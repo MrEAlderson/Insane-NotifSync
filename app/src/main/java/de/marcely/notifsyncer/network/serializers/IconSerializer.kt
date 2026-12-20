@@ -2,6 +2,7 @@ package de.marcely.notifsyncer.network.serializers
 
 import android.content.Context
 import android.graphics.drawable.Icon
+import android.util.Log
 import de.marcely.notifsyncer.network.notification.tolerating
 import de.marcely.notifsyncer.utils.Utils
 import kotlinx.serialization.KSerializer
@@ -18,7 +19,18 @@ class IconSerializer(
         SerialDescriptor("Icon", ByteArraySerializer().descriptor)
 
     override fun serialize(encoder: Encoder, value: Icon) {
-        val binary = tolerating("an icon") { Utils.asBitmapBinary(value, context) } ?: ByteArray(0)
+        // An icon can reference a resource of an app that isn't installed here (e.g. a notification
+        // that originates from another device/profile). That's expected: send it empty, no stack trace.
+        val binary = try {
+            Utils.asBitmapBinary(value, context)
+        } catch (e: IllegalArgumentException) {
+            runCatching { Log.w("SyncService", "Icon not loadable here, sending it empty (${e.message})") }
+            ByteArray(0)
+        } catch (e: Exception) {
+            tolerating("an icon") { throw e } ?: ByteArray(0)
+        } catch (e: LinkageError) {
+            tolerating("an icon") { throw e } ?: ByteArray(0)
+        }
         encoder.encodeSerializableValue(ByteArraySerializer(), binary)
     }
 
