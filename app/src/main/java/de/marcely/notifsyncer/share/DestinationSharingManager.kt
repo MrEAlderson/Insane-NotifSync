@@ -345,21 +345,35 @@ class DestinationSharingManager(private val app: MessengerApp) {
         }
 
         // Whatever app handles it on this device; may be Google Maps, a patched build of it, or another navigation app.
-        val handlers = findHandlerPackages(context, uri)
-
+        var effectiveUri = uri
+        var handlers = findHandlerPackages(context, uri)
         // A link no geo app claims must not be forced into one of them, nor into an app that merely
-        // claims every web link (browsers, app managers): then the system's default decides.
-        val handler = handlers.firstOrNull { canOpen(context, uri, it) && !opensAnyLink(context, it) }
+        // claims every web link (browsers, app managers).
+        var handler = specificHandler(context, uri, handlers)
+
+        // No map app claims the web link: try its destination as the `geo:` address (or, with stops
+        // on the way, `google.navigation:`), which one does. It carries the points, names and every
+        // stop of the link; only if an app takes it is it used, else the link itself stays.
+        if (handler == null && (scheme == "http" || scheme == "https")) {
+            MapsLinks.destinationOf(uri.toString())?.let(Uri::parse)?.let { converted ->
+                val convertedHandlers = findHandlerPackages(context, converted)
+                specificHandler(context, converted, convertedHandlers)?.let {
+                    effectiveUri = converted
+                    handlers = convertedHandlers
+                    handler = it
+                }
+            }
+        }
 
         val root = app.settingsManager.destinationSharingRootLaunch
-        // A car screen of DriveBy-Auto on show takes it directly.
+        // A car screen of DriveBy-Auto on show takes it directly; it reads the destination out of the original link.
         if (offerToDriveByAuto(context, uri, root)) return
-        if (root && withContext(Dispatchers.IO) { launchViaRoot(uri, handlers) }) return
+        if (root && withContext(Dispatchers.IO) { launchViaRoot(effectiveUri, handlers) }) return
 
         // No display is named: Android hands the link to the app where it already runs, be that a
         // launcher's virtual display or the main screen, and else opens it on the main screen.
         try {
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            val intent = Intent(Intent.ACTION_VIEW, effectiveUri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 handler?.let { setPackage(it) }
             }
@@ -367,6 +381,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         } catch (e: Exception) {
             Log.w("DestinationSharing", "Preferred app launch failed, trying fallback ACTION_VIEW", e)
             try {
+                // The link as it was shared, with everything it says.
                 val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -378,7 +393,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             }
         }
         // Without the overlay permission Android drops launches from the background, with no error.
-        if (!Settings.canDrawOverlays(context)) offerAsNotification(uri)
+        if (!Settings.canDrawOverlays(context)) offerAsNotification(effectiveUri)
     }
 
     private fun offerAsNotification(uri: Uri) {
@@ -408,6 +423,9 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
     private fun canOpen(context: Context, uri: Uri, pkg: String): Boolean =
         context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg), 0) != null
+
+    private fun specificHandler(context: Context, uri: Uri, handlers: List<String>): String? =
+        handlers.firstOrNull { canOpen(context, uri, it) && !opensAnyLink(context, it) }
 
     private fun opensAnyLink(context: Context, pkg: String): Boolean =
         canOpen(context, Uri.parse("https://any.invalid/"), pkg)
