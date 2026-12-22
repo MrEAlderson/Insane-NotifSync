@@ -529,9 +529,7 @@ fun AndroidAutoOverlayView(
                             onNavigate(it.url)
                         },
                         onClear = onClearLocationHistory,
-                        onClose = { showHistory = false },
-                        onCloseClick = onCloseClick,
-                        reversed = headerReversed
+                        onClose = { showHistory = false }
                     )
                 }
 

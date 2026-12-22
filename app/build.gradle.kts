@@ -69,6 +69,7 @@ android {
             ownSigning?.let { signingConfig = it }
         }
         release {
+            ownSigning?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

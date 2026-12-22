@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Directions
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.outlined.Schedule
@@ -32,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,8 +65,6 @@ internal fun AndroidAutoLocationHistory(
     onPick: (LocationHistoryEntry) -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit,
-    onCloseClick: () -> Unit,
-    reversed: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = AutoColors
@@ -91,19 +85,21 @@ internal fun AndroidAutoLocationHistory(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        // Laid out like the other pages' headers (back, title, close), mirrored with them.
-        CompositionLocalProvider(LocalLayoutDirection provides if (reversed) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 0.dp, end = 0.dp, top = 2.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.TextPrimary, modifier = Modifier.size(26.dp))
-                }
-                Spacer(modifier = Modifier.width(4.dp))
+        // Only a back button, always on the left: the notification center behind it has the close button.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.TextPrimary, modifier = Modifier.size(26.dp))
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Recent places",
-                    color = colors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
+                    color = colors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (entries.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(10.dp))
@@ -113,32 +109,28 @@ internal fun AndroidAutoLocationHistory(
                         Text("${entries.size}", color = colors.TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                if (entries.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (confirmClear) colors.Accent else colors.ButtonBg)
-                            .clickable {
-                                if (confirmClear) {
-                                    confirmClear = false
-                                    onClear()
-                                } else confirmClear = true
-                            }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (confirmClear) "Tap to confirm" else "Clear all",
-                            color = if (confirmClear) colors.OnAccent else colors.TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                IconButton(onClick = onCloseClick, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.TextPrimary, modifier = Modifier.size(26.dp))
+            }
+            if (entries.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (confirmClear) colors.Accent else colors.ButtonBg)
+                        .clickable {
+                            if (confirmClear) {
+                                confirmClear = false
+                                onClear()
+                            } else confirmClear = true
+                        }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (confirmClear) "Tap to confirm" else "Clear all",
+                        color = if (confirmClear) colors.OnAccent else colors.TextPrimary,
+                        fontSize = 15.sp, fontWeight = FontWeight.Medium
+                    )
                 }
             }
         }
