@@ -14,11 +14,14 @@ object RootShell {
 
     @Volatile private var pausedUntil = 0L
 
-    /** The command's output. Throws IOException if there is no root, or no answer in time. */
-    fun run(command: String): String {
+    /**
+     * The command's output. Throws IOException if there is no root, or no answer in time (then
+     * caused by a TimeoutException; the command may still be running).
+     */
+    fun run(command: String, timeoutMs: Long = TIMEOUT_MS): String {
         if (SystemClock.elapsedRealtime() < pausedUntil) throw IOException("su didn't answer a moment ago")
         return try {
-            runCommand(listOf("su", "-c", command), TIMEOUT_MS)
+            runCommand(listOf("su", "-c", command), timeoutMs)
         } catch (e: TimeoutException) {
             pausedUntil = SystemClock.elapsedRealtime() + PAUSE_MS
             throw IOException("su didn't answer", e)

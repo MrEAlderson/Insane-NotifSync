@@ -78,6 +78,14 @@ class SettingsManager(private val context: Context) {
             prefs.edit().putString("auto_start", value.name).apply()
         }
 
+    /** Look for a newer release when the user opens the app; never in the background. */
+    var updateCheckOnOpen: Boolean
+        get() = prefs.getBoolean("update_check_on_open", true)
+        set(value) {
+            if (value == updateCheckOnOpen) return
+            prefs.edit().putBoolean("update_check_on_open", value).apply()
+        }
+
     /** The app's and the overlay's light or dark look. */
     val appThemeFlow by lazy { MutableStateFlow(appTheme) }
 

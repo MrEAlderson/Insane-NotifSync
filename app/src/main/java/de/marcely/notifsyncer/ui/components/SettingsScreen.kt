@@ -63,13 +63,16 @@ import de.marcely.notifsyncer.ui.components.settings.SettingsNavigationItem
 import de.marcely.notifsyncer.ui.components.settings.SettingsSubmenu
 import de.marcely.notifsyncer.ui.components.settings.SettingsSwitchItem
 import de.marcely.notifsyncer.ui.components.settings.ThemeSelector
+import de.marcely.notifsyncer.ui.components.settings.UpdateSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.WifiWhitelistUI
+import de.marcely.notifsyncer.update.UpdateViewModel
 
 @Composable
 fun SettingsScreen(
     autoMode: SettingsManager.AutoStartMode,
     ssidWhitelist: Set<String>,
     viewModel: MainViewModel,
+    updateViewModel: UpdateViewModel,
     currentSubmenu: SettingsSubmenu?,
     onOpenSubmenu: (SettingsSubmenu) -> Unit,
 ) {
@@ -438,6 +441,12 @@ fun SettingsScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     SettingsHeader("Backup")
                     BackupSettingsUI(viewModel)
+                }
+
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader("Updates")
+                    UpdateSettingsUI(updateViewModel)
                 }
             }
         }

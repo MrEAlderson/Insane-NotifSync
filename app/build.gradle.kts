@@ -14,6 +14,14 @@ plugins {
     alias(libs.plugins.refine) apply false
 }
 
+// The release workflow passes the release tag (see .github/workflows/build.yml). The update checker
+// compares this version with the tag of the latest release.
+val appVersion = providers.gradleProperty("appVersion").orNull?.removePrefix("v")?.ifBlank { null } ?: "1.0"
+
+// 1.2.3 -> 10203
+val appVersionCode = appVersion.substringBefore('-').split('.')
+    .let { parts -> (0..2).fold(0) { code, i -> code * 100 + (parts.getOrNull(i)?.toIntOrNull() ?: 0) } }
+
 android {
     namespace = "de.marcely.notifsyncer"
     // compileSdk only decides which APIs the build can see; device support comes from minSdk.
@@ -27,15 +35,16 @@ android {
         applicationId = "de.marcely.notifsyncer"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // The speech engine's native libraries are nearly all of the APK, once per processor type.
     // "arm" runs on every phone and headunit; "arm64" only on 64-bit ones, but is about 40 %
-    // smaller. "x86" is for the emulator.
+    // smaller. "x86" is for the emulator. The updater looks for the APK of the installed flavor by
+    // its name: a new flavor also has to be added to .github/workflows/build.yml.
     flavorDimensions += "abi"
     productFlavors {
         create("arm") {
@@ -50,6 +59,12 @@ android {
             dimension = "abi"
             ndk { abiFilters += "x86_64" }
         }
+    }
+
+    lint {
+        // Would run once per flavor in a release build. The build workflow runs it instead, once:
+        // gradlew lintArmDebug
+        checkReleaseBuilds = false
     }
 
     testOptions {
@@ -74,7 +89,7 @@ android {
             ownSigning?.let { signingConfig = it }
         }
         release {
-            ownSigning?.let { signingConfig = it }
+            signingConfig = ownSigning ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -154,6 +169,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     compileOnly(libs.libxposed.api)

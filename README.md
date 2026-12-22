@@ -46,7 +46,7 @@ Works between any two Android devices, directly over Wi-Fi or a hotspot.
 * Music gets quieter or pauses while a message is read
 
 ### Destination sharing
-* Look up a place on your phone, share it with this app, and navigation starts on your headunit
+* Look up a place on your phone, share it with this app, and it opens on your headunit. Then just tap Start
 * Not in the car yet? It waits until both devices are connected (20 minutes by default)
 * Optionally keeps a list of recent places, so that you can go there again
 * Works with Google Maps (more can be added on request)
@@ -67,7 +67,19 @@ Works between any two Android devices, directly over Wi-Fi or a hotspot.
 * Both in the same Wi-Fi, or one connected to the other's hotspot
 
 ## Setup
-1. Install the [latest release](https://github.com/MrEAlderson/Insane-NotifSync/releases) on both devices
+1. Install the [latest release](https://github.com/MrEAlderson/Insane-NotifSync/releases/latest) on both devices. **FYT / DUDU headunit? Always take the `arm` file**
 2. Tap **Pair Device** on both, and check that they show the same code
 3. On the headunit, turn on **Settings > Notifications Overlay**
 4. Optional: turn on **Settings > Destination Sharing** on both
+
+### Which file?
+| File | For |
+| --- | --- |
+| `arm` | **FYT / DUDU headunits**, and every other phone or headunit. Take this one if you're not sure |
+| `arm64` | Only 64-bit devices, such as phones from the last few years. Smaller download |
+| `x86` | Only emulators on a PC |
+
+Your two devices can use different files.
+
+### Updates
+The app tells you about new versions when you open it, and installs them for you. It picks the right file by itself. You can turn this off under **Settings > Updates**.

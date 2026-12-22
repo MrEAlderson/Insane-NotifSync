@@ -27,10 +27,12 @@ import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.components.*
 import de.marcely.notifsyncer.ui.components.settings.SettingsSubmenu
+import de.marcely.notifsyncer.update.UpdateViewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val appListViewModel: AppListViewModel by viewModels()
+    private val updateViewModel: UpdateViewModel by viewModels { UpdateViewModel.Factory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
                         MainScreen(
                             viewModel = viewModel,
                             appListViewModel = appListViewModel,
+                            updateViewModel = updateViewModel,
                             onOpenSettings = {
                                 try {
                                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -69,8 +72,17 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    UpdateDialog(updateViewModel)
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Only when the user opened the app from a launcher, not when something else brought it up.
+        if (intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            updateViewModel.checkOnOpen()
         }
     }
 }
@@ -81,7 +93,12 @@ private const val TAB_SETTINGS = 2
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onOpenSettings: () -> Unit) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    appListViewModel: AppListViewModel,
+    updateViewModel: UpdateViewModel,
+    onOpenSettings: () -> Unit,
+) {
     val context = LocalContext.current
     val status by viewModel.connectionStatus.collectAsStateWithLifecycle()
     val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
@@ -155,6 +172,7 @@ fun MainScreen(viewModel: MainViewModel, appListViewModel: AppListViewModel, onO
                     autoMode = autoMode,
                     ssidWhitelist = ssidWhitelist,
                     viewModel = viewModel,
+                    updateViewModel = updateViewModel,
                     currentSubmenu = openSubmenu,
                     onOpenSubmenu = { settingsSubmenu = it },
                 )

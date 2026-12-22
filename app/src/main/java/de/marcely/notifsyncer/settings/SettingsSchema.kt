@@ -25,7 +25,8 @@ internal object SettingsSchema {
             "overlay_include_local", "overlay_replace_text_with_voice", "overlay_show_images",
             "overlay_simple_notif_center", "overlay_sound_enabled", "overlay_swipe_to_close",
             "overlay_tap_to_expand", "overlay_tts_detect_language", "show_notif", "show_notifications",
-            "stealth_mode", "stop_search_when_away", "swipe_sync", "sync_all"
+            "stealth_mode", "stop_search_when_away", "swipe_sync", "sync_all",
+            "update_check_on_open"
         )) put(key, Bool)
         for (key in listOf(
             "assistant_actions_trusted_cert", "auto_start", "destination_sharing_direction",
