@@ -48,6 +48,10 @@ class XposedInit : XposedModule() {
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
+        if (!StealthMode.IS_AVAILABLE) {
+            logMsg(Log.INFO, "[SystemServerStarting]: Stealth mode is not available, hooking nothing")
+            return
+        }
         logMsg(
             Log.INFO,
             "[SystemServerStarting]: Initializing Xposed hooks..."

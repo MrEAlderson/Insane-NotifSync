@@ -36,9 +36,5 @@ data class AppBranding(
             cache.put(pkg, branding)
             return branding
         }
-
-        fun clearCache() {
-            cache.evictAll()
-        }
     }
 }

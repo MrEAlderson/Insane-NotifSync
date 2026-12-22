@@ -24,7 +24,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val connectionStatus = app.connectionManager.connectionStatus
     val connectedPeers = app.connectionManager.connectedPeers
-    val incomingEvents = app.connectionManager.incomingEvents
     val discoveredPairingPeers = app.connectionManager.discoveredPairingPeers
 
     val localIpAddress: StateFlow<String> = app.syncController.localIpAddress
@@ -301,13 +300,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshJobs = mutableMapOf<String, Job>()
 
     init {
-        refreshAuthorizedDevices()
         redownloadSpeechModelAfterImport()
 
         // Covers every change, including ones made by the peer (Deauthorize, SyncSettings) or
         // while the engine is being torn down, when engine events no longer reach us.
         viewModelScope.launch {
-            app.securityManager.devicesVersion.drop(1).collect {
+            app.securityManager.devicesVersion.collect {
                 refreshAuthorizedDevices()
             }
         }
@@ -325,7 +323,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshAuthorizedDevices() {
-        _authorizedDevices.value = app.securityManager.getAuthorizedDevices()
+        // Without waiting for them: once they are loaded, devicesVersion brings us here again.
+        _authorizedDevices.value = app.securityManager.knownDevices()
         app.destinationSharingManager.updateShortcuts()
     }
 
@@ -477,10 +476,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.connectionManager.stop()
     }
 
-    fun performAction(packageName: String, notificationId: Int, actionIndex: Int, text: String?) {
-        app.connectionManager.sendEvent(NetPacket.NotificationActionRequest(packageName, notificationId, actionIndex, text))
-    }
-
     fun acceptPairing(request: NetPacket.PairingRequest) {
         viewModelScope.launch {
             app.connectionManager.acceptPairing(request)
@@ -522,14 +517,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeDevice(deviceId: String) {
-        viewModelScope.launch {
+        // Not in the view model's scope: closing the app right after must not undo it.
+        app.connectionManagerScope.launch {
             if (app.connectionManager.currentPeerId == deviceId) {
                 app.connectionManager.sendDeauthorize()
                 delay(300.milliseconds)
                 app.connectionManager.disconnect()
             }
             app.connectionManager.userClosedPeers.remove(deviceId)
-            app.securityManager.removeDevice(deviceId)
+            // Encrypts and stores the pairings: not on the main thread.
+            withContext(Dispatchers.IO) { app.securityManager.removeDevice(deviceId) }
 
             refreshJobs[deviceId]?.cancel()
             refreshJobs.remove(deviceId)
@@ -546,13 +543,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleDeviceSync(deviceId: String) {
         val device = _authorizedDevices.value.find { it.id == deviceId } ?: return
         val newState = !device.isSyncEnabled
-        app.securityManager.setDeviceSyncEnabled(deviceId, newState)
+        app.connectionManagerScope.launch {
+            withContext(Dispatchers.IO) { app.securityManager.setDeviceSyncEnabled(deviceId, newState) }
 
-        if (app.connectionManager.currentPeerId == deviceId) {
-            app.connectionManager.sendEvent(NetPacket.SyncSettings(newState, app.settingsManager.swipeSyncEnabled))
+            if (app.connectionManager.currentPeerId == deviceId) {
+                app.connectionManager.sendEvent(NetPacket.SyncSettings(newState, app.settingsManager.swipeSyncEnabled))
+            }
+
+            refreshAuthorizedDevices()
         }
-
-        refreshAuthorizedDevices()
     }
 
     fun toggleAppWhitelist(packageName: String) {
@@ -849,5 +848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun retryConnection() {
         app.connectionManager.stop()
         app.connectionManager.start()
+        // The new engine doesn't know that the pairing screen is open.
+        if (_isPairingDialogOpen.value) app.connectionManager.startPairingDiscovery()
     }
 }

@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -317,11 +318,8 @@ fun AndroidAutoNotificationCard(
 
     voice.languages = speechLanguages
     voice.recipient = headline
-    voice.onSend = { text ->
-        // Shown in the history right away; marks it read here without clearing the app's notification.
-        manager.recordSentReply(item, text)
-        replyAction?.onPerform(text)
-    }
+    // Shown in the history right away; marks it read here without clearing the app's notification.
+    voice.onSend = { text -> replyAction != null && manager.sendReply(item, replyAction, text) }
     voice.onFinished = { sent ->
         // After Play without a reply: mark read like Android Auto (a reply already did it).
         if (!sent && voiceFromPlay) markRead()
@@ -427,7 +425,11 @@ fun AndroidAutoNotificationCard(
     fun sendTypedReply() {
         val text = replyText
         if (text.isBlank()) return
-        voice.onSend(text)
+        if (!voice.onSend(text)) {
+            // The text stays, to try again.
+            Toast.makeText(context, "Not sent: the device isn't connected", Toast.LENGTH_LONG).show()
+            return
+        }
         replyText = ""
         isTypingReply = false
         onInputFocusChanged(false)
@@ -878,7 +880,11 @@ fun AndroidAutoNotificationCard(
                 ) {
                     extraActions.forEach { action ->
                         Button(
-                            onClick = { action.onPerform(null) },
+                            onClick = {
+                                if (!action.onPerform(null)) {
+                                    Toast.makeText(context, "That didn't work. Is the device still connected?", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = colors.ButtonBg,
                                 contentColor = colors.TextBody

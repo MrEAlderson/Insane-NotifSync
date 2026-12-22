@@ -26,6 +26,16 @@ class SettingsManager(private val context: Context) {
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        .also(::removeUnreadable)
+
+    /** Before anything is read: a value of a wrong type would crash the app at every start. */
+    private fun removeUnreadable(prefs: SharedPreferences) {
+        val bad = prefs.all.filter { (key, value) -> SettingsSchema.isUnreadable(key, value) }.keys
+        if (bad.isEmpty()) return
+        android.util.Log.w("SettingsManager", "Resetting settings of a wrong type: $bad")
+        prefs.edit { bad.forEach { remove(it) } }
+    }
+
     
     private val _settingsChanged = MutableSharedFlow<Unit>(replay = 1, extraBufferCapacity = 64)
     val settingsChanged = _settingsChanged.asSharedFlow()
@@ -109,9 +119,9 @@ class SettingsManager(private val context: Context) {
         }
 
     var stealthModeEnabled: Boolean
-        get() = false
-        set(_) {
-            prefs.edit(commit = true) { putBoolean("stealth_mode", false) }
+        get() = de.marcely.notifsyncer.xposed.StealthMode.IS_AVAILABLE && prefs.getBoolean("stealth_mode", false)
+        set(value) {
+            prefs.edit { putBoolean("stealth_mode", value && de.marcely.notifsyncer.xposed.StealthMode.IS_AVAILABLE) }
             _settingsChanged.tryEmit(Unit)
         }
 
@@ -308,6 +318,7 @@ class SettingsManager(private val context: Context) {
     /**
      * Replaces all settings with those in [json] (from [exportJson]) and returns how many were
      * read. Written synchronously; the caller restarts the app so every part picks them up.
+     * Leaves out what isn't a setting of this version, or not a possible value for it.
      * Throws IllegalArgumentException if it isn't such a file.
      */
     fun importJson(json: String): Int {
@@ -318,28 +329,39 @@ class SettingsManager(private val context: Context) {
         }
         if (root.optString("format") != EXPORT_FORMAT) throw IllegalArgumentException("Not a settings file of this app")
         val values = root.optJSONObject("settings") ?: throw IllegalArgumentException("The file contains no settings")
-        val editor = prefs.edit().clear()
-        var count = 0
+        val accepted = LinkedHashMap<String, Any>()
         for (key in values.keys()) {
             val entry = values.optJSONObject(key) ?: continue
-            when (entry.optString("type")) {
-                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
-                "int" -> editor.putInt(key, entry.getInt("value"))
-                "long" -> editor.putLong(key, entry.getLong("value"))
-                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
-                "string" -> editor.putString(key, entry.getString("value"))
-                "stringSet" -> {
-                    val array = entry.getJSONArray("value")
-                    editor.putStringSet(key, (0 until array.length()).mapTo(HashSet()) { array.getString(it) })
+            val value: Any? = try {
+                when (entry.optString("type")) {
+                    "boolean" -> entry.getBoolean("value")
+                    "int" -> entry.getInt("value")
+                    "float" -> entry.getDouble("value").toFloat()
+                    "string" -> entry.getString("value")
+                    "stringSet" -> entry.getJSONArray("value").let { a -> (0 until a.length()).mapTo(HashSet()) { a.getString(it) } }
+                    else -> null
                 }
-                else -> continue
+            } catch (_: org.json.JSONException) {
+                null
             }
-            count++
+            SettingsSchema.accept(key, value)?.let { accepted[key] = it }
+        }
+        if (accepted.isEmpty()) throw IllegalArgumentException("The file contains no settings")
+
+        val editor = prefs.edit().clear()
+        for ((key, value) in accepted) {
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+                is Set<*> -> editor.putStringSet(key, value.mapTo(HashSet()) { it.toString() })
+            }
         }
         editor.commit()
         // The speech model isn't in the backup: fetch it once the app runs with these settings.
         importState.edit().putBoolean("redownload_speech_model", true).commit()
-        return count
+        return accepted.size
     }
 
     /** Kept apart from the settings, so it's neither exported nor replaced by an import. */

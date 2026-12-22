@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.util.LruCache
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.notification.NotificationImages
@@ -22,10 +24,10 @@ import de.marcely.notifsyncer.network.notification.SerializedBundle
 import de.marcely.notifsyncer.network.notification.SerializedNotificationAction
 import de.marcely.notifsyncer.sync.MessengerSyncService
 import de.marcely.notifsyncer.utils.Utils
-import kotlinx.coroutines.CoroutineScope
+import de.marcely.notifsyncer.utils.supervisedScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,11 +46,11 @@ private fun <T> NotificationPropsContainer.getProp(property: NotificationPropert
 private data class ParsedPerson(val name: String?, val key: String?, val avatar: Bitmap?)
 
 class NotificationOverlayManager(private val context: Context) {
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val scope = supervisedScope("NotificationOverlayManager", Dispatchers.Default)
     private val app = context.applicationContext as MessengerApp
 
     private val appNameCache = ConcurrentHashMap<String, String>()
-    private val appIconCache = ConcurrentHashMap<String, Drawable>()
+    private val appIconCache = LruCache<String, Drawable>(60)
 
     private val _rawNotifications = MutableStateFlow<Map<String, OverlayNotificationItem>>(emptyMap())
     val rawNotifications: StateFlow<Map<String, OverlayNotificationItem>> = _rawNotifications
@@ -130,7 +132,14 @@ class NotificationOverlayManager(private val context: Context) {
         _pendingDismissals
     ) { notifications, includeLocal, contentTypes, pending ->
         val hiddenKeys = pending.mapTo(HashSet()) { it.key }
-        filterNotifications(notifications.values.filter { it.key !in hiddenKeys }, includeLocal, contentTypes)
+        val candidates = notifications.values.filter { it.key !in hiddenKeys }
+        try {
+            filterNotifications(candidates, includeLocal, contentTypes)
+        } catch (e: Exception) {
+            // Thrown further, the notification center would never change again.
+            Log.e("NotificationOverlayManager", "Failed to filter the notifications", e)
+            candidates.filter { it.isRemote || includeLocal }.sortedByDescending { it.postTime }
+        }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val unseenCount: StateFlow<Int> = combine(
@@ -263,11 +272,19 @@ class NotificationOverlayManager(private val context: Context) {
         return extras.getBoolean(de.marcely.notifsyncer.sync.MirrorRenderer.EXTRA_IS_MIRRORED, false)
     }
 
+    /** Asked for from many places at once: one check after another, and one for all that wait. */
+    private val checkRequests = Channel<Unit>(Channel.CONFLATED)
+
     fun checkConsistency() {
-        scope.launch(Dispatchers.Default) {
-            performConsistencyCheck()
-        }
+        checkRequests.trySend(Unit)
     }
+
+    /**
+     * Held while local notifications are read and put in, from the look at the system's list until
+     * the last one: otherwise one removed or updated meanwhile would come back as it was. Never
+     * taken on the main thread, nor while holding this manager's own lock.
+     */
+    private val localUpdates = Any()
 
     // Not @Synchronized: the activeNotifications binder call and per-item bitmap work must not run
     // under the lock that UI calls on Main (setOverlayOpen, markAllAsSeen) also need. Only the
@@ -278,7 +295,7 @@ class NotificationOverlayManager(private val context: Context) {
 
         if (includeLocal) {
             if (service != null) {
-                try {
+                try { synchronized(localUpdates) {
                     val snapshotTime = System.currentTimeMillis()
                     val activeLocal = service.activeNotifications
                     if (activeLocal != null) {
@@ -314,7 +331,7 @@ class NotificationOverlayManager(private val context: Context) {
                             }
                         }
                     }
-                } catch (e: Exception) {
+                } } catch (e: Exception) {
                     Log.e("NotificationOverlayManager", "Error checking active local notification consistency", e)
                     requestListenerRebind()
                 }
@@ -393,6 +410,17 @@ class NotificationOverlayManager(private val context: Context) {
     private var connectedSince = 0L
 
     init {
+        scope.launch {
+            for (request in checkRequests) {
+                try {
+                    performConsistencyCheck()
+                } catch (e: Exception) {
+                    Log.e("NotificationOverlayManager", "Consistency check failed", e)
+                } catch (e: LinkageError) {
+                    Log.e("NotificationOverlayManager", "Consistency check failed", e)
+                }
+            }
+        }
         scope.launch {
             var previous: ConnectionStatus? = null
             app.connectionManager.connectionStatus.collect { status ->
@@ -562,11 +590,82 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     /**
+     * Sends [text] through [action] of [item]. False if it couldn't be sent: then nothing is
+     * recorded, and the user has to be told. True means it is on its way; should the other device
+     * fail to deliver it, [onActionResult] tells the user.
+     */
+    fun sendReply(item: OverlayNotificationItem, action: OverlayNotificationAction, text: String): Boolean {
+        val conversationKey = item.getConversationKey()
+        // Before sending: the messenger may clear its notification right away, and the card has to
+        // stay then (see removeOrRetain).
+        val before = lastOverlayActionAt.put(conversationKey, System.currentTimeMillis())
+        val isSent = try {
+            action.onPerform(text)
+        } catch (e: Exception) {
+            Log.e("NotificationOverlayManager", "Failed to send a reply", e)
+            false
+        }
+        if (!isSent) {
+            if (before != null) lastOverlayActionAt[conversationKey] = before else lastOverlayActionAt.remove(conversationKey)
+            return false
+        }
+        recordSentReply(item, text)
+        return true
+    }
+
+    private class PendingReply(val text: String, val sentAt: Long)
+
+    /** Replies the other device hasn't confirmed yet, by request ID. */
+    private val pendingReplies = ConcurrentHashMap<Long, PendingReply>()
+    private val lastRequestId = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+
+    /** Presses a button of a remote notification, or replies with [replyText]. False if it isn't connected. */
+    private fun performRemoteAction(pkgName: String, notificationId: Int, index: Int, replyText: String?): Boolean {
+        val wantsResult = replyText != null && app.connectionManager.peerSupports(ConnectionManager.FEATURE_ACTION_RESULT)
+        val requestId = if (wantsResult) lastRequestId.incrementAndGet() else 0L
+        if (replyText != null && wantsResult) pendingReplies[requestId] = PendingReply(replyText, System.currentTimeMillis())
+        val isSent = app.connectionManager.sendEvent(
+            NetPacket.NotificationActionRequest(pkgName, notificationId, index, replyText, requestId = requestId)
+        )
+        if (!isSent) {
+            pendingReplies.remove(requestId)
+        } else if (wantsResult) {
+            scope.launch {
+                delay(REPLY_RESULT_WAIT_MS)
+                if (pendingReplies.remove(requestId) != null) {
+                    tellUser("No confirmation from the other device that your reply was sent")
+                }
+            }
+        }
+        return isSent
+    }
+
+    /** The other device answered whether it could send a reply. */
+    fun onActionResult(result: NetPacket.NotificationActionResult) {
+        val reply = pendingReplies.remove(result.requestId) ?: return
+        if (result.success) return
+        synchronized(this) {
+            // It isn't part of the conversation after all.
+            _sentReplies.value = _sentReplies.value.mapValues { (_, replies) ->
+                val index = replies.indexOfLast { it.text == reply.text && it.timestamp >= reply.sentAt }
+                if (index < 0) replies else replies.filterIndexed { i, _ -> i != index }
+            }
+        }
+        tellUser("Your reply couldn't be sent: the conversation is gone from the other device")
+    }
+
+    private fun tellUser(message: String) {
+        scope.launch(Dispatchers.Main) {
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /**
      * Records a reply sent from the overlay: it is shown in the conversation's history, the
      * conversation counts as read here, and it is kept even if the app removes its notification.
      * The app's own mark-as-read is not used: messengers clear their notification with it.
      */
-    fun recordSentReply(item: OverlayNotificationItem, text: String) {
+    private fun recordSentReply(item: OverlayNotificationItem, text: String) {
         val conversationKey = item.getConversationKey()
         val now = System.currentTimeMillis()
         lastReplyAt[conversationKey] = now
@@ -586,6 +685,13 @@ class NotificationOverlayManager(private val context: Context) {
             _sentReplies.value = updated
         }
         markAsRead(item, notifySource = false)
+    }
+
+    /** Drops the times of replies and actions that no longer make a difference. */
+    private fun forgetOldActions() {
+        val now = System.currentTimeMillis()
+        lastOverlayActionAt.values.removeAll { it < now - selfCausedRemovalWindowMs }
+        lastReplyAt.values.removeAll { it < now - replyRetentionMs }
     }
 
     /** The overlay just replied to or marked this conversation read in the source app. */
@@ -619,9 +725,19 @@ class NotificationOverlayManager(private val context: Context) {
      */
     fun markAsRead(item: OverlayNotificationItem, notifySource: Boolean = true) {
         synchronized(this) {
+            // The app runs for weeks: only the latest marks are kept, or those still needed.
             val marks = _readMarks.value.toMutableMap()
+            marks.remove(item.getConversationKey())
             marks[item.getConversationKey()] = item.getLatestIncomingTime()
+            if (marks.size > MAX_READ_MARKS) {
+                val shown = _rawNotifications.value.values.mapTo(HashSet()) { it.getConversationKey() }
+                for (key in marks.keys.toList()) {
+                    if (marks.size <= MAX_READ_MARKS) break
+                    if (key !in shown && key != item.getConversationKey()) marks.remove(key)
+                }
+            }
             _readMarks.value = marks
+            forgetOldActions()
 
             val unseen = _unseenKeys.value
             val conversationKey = item.getConversationKey()
@@ -635,7 +751,7 @@ class NotificationOverlayManager(private val context: Context) {
             // The messenger usually clears its notification now; the card must stay (see removeOrRetain).
             lastOverlayActionAt[item.getConversationKey()] = System.currentTimeMillis()
             try {
-                markAsRead.onPerform(null)
+                if (!markAsRead.onPerform(null)) Log.w("NotificationOverlayManager", "Couldn't mark it as read in the app")
             } catch (e: Exception) {
                 Log.e("NotificationOverlayManager", "Failed to perform mark-as-read action", e)
             }
@@ -837,7 +953,12 @@ class NotificationOverlayManager(private val context: Context) {
      * check); only live arrivals may pop up a heads-up.
      */
     @Suppress("DEPRECATION")
-    fun onLocalNotificationPosted(sbn: StatusBarNotification, isLive: Boolean = true) {
+    fun onLocalNotificationPosted(sbn: StatusBarNotification, isLive: Boolean = true) = synchronized(localUpdates) {
+        putLocalNotification(sbn, isLive)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun putLocalNotification(sbn: StatusBarNotification, isLive: Boolean) {
         if (!app.settingsManager.overlayIncludeLocalDevice) return
         if (isFromShowNotificationsFeature(sbn)) return
         // Android's own status notifications (USB, "app is displaying over other apps", ...) and
@@ -963,8 +1084,10 @@ class NotificationOverlayManager(private val context: Context) {
         commitItem(key, item, allowHeadsUp = isLive)
     }
 
+    fun onLocalNotificationRemoved(sbnKey: String) = synchronized(localUpdates) { removeLocalNotification(sbnKey) }
+
     @Synchronized
-    fun onLocalNotificationRemoved(sbnKey: String) {
+    private fun removeLocalNotification(sbnKey: String) {
         val key = "local_${sbnKey}"
         removeOrRetain(key)
         val entry = _rawNotifications.value.entries.find { it.value.sbn?.key == sbnKey && !it.value.isRetained }
@@ -1001,16 +1124,7 @@ class NotificationOverlayManager(private val context: Context) {
                     title = action.title,
                     isReply = isReply,
                     semanticAction = action.semanticAction,
-                    onPerform = { replyText ->
-                        app.connectionManager.sendEvent(
-                            NetPacket.NotificationActionRequest(
-                                state.branding.pkgName,
-                                state.id,
-                                index,
-                                replyText
-                            )
-                        )
-                    }
+                    onPerform = { replyText -> performRemoteAction(state.branding.pkgName, state.id, index, replyText) }
                 )
             )
         }
@@ -1214,7 +1328,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
     }
 
-    private fun executeLocalAction(sbn: StatusBarNotification, action: Notification.Action, replyText: String?) {
+    private fun executeLocalAction(sbn: StatusBarNotification, action: Notification.Action, replyText: String?): Boolean {
         try {
             if (!replyText.isNullOrBlank() && action.remoteInputs != null) {
                 val remoteInput = action.remoteInputs.find { it.resultKey != null }
@@ -1223,12 +1337,14 @@ class NotificationOverlayManager(private val context: Context) {
                     val intent = Intent()
                     android.app.RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
                     action.actionIntent.send(context, 0, intent)
-                    return
+                    return true
                 }
             }
             action.actionIntent.send()
+            return true
         } catch (e: Exception) {
             Log.e("NotificationOverlayManager", "Failed to execute local action", e)
+            return false
         }
     }
 
@@ -1298,6 +1414,10 @@ class NotificationOverlayManager(private val context: Context) {
     // Static so they exist before the eager stateIn flows above can call into the filter code
     // from another thread, and are built once instead of on every call.
     private companion object {
+        /** How long the other device gets to say whether it sent a reply. */
+        const val REPLY_RESULT_WAIT_MS = 15_000L
+        const val MAX_READ_MARKS = 200
+
         /** Used by [normalizedForMatch], which runs in nested loops on every notification change. */
         val whitespaceRun = Regex("\\s+")
 
@@ -1330,12 +1450,11 @@ class NotificationOverlayManager(private val context: Context) {
     }
 
     private fun getAppIcon(packageName: String): Drawable? {
-        val cached = appIconCache[packageName]
-        if (cached != null) return cached
+        appIconCache.get(packageName)?.let { return it }
 
         return try {
             val icon = context.packageManager.getApplicationIcon(packageName)
-            appIconCache[packageName] = icon
+            appIconCache.put(packageName, icon)
             icon
         } catch (_: Exception) {
             null

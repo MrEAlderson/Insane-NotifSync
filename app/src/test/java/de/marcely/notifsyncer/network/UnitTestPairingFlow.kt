@@ -56,8 +56,7 @@ class UnitTestPairingFlow {
         val responseEvent: NetPacket = NetPacket.PairingResponse(
             accepted = true,
             deviceId = "dev_server_789",
-            deviceName = "Server Phone",
-            publicKey = "DEF456UVW"
+            deviceName = "Server Phone"
         )
 
         val bytes = protobuf.encodeToByteArray<NetPacket>(responseEvent)
@@ -68,6 +67,5 @@ class UnitTestPairingFlow {
         assertTrue(resp.accepted)
         assertEquals("dev_server_789", resp.deviceId)
         assertEquals("Server Phone", resp.deviceName)
-        assertEquals("DEF456UVW", resp.publicKey)
     }
 }

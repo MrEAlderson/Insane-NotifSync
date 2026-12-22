@@ -4,7 +4,6 @@ import de.marcely.notifsyncer.network.notification.AppBranding
 import de.marcely.notifsyncer.network.notification.NotificationPropDelta
 import de.marcely.notifsyncer.network.notification.NotificationPropValue
 import de.marcely.notifsyncer.network.notification.NotificationProperty
-import de.marcely.notifsyncer.security.EncryptedData
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 
@@ -135,7 +134,22 @@ sealed class NetPacket {
          * Only this exact notification (or its remembered reply action) may be used, never another
          * one of the app. Only sent to peers with [ConnectionManager.FEATURE_CAR_RECENT_REPLIES].
          */
-        val fromRecent: Boolean = false
+        val fromRecent: Boolean = false,
+        /**
+         * For the [NotificationActionResult], 0 if none is wanted. Only sent to peers with
+         * [ConnectionManager.FEATURE_ACTION_RESULT].
+         */
+        val requestId: Long = 0L
+    ) : NetPacket()
+
+    /**
+     * Whether a [NotificationActionRequest] could be carried out. Feature-gated by
+     * [ConnectionManager.FEATURE_ACTION_RESULT].
+     */
+    @Serializable
+    data class NotificationActionResult(
+        val requestId: Long,
+        val success: Boolean
     ) : NetPacket()
 
     @Serializable
@@ -156,8 +170,7 @@ sealed class NetPacket {
     data class PairingResponse(
         val accepted: Boolean,
         val deviceId: String,
-        val deviceName: String,
-        val publicKey: String? = null
+        val deviceName: String
     ) : NetPacket() {
         override fun isProtocolEvent(): Boolean = true
     }
@@ -194,27 +207,24 @@ sealed class NetPacket {
     }
 
     @Serializable
-    data class AuthVerified(
-        val signature: String
-    ) : NetPacket()
-
-    @Serializable
     data class SyncSettings(
         val isEnabled: Boolean,
         val swipeSyncEnabled: Boolean = false
     ) : NetPacket()
 
+    /** Any other packet, encrypted for this one connection. */
     @Serializable
-    data class SecureWrapper(
-        val data: EncryptedData
+    class SecureWrapper(
+        /** Counts up with each packet, so that none can be sent a second time. */
+        val number: Long,
+        val data: ByteArray
     ) : NetPacket() {
         override fun isProtocolEvent(): Boolean = true
     }
 
+    /** The sender removed the pairing. Only valid encrypted: else anybody could end one. */
     @Serializable
-    object Deauthorize : NetPacket() {
-        override fun isProtocolEvent(): Boolean = true
-    }
+    object Deauthorize : NetPacket()
 
     @Serializable
     data class NotAuthorized(

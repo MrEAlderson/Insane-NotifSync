@@ -248,12 +248,7 @@ class MultilingualGoogleEngine(
                 var gapStart = -1
                 var allZero = true
                 while (capturing && !dead) {
-                    var filled = 0
-                    while (filled < WINDOW) {
-                        val n = record.read(frame, filled, WINDOW - filled)
-                        if (n < 0) throw IllegalStateException("AudioRecord.read returned $n")
-                        filled += n
-                    }
+                    if (!record.readWindow(frame) { capturing && !dead }) break
                     val at = size
                     if (at + WINDOW * 2 > audio.size) break
                     val deaf = endpointer.windows < deafWindows
@@ -302,7 +297,8 @@ class MultilingualGoogleEngine(
                     if (event == Endpointer.Event.SpeechEnded || event == Endpointer.Event.NoSpeech) break
                 }
                 ui.post { if (!dead) stopLive() }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Errors too (a native library that doesn't load): uncaught they would end the app.
                 Log.e(TAG, "Recording failed", e)
                 ui.post { useFallback(this) }
             } finally {

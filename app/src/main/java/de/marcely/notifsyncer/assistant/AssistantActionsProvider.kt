@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
@@ -30,6 +31,11 @@ class AssistantActionsProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         val app = ctx.applicationContext as? MessengerApp ?: return null
+        // This call may be what started the app.
+        if (Looper.myLooper() != Looper.getMainLooper() && !app.awaitReady(READY_WAIT_MS)) {
+            Log.w(TAG, "Called before the app was ready")
+            return null
+        }
         // Anyone else: as if there were nothing here.
         if (!fromDriveByAuto(ctx)) throw SecurityException("Only DriveBy-Auto may hand over assistant actions")
         return when (method) {
@@ -118,6 +124,7 @@ class AssistantActionsProvider : ContentProvider() {
 
     companion object {
         private const val TAG = "AssistantActions"
+        private const val READY_WAIT_MS = 10_000L
         const val DRIVE_BY_AUTO = "de.marcely.testauto"
         private const val METHOD_STATUS = "status"
         private const val METHOD_RUN = "run"

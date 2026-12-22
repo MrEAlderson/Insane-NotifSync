@@ -36,11 +36,26 @@ internal class PairingStore(context: Context) {
     companion object {
         const val PREFS_NAME = "secure_pairing_store"
         private const val KEY_BLOB = "blob"
+        /** Pairings that couldn't be read, see [setAside]. */
+        private const val KEY_SET_ASIDE = "blob_set_aside"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "notifsyncer_pairing_store_key"
         private const val GCM_TAG_BITS = 128
         private const val TAG = "PairingStore"
+
+        /**
+         * Whether [e] says that the data is damaged or its key is gone, rather than that the
+         * Keystore just didn't answer (which it reports with many other exceptions).
+         */
+        fun isDamaged(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+            it is javax.crypto.AEADBadTagException || it is KeyLostException ||
+                it is android.security.keystore.KeyPermanentlyInvalidatedException ||
+                // Not what we wrote (SerializationException is one of these).
+                it is IllegalArgumentException
+        }
     }
+
+    class KeyLostException : Exception("The pairing store's key is gone")
 
     @Serializable
     data class Device(
@@ -71,10 +86,7 @@ internal class PairingStore(context: Context) {
      */
     fun load(): LinkedHashMap<String, Device> {
         val blob = prefs.getString(KEY_BLOB, null)
-        if (blob != null) {
-            val snapshot = protobuf.decodeFromByteArray<Snapshot>(decrypt(Base64.decode(blob, Base64.NO_WRAP)))
-            return snapshot.devices.associateByTo(LinkedHashMap()) { it.id }
-        }
+        if (blob != null) return decode(blob).ifEmpty { restoreSetAside() ?: LinkedHashMap() }
 
         val legacy = LegacyPairingReader(appContext)
         if (!legacy.exists()) return LinkedHashMap()
@@ -87,21 +99,54 @@ internal class PairingStore(context: Context) {
         return migrated
     }
 
+    private fun decode(blob: String): LinkedHashMap<String, Device> =
+        protobuf.decodeFromByteArray<Snapshot>(decrypt(Base64.decode(blob, Base64.NO_WRAP)))
+            .devices.associateByTo(LinkedHashMap()) { it.id }
+
+    private fun encode(devices: Collection<Device>): String =
+        Base64.encodeToString(encrypt(protobuf.encodeToByteArray(Snapshot(devices.toList()))), Base64.NO_WRAP)
+
     fun save(devices: Map<String, Device>, synchronous: Boolean = false) {
-        val bytes = protobuf.encodeToByteArray(Snapshot(devices.values.toList()))
-        val blob = Base64.encodeToString(encrypt(bytes), Base64.NO_WRAP)
-        prefs.edit(commit = synchronous) { putString(KEY_BLOB, blob) }
+        val blob = encode(devices.values)
+        prefs.edit(commit = synchronous) {
+            putString(KEY_BLOB, blob)
+            // The user has decided on the pairings since: old ones must not come back.
+            remove(KEY_SET_ASIDE)
+        }
     }
 
-    /** Deletes this store and any legacy data (used when the data is unrecoverable). */
-    fun wipe() {
-        clearAndDelete(appContext, PREFS_NAME)
-        try { LegacyPairingReader(appContext).delete() } catch (_: Exception) {}
+    /**
+     * Starts anew without the stored pairings, which can't be read. They are kept and tried once
+     * more at the next start of the app, unless the user has paired a device by then.
+     */
+    fun setAside() {
+        val empty = encode(emptyList())
+        val unreadable = prefs.getString(KEY_BLOB, null)
+        prefs.edit(commit = true) {
+            putString(KEY_BLOB, empty)
+            if (unreadable != null) putString(KEY_SET_ASIDE, unreadable)
+        }
     }
+
+    private fun restoreSetAside(): LinkedHashMap<String, Device>? {
+        val blob = prefs.getString(KEY_SET_ASIDE, null) ?: return null
+        val devices = try {
+            decode(blob)
+        } catch (e: Exception) {
+            Log.w(TAG, "The pairings set aside still can't be read", e)
+            return null
+        }
+        Log.i(TAG, "Restored ${devices.size} pairing(s) set aside earlier")
+        save(devices, synchronous = true)
+        return devices
+    }
+
+    /** Null only if there is no such key; throws if the Keystore can't tell. */
+    private fun existingKey(): SecretKey? =
+        KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(KEY_ALIAS, null) as? SecretKey
 
     private fun secretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        existingKey()?.let { return it }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
@@ -124,11 +169,13 @@ internal class PairingStore(context: Context) {
     }
 
     private fun decrypt(data: ByteArray): ByteArray {
+        require(data.isNotEmpty()) { "Corrupt pairing store blob" }
         val ivLength = data[0].toInt() and 0xFF
         require(ivLength in 12..16 && data.size > 1 + ivLength) { "Corrupt pairing store blob" }
         val iv = data.copyOfRange(1, 1 + ivLength)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        // Never a new key here: it couldn't decrypt anything.
+        cipher.init(Cipher.DECRYPT_MODE, existingKey() ?: throw KeyLostException(), GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(data, 1 + ivLength, data.size - 1 - ivLength)
     }
 }

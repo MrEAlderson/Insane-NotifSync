@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  sherpa-onnx comes straight from its GitHub releases, where a file can be replaced later on. Only it
+  is checked here; everything else comes from Google's repository and Maven Central, where released
+  files don't change. A new version of it needs its checksum added:
+  ./gradlew -M sha256 :app:assembleArmDebug, or the "digest" GitHub shows for the file.
+-->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!k2-fsa$).*" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="k2-fsa" name="sherpa-onnx-static-link-onnxruntime" version="2.0.3">
+         <artifact name="sherpa-onnx-static-link-onnxruntime-2.0.3.aar">
+            <sha256 value="7744a3a8f08f017d59c2d8ed8d9b700345561f5abe9f4e06dc6eaef3a0b977b4" origin="GitHub release v2.0.3"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

@@ -6,8 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import de.marcely.notifsyncer.network.notification.tolerating
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -44,6 +47,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
             // Run expensive operations in background
             val appInfos = try {
                 withContext(Dispatchers.Default) { queryApps(pm) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AppListViewModel", "Couldn't list the installed apps", e)
+                _allApps.value
             } finally {
                 _isLoading.value = false
             }
@@ -70,10 +78,11 @@ class AppListViewModel(application: Application) : AndroidViewModel(application)
                 hasLauncher || requestsNotifications(pm, app.packageName)
             }
             .map { app ->
+                // Other apps' resources: one that is broken must not cost the whole list.
                 AppInfo(
                     packageName = app.packageName,
-                    appName = app.loadLabel(pm).toString(),
-                    icon = drawableToSmallBitmap(app.loadIcon(pm))
+                    appName = tolerating("the name of ${app.packageName}") { app.loadLabel(pm).toString() } ?: app.packageName,
+                    icon = tolerating("the icon of ${app.packageName}") { drawableToSmallBitmap(app.loadIcon(pm)) }
                 )
             }
             .sortedBy { it.appName.lowercase() }

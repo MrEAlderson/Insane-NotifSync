@@ -1,7 +1,6 @@
 package de.marcely.notifsyncer.ui.components
 
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.marcely.notifsyncer.overlay.NotificationOverlayService
 import de.marcely.notifsyncer.settings.SettingsManager
+import de.marcely.notifsyncer.utils.SystemScreens
 import de.marcely.notifsyncer.ui.MainViewModel
 import de.marcely.notifsyncer.ui.components.settings.AssistantActionsSettingsUI
 import de.marcely.notifsyncer.ui.components.settings.BackupSettingsUI
@@ -154,11 +154,7 @@ fun SettingsScreen(
                                     onCheckedChange = { newState ->
                                         if (newState && !Settings.canDrawOverlays(context)) {
                                             Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
-                                            val intent = Intent(
-                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                Uri.parse("package:${context.packageName}")
-                                            )
-                                            context.startActivity(intent)
+                                            SystemScreens.openOverlayPermission(context)
                                         } else {
                                             viewModel.setOverlayEnabled(newState)
                                             if (newState) {
@@ -258,11 +254,7 @@ fun SettingsScreen(
                         onCheckedChange = { newState ->
                             if (newState && !Settings.canDrawOverlays(context)) {
                                 Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                                context.startActivity(intent)
+                                SystemScreens.openOverlayPermission(context)
                             } else {
                                 viewModel.setOverlayEnabled(newState)
                                 if (newState) {

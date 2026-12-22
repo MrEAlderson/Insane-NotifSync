@@ -324,6 +324,24 @@ class MediaBridge(
         positionMs: Long = -1,
         queueItemId: Long = -1
     ) {
+        try {
+            executeUnchecked(pkg, command, query, mediaId, customAction, positionMs, queueItemId)
+        } catch (e: Exception) {
+            // What to play comes from the other device, and the app's session may be gone by now.
+            Log.w(TAG, "$command for $pkg failed", e)
+            onFailure(pkg, "${label(pkg)} couldn't do that")
+        }
+    }
+
+    private fun executeUnchecked(
+        pkg: String,
+        command: MediaCommandType,
+        query: String?,
+        mediaId: String?,
+        customAction: String?,
+        positionMs: Long,
+        queueItemId: Long
+    ) {
         val controller = activeController(pkg)
         val name = label(pkg)
         when (command) {

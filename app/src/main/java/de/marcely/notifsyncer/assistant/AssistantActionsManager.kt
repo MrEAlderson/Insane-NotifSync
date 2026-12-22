@@ -22,11 +22,10 @@ import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.overlay.isClockPackage
 import de.marcely.notifsyncer.overlay.isRingingAlarm
+import de.marcely.notifsyncer.utils.supervisedScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,7 +59,7 @@ enum class AssistantActionResultCode {
  * ([handleRequest]) and answers.
  */
 class AssistantActionsManager(private val app: MessengerApp) {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val scope = supervisedScope(TAG, Dispatchers.IO)
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<AssistantActionResultCode>>()
     private val random = SecureRandom()
     /** Answers already given, should a request come again: an alarm or message must not happen twice. */
@@ -112,6 +111,8 @@ class AssistantActionsManager(private val app: MessengerApp) {
 
     /** Looks again (DriveBy-Auto may have been installed or removed, a device unpaired). */
     fun refreshAvailability() {
+        // Not known yet isn't none: that would turn the feature off for good.
+        if (!app.securityManager.isLoaded) return
         val paired = app.securityManager.getAuthorizedDevices().map { it.id }.toSet()
         val available = driveByAutoHere() || app.settingsManager.driveByAutoPeers.any { it in paired }
         _available.value = available
@@ -245,7 +246,7 @@ class AssistantActionsManager(private val app: MessengerApp) {
     }
 
     private fun aboutOf(n: android.app.Notification): String =
-        listOf(n.channelId, n.category, n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
+        listOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) n.channelId else null, n.category, n.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString())
             .joinToString(" ") { it.orEmpty().lowercase() }
 
     /**

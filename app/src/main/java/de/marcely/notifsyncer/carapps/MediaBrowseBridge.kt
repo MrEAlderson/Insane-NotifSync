@@ -215,7 +215,9 @@ class MediaBrowseBridge(
             }
 
             override fun onConnectionSuspended() {
-                connections.remove(pkg)
+                // Not only forgotten: it would connect again by itself, and hold the app forever.
+                if (connections[pkg]?.browser === browser) connections.remove(pkg)
+                try { browser?.disconnect() } catch (_: Exception) {}
             }
         }, hints)
 

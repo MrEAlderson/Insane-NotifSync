@@ -95,15 +95,6 @@ object OverlayVoiceTranslations {
         }
     }
 
-    fun getYourMessageText(text: String, tts: TextToSpeech?, speechLanguages: List<String>): String {
-        return when (getLang(tts, speechLanguages)) {
-            "de" -> "Deine Nachricht: $text"
-            "fr" -> "Votre message : $text"
-            "es" -> "Tu mensaje: $text"
-            else -> "Your message: $text"
-        }
-    }
-
     fun getConfirmPrompt(displayName: String, text: String, tts: TextToSpeech?, speechLanguages: List<String>): String {
         val isPhone = isPhoneNumber(displayName)
         return when (getLang(tts, speechLanguages)) {
@@ -133,6 +124,15 @@ object OverlayVoiceTranslations {
             "fr" -> "Envoyé"
             "es" -> "Enviado"
             else -> "Sent"
+        }
+    }
+
+    fun getNotSentText(tts: TextToSpeech?, speechLanguages: List<String>): String {
+        return when (getLang(tts, speechLanguages)) {
+            "de" -> "Die Nachricht konnte nicht gesendet werden"
+            "fr" -> "Le message n'a pas pu être envoyé"
+            "es" -> "No se ha podido enviar el mensaje"
+            else -> "The message couldn't be sent"
         }
     }
 

@@ -16,9 +16,11 @@ import androidx.core.app.NotificationManagerCompat
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.NetPacket
+import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.toDisplayString
 import de.marcely.notifsyncer.ui.MainActivity
+import de.marcely.notifsyncer.utils.onEachSafely
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -26,7 +28,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 
 class MessengerSyncService : NotificationListenerService() {
@@ -121,7 +122,7 @@ class MessengerSyncService : NotificationListenerService() {
         app.overlayManager.checkConsistency()
         checkAndStartOverlayService()
 
-        app.connectionManager.connectionStatus.onEach { status ->
+        app.connectionManager.connectionStatus.onEachSafely("SyncService", "react to the status") { status ->
             if (status is ConnectionStatus.Connected) {
                 sendProcessor.reset()
                 app.syncController.onPeerConnected(status.peerId)
@@ -140,10 +141,17 @@ class MessengerSyncService : NotificationListenerService() {
             app.settingsManager.settingsChanged.onStart { emit(Unit) }
         ) { status, connected, _, _ -> status to connected }
             // Reading the Wi-Fi state is a binder call.
-            .map { (status, connected) -> needsForeground(status, connected, app.syncController::isAutomaticSearchAllowed) }
+            .map { (status, connected) ->
+                try {
+                    needsForeground(status, connected, app.syncController::isAutomaticSearchAllowed)
+                } catch (e: Exception) {
+                    Log.w("SyncService", "Can't tell whether searching is allowed", e)
+                    true
+                }
+            }
             .flowOn(Dispatchers.IO)
             .distinctUntilChanged()
-            .onEach { needed ->
+            .onEachSafely("SyncService", "change the foreground state") { needed ->
                 keepForeground = needed
                 updateStatusNotification(app.connectionManager.connectionStatus.value)
             }
@@ -153,7 +161,7 @@ class MessengerSyncService : NotificationListenerService() {
         // alone can't tell: a normal disconnect goes back to ServerListening, and a search for
         // another device shows Scanning while this one is still connected.
         var previousPeers = app.connectionManager.connectedPeers.value
-        app.connectionManager.connectedPeers.onEach { peers ->
+        app.connectionManager.connectedPeers.onEachSafely("SyncService", "react to the connected devices") { peers ->
             val left = previousPeers - peers
             previousPeers = peers
             if (left.isNotEmpty()) {
@@ -162,7 +170,7 @@ class MessengerSyncService : NotificationListenerService() {
             }
         }.launchIn(scope + pipeline)
 
-        app.connectionManager.incomingEvents.onEach { event ->
+        app.connectionManager.incomingEvents.onEachSafely("SyncService", "handle an incoming event") { event ->
             guarded("handle ${event::class.simpleName}") { handleIncomingEvent(event) }
         }.launchIn(scope + pipeline)
 
@@ -173,15 +181,15 @@ class MessengerSyncService : NotificationListenerService() {
         app.settingsManager.settingsChanged
             .map { app.settingsManager.showNotifications && app.settingsManager.showPersistentNotification }
             .distinctUntilChanged()
-            .onEach { updateStatusNotification(app.connectionManager.connectionStatus.value) }
+            .onEachSafely("SyncService", "update the status notification") { updateStatusNotification(app.connectionManager.connectionStatus.value) }
             .launchIn(scope + pipeline)
 
         app.settingsManager.syncFilterChanged
             .debounce(500)
-            .onEach { onSyncFilterChanged() }
+            .onEachSafely("SyncService", "apply the app filter") { onSyncFilterChanged() }
             .launchIn(scope + pipeline)
 
-        app.settingsManager.showNotificationsFlow.onEach { enabled ->
+        app.settingsManager.showNotificationsFlow.onEachSafely("SyncService", "show or hide the mirrors") { enabled ->
             if (!enabled) {
                 receiveProcessor.cancelSystemNotifications()
             } else {
@@ -256,7 +264,13 @@ class MessengerSyncService : NotificationListenerService() {
                 receiveProcessor.remove(event.packageName, event.notificationId)
             }
             is NetPacket.NotificationSwipeRequest -> handleSwipeRequest(event.id)
-            is NetPacket.NotificationActionRequest -> handleRemoteAction(event)
+            is NetPacket.NotificationActionRequest -> {
+                val done = handleRemoteAction(event)
+                if (event.requestId != 0L && app.connectionManager.peerSupports(ConnectionManager.FEATURE_ACTION_RESULT)) {
+                    app.connectionManager.sendEvent(NetPacket.NotificationActionResult(event.requestId, done))
+                }
+            }
+            is NetPacket.NotificationActionResult -> app.overlayManager.onActionResult(event)
             is NetPacket.SyncSettings -> {
                 // The peer stopped sending: drop its mirrors. It started again: fetch everything,
                 // since it sent nothing while it was off.
@@ -478,28 +492,28 @@ class MessengerSyncService : NotificationListenerService() {
         }
     }
 
-    private fun handleRemoteAction(request: NetPacket.NotificationActionRequest) {
-        val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return
+    /** Presses a button of a notification (or replies) for the other device. False if that failed. */
+    private fun handleRemoteAction(request: NetPacket.NotificationActionRequest): Boolean {
+        val activeNotifs = try { activeNotifications } catch (_: Exception) { null } ?: return false
         val exact = activeNotifs.find {
             it.packageName == request.packageName &&
             (de.marcely.notifsyncer.utils.Utils.getNotificationUniqueId(it) == request.notificationId || it.id == request.notificationId)
         }
-        val actions: Array<android.app.Notification.Action> = if (request.fromRecent) {
-            // A recent conversation: this notification or its remembered actions, never another
-            // conversation of the same app.
-            exact?.notification?.actions ?: synchronized(recentReplyActions) {
+        val actions: Array<android.app.Notification.Action>? = exact?.notification?.actions
+            // Its app cleared the notification (often after an earlier reply): the remembered button still works.
+            ?: synchronized(recentReplyActions) {
                 recentReplyActions["${request.packageName}:${request.notificationId}"]
                     ?.takeIf { System.currentTimeMillis() - it.at < RECENT_ACTIONS_KEEP_MS }
                     ?.actions
-            } ?: run {
-                Log.w("SyncService", "Reply to a recent conversation of ${request.packageName} not possible anymore")
-                return
             }
-        } else {
-            val sbn = exact ?: activeNotifs.find { it.packageName == request.packageName } ?: return
-            sbn.notification.actions ?: return
+            // A reply must never go to another conversation of the same app.
+            ?: if (exact != null || request.fromRecent || request.replyText != null) null
+            else activeNotifs.find { it.packageName == request.packageName }?.notification?.actions
+        val action = actions?.getOrNull(request.actionIndex)
+        if (action == null) {
+            Log.w("SyncService", "Action ${request.actionIndex} for ${request.packageName} isn't possible anymore")
+            return false
         }
-        val action = actions.getOrNull(request.actionIndex) ?: return
 
         try {
             if (request.replyText != null && action.remoteInputs != null && action.remoteInputs.isNotEmpty()) {
@@ -529,8 +543,10 @@ class MessengerSyncService : NotificationListenerService() {
                 action.actionIntent.send()
             }
             Log.i("SyncService", "Successfully executed remote action ${request.actionIndex} for ${request.packageName}")
+            return true
         } catch (e: Exception) {
             Log.e("SyncService", "Failed to execute remote action", e)
+            return false
         }
     }
 

@@ -36,7 +36,7 @@ class CarAppsTest {
             isRemote = true,
             isSocialMedia = conversation,
             isConversation = conversation,
-            actions = if (reply) listOf(OverlayNotificationAction("Reply", isReply = true) {}) else emptyList()
+            actions = if (reply) listOf(OverlayNotificationAction("Reply", isReply = true) { true }) else emptyList()
         )
 
     @Test

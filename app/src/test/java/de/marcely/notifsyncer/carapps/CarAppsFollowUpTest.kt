@@ -27,7 +27,7 @@ class CarAppsFollowUpTest {
             isRemote = remote,
             isSocialMedia = true,
             isConversation = true,
-            actions = if (reply) listOf(OverlayNotificationAction("Reply", isReply = true) {}) else emptyList()
+            actions = if (reply) listOf(OverlayNotificationAction("Reply", isReply = true) { true }) else emptyList()
         )
 
     // ---- What counts as which kind of app (real declarations from a Galaxy S25) ----

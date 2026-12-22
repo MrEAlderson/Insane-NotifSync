@@ -41,16 +41,16 @@ import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
 import de.marcely.notifsyncer.overlay.ui.FloatingIconView
 import de.marcely.notifsyncer.overlay.ui.LocalOverlayDisplayOptions
 import de.marcely.notifsyncer.overlay.ui.OverlayDisplayOptions
-import kotlinx.coroutines.CoroutineScope
+import de.marcely.notifsyncer.utils.onEachSafely
+import de.marcely.notifsyncer.utils.supervisedScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
+private const val TAG = "NotificationOverlayService"
 private const val VOICE_CHANNEL_ID = "overlay_voice"
 private const val VOICE_NOTIFICATION_ID = 4711
 
@@ -61,7 +61,7 @@ private const val ICON_DRAG_HOLD_MS = 600L
 private const val OUTSIDE_TAP_GRACE_MS = 700L
 
 class NotificationOverlayService : Service() {
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = supervisedScope(TAG, Dispatchers.Main)
     private lateinit var app: MessengerApp
     private lateinit var windowManager: WindowManager
 
@@ -122,35 +122,37 @@ class NotificationOverlayService : Service() {
         app.overlayManager.checkConsistency()
 
         // Heads-up banner: its window exists only while a banner is (or was just) shown.
-        app.overlayManager.headsUp.onEach { item ->
+        app.overlayManager.headsUp.onEachSafely(TAG, "show the banner") { item ->
             if (item != null) showHeadsUpWindow() else scheduleHeadsUpWindowRemoval()
         }.launchIn(scope)
 
-        app.settingsManager.overlayEnabledFlow.onEach { enabled ->
+        app.settingsManager.overlayEnabledFlow.onEachSafely(TAG, "end the overlay") { enabled ->
             if (!enabled) {
                 stopSelf()
             }
         }.launchIn(scope)
 
-        app.settingsManager.settingsChanged.onEach {
+        app.settingsManager.settingsChanged.onEachSafely(TAG, "apply the settings") {
             updateViews()
         }.launchIn(scope)
 
-        app.settingsManager.overlayIconSizeDpFlow.onEach { updateViews() }.launchIn(scope)
-        app.settingsManager.overlayPanelPositionFlow.onEach { updateViews() }.launchIn(scope)
-        app.settingsManager.overlayPanelSizePercentFlow.onEach { updateViews() }.launchIn(scope)
-        app.settingsManager.overlayPanelMarginDpFlow.onEach { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayIconSizeDpFlow.onEachSafely(TAG, "apply the settings") { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelPositionFlow.onEachSafely(TAG, "apply the settings") { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelSizePercentFlow.onEachSafely(TAG, "apply the settings") { updateViews() }.launchIn(scope)
+        app.settingsManager.overlayPanelMarginDpFlow.onEachSafely(TAG, "apply the settings") { updateViews() }.launchIn(scope)
         // Moved in the settings: follow right away.
-        app.settingsManager.overlayIconPositionFlow.onEach { moveFloatingIcon() }.launchIn(scope)
+        app.settingsManager.overlayIconPositionFlow.onEachSafely(TAG, "apply the settings") { moveFloatingIcon() }.launchIn(scope)
     }
 
     override fun onDestroy() {
         OverlayMicHost.host = null
         exitMicForeground()
-        app.speechModelManager.releaseRecognizer()
         // Experimental car media: nothing shows it anymore, so stop watching (here and remotely).
         if (app.isCarAppsManagerCreated) app.carAppsManager.setMediaWanted(wanted = false, includeLocal = false)
         removeViews()
+        // After the cards are gone: they could still have something to transcribe, which would load
+        // the model again.
+        app.speechModelManager.releaseRecognizer()
         lifecycleOwner.onDestroy()
         scope.cancel()
         super.onDestroy()
@@ -490,7 +492,7 @@ class NotificationOverlayService : Service() {
         val showImages by app.settingsManager.overlayShowImagesFlow.collectAsStateWithLifecycle()
         val devicesVersion by app.securityManager.devicesVersion.collectAsStateWithLifecycle()
         // With a single paired device its name tells nothing.
-        val pairedDevices = remember(devicesVersion) { app.securityManager.getAuthorizedDevices().size }
+        val pairedDevices = remember(devicesVersion) { app.securityManager.knownDevices().size }
         return remember(hideDeviceName, showImages, pairedDevices) {
             OverlayDisplayOptions(
                 showRemoteDeviceName = !hideDeviceName && pairedDevices > 1,
@@ -874,7 +876,6 @@ class NotificationOverlayService : Service() {
             }
 
             app.overlayManager.checkConsistency()
-            app.overlayManager.setOverlayOpen(true)
             setupPanelParams()
 
             if (!Settings.canDrawOverlays(this)) {
@@ -887,19 +888,22 @@ class NotificationOverlayService : Service() {
                     isPanelExpanded = false
                     windowManager.addView(panelComposeView, panelParams)
                     isPanelAdded = true
+                    // Only once it is there: while it counts as open, nothing pops up.
+                    app.overlayManager.setOverlayOpen(true)
 
                     android.os.Handler(mainLooper).post {
                         isPanelExpanded = true
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    Log.e(TAG, "Failed to show the notification center", e)
                 }
             } else if (isPanelAdded && panelComposeView != null) {
                 try {
                     windowManager.updateViewLayout(panelComposeView, panelParams)
                     isPanelExpanded = true
+                    app.overlayManager.setOverlayOpen(true)
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    Log.e(TAG, "Failed to show the notification center", e)
                 }
             }
         } else {

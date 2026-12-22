@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.utils.supervisedScope
 import kotlinx.coroutines.*
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
@@ -27,7 +28,7 @@ class NsdManagerHelper(context: Context) {
 
     private val app = context.applicationContext as MessengerApp
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val scope = supervisedScope("NsdManagerHelper", Dispatchers.IO)
 
     private val serviceTypeNative = "_messenger_sync._tcp"
     private val serviceTypeJmDns = "_messenger_sync._tcp.local."

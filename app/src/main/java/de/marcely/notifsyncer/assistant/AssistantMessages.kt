@@ -250,8 +250,10 @@ object AssistantMessages {
                     if (text.isNullOrEmpty()) return
                     val reply = item.actions.firstOrNull { it.isReply } ?: return
                     Log.i(TAG, "The assistant replies to ${item.packageName}")
-                    manager.recordSentReply(item, text)
-                    reply.onPerform(text)
+                    if (!manager.sendReply(item, reply, text)) {
+                        android.widget.Toast.makeText(app, "Your reply couldn't be sent: the device isn't connected", android.widget.Toast.LENGTH_LONG).show()
+                        return
+                    }
                     // As in Android Auto: what was answered counts as read.
                     manager.markAsRead(item)
                 }

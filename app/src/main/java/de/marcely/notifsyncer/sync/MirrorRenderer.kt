@@ -54,6 +54,10 @@ class MirrorRenderer(private val context: Context) {
     @Volatile
     private var cachedSystemService: ISystemService? = null
 
+    /** After no answer, the next notifications don't each wait for one. */
+    @Volatile
+    private var askAgainAt = 0L
+
     private fun getSystemService(): ISystemService? {
         val cached = cachedSystemService
 
@@ -66,6 +70,8 @@ class MirrorRenderer(private val context: Context) {
             Log.w("MirrorRenderer", "ISystemService binder not cached; refusing to block the main thread")
             return null
         }
+
+        if (android.os.SystemClock.elapsedRealtime() < askAgainAt) return null
 
         val intent = Intent("de.marcely.notifsyncer.ACTION_REQUEST_BINDER")
         intent.setPackage("android")
@@ -110,6 +116,8 @@ class MirrorRenderer(private val context: Context) {
 
         if (systemService.get() != null) {
             cachedSystemService = systemService.get()
+        } else {
+            askAgainAt = android.os.SystemClock.elapsedRealtime() + 60_000L
         }
 
         return systemService.get()

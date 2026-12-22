@@ -709,21 +709,23 @@ class CarAppsManager(private val app: MessengerApp) {
         val conversationKey = item.getConversationKey()
         val actions = item.actions.mapIndexed { index, action ->
             action.copy(onPerform = { text ->
-                if (item.isRemote) sendRecentAction(item, index, text) else action.onPerform(text)
-                if (text != null && recentStore.recordReply(conversationKey, text)) publishRecent()
+                val isSent = if (item.isRemote) sendRecentAction(item, index, text) else action.onPerform(text)
+                if (isSent && text != null && recentStore.recordReply(conversationKey, text)) publishRecent()
+                isSent
             })
         }
-        return item.copy(key = "recent|" + item.key, actions = actions, isRetained = true)
+        // By conversation, as the list needs unique keys: apps reuse one notification for several.
+        return item.copy(key = "recent|$conversationKey", actions = actions, isRetained = true)
     }
 
-    private fun sendRecentAction(item: OverlayNotificationItem, index: Int, text: String?) {
+    private fun sendRecentAction(item: OverlayNotificationItem, index: Int, text: String?): Boolean {
         val connection = app.connectionManager
         if (connection.currentPeerId != item.remotePeerId ||
             !connection.peerSupports(ConnectionManager.FEATURE_CAR_RECENT_REPLIES)) {
             Toast.makeText(app, "Can't reach the device of this conversation", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
-        connection.sendEvent(NetPacket.NotificationActionRequest(item.packageName, item.notificationId, index, text, fromRecent = true))
+        return connection.sendEvent(NetPacket.NotificationActionRequest(item.packageName, item.notificationId, index, text, fromRecent = true))
     }
 
     // ---- Catalog ----------------------------------------------------------------------------------

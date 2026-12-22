@@ -53,7 +53,8 @@ fun isRingingAlarm(
 
 fun isRingingAlarm(notification: android.app.Notification, packageName: String, hasClockLayout: Boolean): Boolean =
     // Samsung rings in a screen of its own: its notification only says so by its channel.
-    (isClockPackage(packageName) && notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 &&
+    (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && // channels came with Android 8
+        isClockPackage(packageName) && notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 &&
         notification.channelId.orEmpty().lowercase().let { "firing" in it || "ringing" in it }) ||
     isRingingAlarm(
         category = notification.category,
@@ -347,7 +348,8 @@ data class OverlayNotificationAction(
     val isReply: Boolean = false,
     /** Notification.Action semantic action (e.g. SEMANTIC_ACTION_MARK_AS_READ), 0 if none. */
     val semanticAction: Int = 0,
-    val onPerform: (replyText: String?) -> Unit
+    /** Presses the button or sends the reply. False if it couldn't be handed on. */
+    val onPerform: (replyText: String?) -> Boolean
 )
 
 /** Notification.Action.SEMANTIC_ACTION_MARK_AS_READ (API 28 constant, usable on all levels). */

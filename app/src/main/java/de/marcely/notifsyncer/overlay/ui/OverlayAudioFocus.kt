@@ -82,13 +82,6 @@ object OverlayAudioFocus {
         if (heldMode != wanted) requestFocus(context, wanted)
     }
 
-    @Synchronized
-    fun releaseAll(context: Context) {
-        holders.clear()
-        cancelPendingAbandon()
-        abandon(context)
-    }
-
     private fun wantedMode() = if (holders.values.any { it == Mode.EXCLUSIVE }) Mode.EXCLUSIVE else Mode.DUCK
 
     private fun cancelPendingAbandon() {

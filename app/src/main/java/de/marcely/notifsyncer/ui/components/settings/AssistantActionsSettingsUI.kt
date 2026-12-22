@@ -133,7 +133,7 @@ fun AssistantActionsSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 icon = Icons.Default.Layers,
                 enabled = enabled,
                 onAllow = {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                    de.marcely.notifsyncer.utils.SystemScreens.openOverlayPermission(context)
                 }
             )
         }

@@ -33,13 +33,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // One APK per processor family: the speech engine's native libraries are large, so a device
-    // only gets its own. "arm" is for phones and headunits, "x86" for the emulator.
+    // The speech engine's native libraries are nearly all of the APK, once per processor type.
+    // "arm" runs on every phone and headunit; "arm64" only on 64-bit ones, but is about 40 %
+    // smaller. "x86" is for the emulator.
     flavorDimensions += "abi"
     productFlavors {
         create("arm") {
             dimension = "abi"
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+        create("arm64") {
+            dimension = "abi"
+            ndk { abiFilters += "arm64-v8a" }
         }
         create("x86") {
             dimension = "abi"
@@ -124,15 +129,18 @@ androidComponents {
 }
 
 dependencies {
+    implementation(libs.androidx.annotation)
+    implementation(libs.androidx.collection)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.savedstate)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.kotlinx.serialization.protobuf)
@@ -147,11 +155,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)
     androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.ui.test.junit4)
-    debugImplementation(libs.androidx.ui.tooling)
-    debugImplementation(libs.androidx.ui.test.manifest)
+    androidTestImplementation(libs.androidx.test.runner)
     compileOnly(libs.libxposed.api)
     compileOnly(project(":hidden-api"))
     implementation(libs.refine.runtime)

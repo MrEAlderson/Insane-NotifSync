@@ -22,11 +22,16 @@ import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.share.maps.MapsLinks
 import de.marcely.notifsyncer.share.maps.ShortLinks
+import de.marcely.notifsyncer.utils.supervisedScope
+import de.marcely.notifsyncer.utils.RootShell
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
 
 class DestinationSharingManager(private val app: MessengerApp) {
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = supervisedScope("DestinationSharing", Dispatchers.Main)
+    /** Shortcuts are updated one after another, each time as the settings are by then. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val shortcutUpdates = Dispatchers.IO.limitedParallelism(1)
     private val notificationManager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     data class QueuedDestination(
@@ -85,35 +90,53 @@ class DestinationSharingManager(private val app: MessengerApp) {
         }
     }
 
+    /** In the background: it asks several system services, and needs the pairings loaded. */
     fun updateShortcuts() {
+        scope.launch(shortcutUpdates) {
+            try {
+                app.securityManager.awaitLoaded()
+                updateShortcutsNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Only the share sheet lacks its entries then.
+                Log.e("DestinationSharing", "Updating the shortcuts failed", e)
+            }
+        }
+    }
+
+    private fun updateShortcutsNow() {
         val canSend = app.settingsManager.canSendDestinations
         // The entry in the share sheet only exists while this device sends destinations.
-        app.packageManager.setComponentEnabledSetting(
-            ComponentName(app, DestinationShareActivity::class.java),
-            if (canSend) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP
-        )
+        val component = ComponentName(app, DestinationShareActivity::class.java)
+        val wanted = if (canSend) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        if (app.packageManager.getComponentEnabledSetting(component) != wanted) {
+            app.packageManager.setComponentEnabledSetting(component, wanted, PackageManager.DONT_KILL_APP)
+        }
         if (!canSend) {
             ShortcutManagerCompat.removeAllDynamicShortcuts(app)
             return
         }
 
-        val devices = app.securityManager.getAuthorizedDevices()
+        // More than Android allows would be an error.
+        val devices = app.securityManager.getAuthorizedDevices().take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(app))
         if (devices.isEmpty()) {
             ShortcutManagerCompat.removeAllDynamicShortcuts(app)
             return
         }
 
         val shortcuts = devices.map { device ->
+            // A shortcut without a name is an error, and the name is what the other device says.
+            val name = device.name.ifBlank { "Paired device" }
             val intent = Intent(app, DestinationShareActivity::class.java).apply {
                 action = Intent.ACTION_SEND
                 type = "text/plain"
                 putExtra(DestinationShareActivity.EXTRA_TARGET_DEVICE_ID, device.id)
             }
             ShortcutInfoCompat.Builder(app, "dest_share_${device.id}")
-                .setShortLabel(device.name)
-                .setLongLabel("Send destination to ${device.name}")
+                .setShortLabel(name)
+                .setLongLabel("Send destination to $name")
                 .setIcon(IconCompat.createWithResource(app, R.drawable.ic_notification))
                 .setIntent(intent)
                 .setCategories(setOf("de.marcely.notifsyncer.category.SHARE_DESTINATION"))
@@ -513,14 +536,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
         }
     }
 
-    private fun runSu(command: String): String {
-        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        // The timed wait needs Android 8; the output has ended by now, so waiting is short anyway.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) process.waitFor()
-        else if (!process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) process.destroy()
-        return output
-    }
+    private fun runSu(command: String): String = RootShell.run(command)
 
     private fun parseMapsUri(urlOrText: String): Uri {
         val trimmed = urlOrText.trim()

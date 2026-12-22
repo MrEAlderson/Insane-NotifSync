@@ -15,8 +15,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.security.SecurityManager
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DestinationShareActivity : ComponentActivity() {
 
@@ -27,7 +30,18 @@ class DestinationShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as MessengerApp
+        if (app.securityManager.isLoaded) {
+            share(app)
+            return
+        }
+        // Sharing started the app: the paired devices are still being loaded.
+        lifecycleScope.launch {
+            withTimeoutOrNull(5_000) { app.securityManager.awaitLoaded() }
+            share(app)
+        }
+    }
 
+    private fun share(app: MessengerApp) {
         if (!app.settingsManager.canSendDestinations) {
             Toast.makeText(this, "Sending destinations is disabled in settings.", Toast.LENGTH_SHORT).show()
             finish()

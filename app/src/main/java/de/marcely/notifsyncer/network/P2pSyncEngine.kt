@@ -144,18 +144,29 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private val inboundConnections = java.util.concurrent.atomic.AtomicInteger(0)
 
     override fun start() {
+        // Not in the coroutine: it could run after (and undo) a stop() that came right behind.
+        isIntentionalDisconnect = false
+        stopped = false
         scope.launch(Dispatchers.IO) {
             try {
-                isIntentionalDisconnect = false
-                stopped = false
                 val ss = bindServerSocket()
-                serverSocket = ss
+                val stoppedMeanwhile = synchronized(this@P2pSyncEngine) {
+                    if (!stopped) {
+                        serverSocket = ss
+                        // Held for as long as we advertise: without it, Wi-Fi drops the multicast mDNS
+                        // queries of the other device, so it can't find us while we aren't searching.
+                        app.syncController.acquireMulticastLock()
+                    }
+                    stopped
+                }
+                if (stoppedMeanwhile) {
+                    // stop() didn't know this socket yet: it would keep the port for good.
+                    try { ss.close() } catch (_: Exception) {}
+                    return@launch
+                }
 
                 val port = (ss.localAddress as? InetSocketAddress)?.port ?: DEFAULT_PORT
                 updateStatus(ConnectionStatus.ServerListening(port))
-                // Held for as long as we advertise: without it, Wi-Fi drops the multicast mDNS
-                // queries of the other device, so it can't find us while we aren't searching.
-                app.syncController.acquireMulticastLock()
                 withContext(Dispatchers.Main) {
                     app.nsdManagerHelper.registerService(port)
                 }
@@ -205,6 +216,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 val ss = aSocket(selectorManager).tcp().bind(InetSocketAddress("0.0.0.0", targetPort))
                 Log.d("P2pSyncEngine", "Successfully bound Ktor ServerSocket to port $targetPort")
                 return ss
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Try next port if occupied
             }
@@ -213,20 +226,23 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     }
 
     override fun stop() {
-        stopped = true
-        isIntentionalDisconnect = true
+        // Together with start() taking the server socket: either that sees this, or this sees the socket.
+        val server = synchronized(this) {
+            stopped = true
+            isIntentionalDisconnect = true
+            app.syncController.releaseMulticastLock()
+            serverSocket.also { serverSocket = null }
+        }
         discoveryJob?.cancel()
         pairingProbeJob?.cancel()
         searchJob?.cancel()
         app.nsdManagerHelper.release()
-        app.syncController.releaseMulticastLock()
         // Close synchronously: callers (ConnectionManager.stop) cancel the scope right after this
         // returns, which would otherwise prevent the sockets from ever being closed.
         val active = connection
         try { disconnect() } catch (e: Exception) { Log.e("P2pSyncEngine", "Stop error", e) }
-        try { serverSocket?.close() } catch (_: Exception) {}
-        serverSocket = null
-        try { active?.socket?.close() } catch (_: Exception) {}
+        try { server?.close() } catch (_: Exception) {}
+        active?.let { it.close(); it.cancelOutput() }
         try { selectorManager.close() } catch (_: Exception) {}
     }
 
@@ -500,7 +516,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             return
         }
 
-        if (!isPeerConnected()) updateStatus(ConnectionStatus.Scanning)
+        showScanning()
         app.syncController.acquireMulticastLock()
 
         // 1. Repeated parallel TCP probes of the gateway and the rest of the subnet
@@ -553,7 +569,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             return
         }
 
-        if (!isPeerConnected()) updateStatus(ConnectionStatus.Scanning)
+        showScanning()
         app.syncController.acquireMulticastLock()
         val now = System.currentTimeMillis()
         failedConnections.entries.removeIf { now - it.value > RETRY_COOLDOWN_MS * 2 }

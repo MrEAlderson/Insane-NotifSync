@@ -68,7 +68,8 @@ class VoiceReplyController(
 
     var languages: List<String> = emptyList()
     var recipient: String = ""
-    var onSend: (String) -> Unit = {}
+    /** Sends the text; false if that didn't work. */
+    var onSend: (String) -> Boolean = { false }
     /** The flow ended; [sent] tells whether a reply went out. */
     var onFinished: (sent: Boolean) -> Unit = {}
     /**
@@ -151,9 +152,15 @@ class VoiceReplyController(
         val text = transcript
         if (text.isBlank()) return
         stopRecognizer()
+        if (!onSend(text)) {
+            // Say so rather than "Sent", and keep the message on screen: its buttons can try again.
+            enter(Phase.CONFIRMING)
+            transcript = text
+            speak(OverlayVoiceTranslations.getNotSentText(tts.getOrCreate(), languages))
+            return
+        }
         enter(Phase.IDLE)
         transcript = ""
-        onSend(text)
         if (!searchMode) speak(OverlayVoiceTranslations.getOkSentText(tts.getOrCreate(), languages))
         onFinished(true)
     }

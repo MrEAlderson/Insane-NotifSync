@@ -12,8 +12,8 @@ import android.util.Log
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
 /**
@@ -36,7 +36,6 @@ class LocalSpeechEngine(
 
     @Volatile private var turn = 0
     @Volatile private var finishRequested = false
-    private var thread: Thread? = null
 
     override fun start(request: ListenRequest, callbacks: SpeechCallbacks) {
         stop()
@@ -44,7 +43,15 @@ class LocalSpeechEngine(
         finishRequested = false
         // Load the model while the user speaks (takes a few seconds the first time).
         preload(models, model, request.languages)
-        thread = Thread({ record(t, request, callbacks) }, "local-stt-mic").apply { start() }
+        val previous = lastRecording.get()
+        val recording = Thread({
+            // The microphone may still be in use for a moment; waiting for that is not for the main thread.
+            previous?.join(PREVIOUS_WAIT_MS)
+            if (turn == t) record(t, request, callbacks)
+            lastRecording.compareAndSet(Thread.currentThread(), null)
+        }, "local-stt-mic")
+        lastRecording.set(recording)
+        recording.start()
     }
 
     override fun finishNow() {
@@ -54,20 +61,18 @@ class LocalSpeechEngine(
     override fun stop() {
         turn++
         finishRequested = false
-        thread?.let { th -> try { th.join(500) } catch (_: Exception) {} }
-        thread = null
     }
 
     private fun post(t: Int, block: () -> Unit) = main.post { if (turn == t) block() }
 
     /** What one turn has transcribed so far. */
     private class Transcript {
-        /** Finished pieces of a long dictation. Only touched on [worker]. */
+        /** Finished pieces of a long dictation. Only touched on the models' worker. */
         val pieces = ArrayList<String>()
-        /** The last pause's transcription and the range it covers. Only touched on [worker]. */
+        /** The last pause's transcription and the range it covers. Only touched on the models' worker. */
         var guessRange: IntRange? = null
         var guess = emptyList<String>()
-        /** The language the detector last settled on. Only touched on [worker]. */
+        /** The language the detector last settled on. Only touched on the models' worker. */
         var language: String? = null
         /** Where the voice ended as of now: a guess for an earlier end is not worth working out. */
         @Volatile var speechEnd = -1
@@ -129,7 +134,8 @@ class LocalSpeechEngine(
                     numThreads = 1
                 )
             )
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Its native library missing is an Error, and uncaught here it would end the app.
             Log.e(TAG, "VAD failed to load", e)
             rec.release()
             post(t) { callbacks.onError(SpeechError.FAILED, "Voice detector failed to load") }
@@ -149,12 +155,7 @@ class LocalSpeechEngine(
             post(t) { callbacks.onListening() }
 
             while (turn == t) {
-                var filled = 0
-                while (filled < WINDOW) {
-                    val n = rec.read(frame, filled, WINDOW - filled)
-                    if (n < 0) throw IllegalStateException("AudioRecord.read returned $n")
-                    filled += n
-                }
+                if (!rec.readWindow(frame) { turn == t }) break
                 val deaf = endpointer.windows < deafWindows
                 var sumSq = 0.0
                 for (i in 0 until WINDOW) {
@@ -189,8 +190,8 @@ class LocalSpeechEngine(
                     is Endpointer.Event.Segment -> {
                         val piece = audio.windows(event.from, event.to)
                         lastPartialAt = windows
-                        worker.execute {
-                            if (turn != t) return@execute
+                        models.runOnWorker {
+                            if (turn != t) return@runOnWorker
                             try {
                                 val text = transcribe(piece, request, transcript).first()
                                 transcript.pieces += text
@@ -206,9 +207,9 @@ class LocalSpeechEngine(
                         val range = event.from until event.to
                         val piece = audio.windows(event.from, event.to)
                         val end = endpointer.speechEnd
-                        worker.execute {
+                        models.runOnWorker {
                             // Speaking went on meanwhile: this won't be the final piece.
-                            if (turn != t || transcript.speechEnd != end) return@execute
+                            if (turn != t || transcript.speechEnd != end) return@runOnWorker
                             try {
                                 val text = transcribe(piece, request, transcript)
                                 transcript.guess = text
@@ -230,7 +231,7 @@ class LocalSpeechEngine(
                         ) {
                             lastPartialAt = windows
                             val piece = audio.windows(tail.first, tail.last + 1)
-                            worker.execute {
+                            models.runOnWorker {
                                 try {
                                     if (turn == t) {
                                         val soFar = transcript.with(transcribe(piece, request, transcript, preview = true).first())
@@ -270,8 +271,8 @@ class LocalSpeechEngine(
                 val range = endpointer.tail()
                 val tail = range?.let { audio.windows(it.first, it.last + 1) }
                 val endedAt = SystemClock.uptimeMillis()
-                worker.execute {
-                    if (turn != t) return@execute
+                models.runOnWorker {
+                    if (turn != t) return@runOnWorker
                     val texts = try {
                         val last = when {
                             tail == null -> listOf("")
@@ -280,10 +281,11 @@ class LocalSpeechEngine(
                             else -> transcribe(tail, request, transcript)
                         }
                         last.map { transcript.with(it) }.filter { it.isNotBlank() }
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        // Out of memory too: whoever waits for the result has to hear of it.
                         Log.e(TAG, "Transcription failed", e)
                         post(t) { callbacks.onError(SpeechError.FAILED, e.message) }
-                        return@execute
+                        return@runOnWorker
                     }
                     Log.i(TAG, "Result ${SystemClock.uptimeMillis() - endedAt} ms after the end of speech")
                     val failure = transcript.failed
@@ -301,7 +303,7 @@ class LocalSpeechEngine(
     }
 
     /**
-     * Runs on [worker]. The text, and for a yes/no question that it doesn't answer, what other
+     * Runs on the models' worker. The text, and for a yes/no question that it doesn't answer, what other
      * chosen languages make of the same audio. [preview]: a preliminary text, done cheaply.
      */
     private fun transcribe(audio: FloatArray, request: ListenRequest, transcript: Transcript, preview: Boolean = false): List<String> {
@@ -402,10 +404,9 @@ class LocalSpeechEngine(
             segmentMax = windows(27_000)
         )
 
-        /** Model loading and decoding run one after another on this thread, shared by all cards. */
-        private val worker = Executors.newSingleThreadExecutor { r ->
-            Thread(r, "local-stt").apply { isDaemon = true }
-        }
+        /** The recording thread started last, of any engine, while it runs. */
+        private val lastRecording = AtomicReference<Thread?>()
+        private const val PREVIOUS_WAIT_MS = 2_000L
 
         /** The chosen language Whisper last detected. */
         @Volatile private var lastHeard: String? = null
@@ -413,7 +414,7 @@ class LocalSpeechEngine(
         /** Loads the model ahead, e.g. while a question is still being read out. */
         fun preload(models: SpeechModelManager, model: SpeechModel, languages: List<String>) {
             val language = whisperLanguage(languages)
-            worker.execute { runCatching { models.obtainRecognizer(model, language) }.onFailure { Log.e(TAG, "Model load failed", it) } }
+            models.runOnWorker { runCatching { models.obtainRecognizer(model, language) }.onFailure { Log.e(TAG, "Model load failed", it) } }
         }
 
         /** Languages Whisper knows (ISO 639-1); anything else is left to its own detection. */
@@ -452,6 +453,24 @@ class LocalSpeechEngine(
             return if (primary in whisperLanguages) primary else ""
         }
     }
+}
+
+/** Reads until [frame] is full. False if [isWanted] says it isn't anymore; throws if nothing comes. */
+internal fun AudioRecord.readWindow(frame: ShortArray, isWanted: () -> Boolean): Boolean {
+    var filled = 0
+    var emptyReads = 0
+    while (filled < frame.size) {
+        if (!isWanted()) return false
+        val n = read(frame, filled, frame.size - filled)
+        if (n < 0) throw IllegalStateException("AudioRecord.read returned $n")
+        if (n == 0) {
+            // It normally waits for audio: a microphone that was taken away can return at once, forever.
+            if (++emptyReads > 200) throw IllegalStateException("The microphone gives no audio")
+            Thread.sleep(5)
+        }
+        filled += n
+    }
+    return true
 }
 
 /** Growable float buffer for the recording. Written by the recording thread only. */

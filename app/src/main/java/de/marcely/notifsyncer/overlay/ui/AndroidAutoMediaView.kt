@@ -373,7 +373,10 @@ fun MediaSearchBar(
     voice.recipient = appName
     voice.languages = speechLanguages
     val currentOnSpoken by rememberUpdatedState(onSpoken)
-    voice.onSend = { spoken -> currentOnSpoken(spoken) }
+    voice.onSend = { spoken ->
+        currentOnSpoken(spoken)
+        true
+    }
     DisposableEffect(voice) {
         onDispose { voice.dispose() }
     }

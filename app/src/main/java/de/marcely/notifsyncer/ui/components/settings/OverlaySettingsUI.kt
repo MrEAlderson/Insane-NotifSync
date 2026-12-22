@@ -96,6 +96,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -1165,7 +1166,7 @@ private fun SpeechLanguagesDialog(
 
                 item {
                     Text(
-                        text = if (selectedLanguages.isEmpty()) "Nothing selected: your device language (${Locale.getDefault().displayName}) is used."
+                        text = if (selectedLanguages.isEmpty()) "Nothing selected: your device language (${LocalConfiguration.current.locales[0].displayName}) is used."
                         else "The first language is the primary one: prompts and the read-aloud voice use it.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,

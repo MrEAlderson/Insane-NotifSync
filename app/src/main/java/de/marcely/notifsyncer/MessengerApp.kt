@@ -11,8 +11,11 @@ import de.marcely.notifsyncer.overlay.NotificationOverlayManager
 import de.marcely.notifsyncer.security.SecurityManager
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.sync.SyncController
+import de.marcely.notifsyncer.utils.supervisedScope
 import kotlinx.coroutines.*
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class MessengerApp : Application() {
     companion object {
@@ -21,7 +24,7 @@ class MessengerApp : Application() {
             private set
     }
 
-    val connectionManagerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    val connectionManagerScope = supervisedScope("MessengerApp", Dispatchers.Main)
     val connectionManager by lazy { ConnectionManager(this) }
     val overlayManager by lazy { NotificationOverlayManager(this) }
     /** On-device speech models (download, storage, loaded recognizer). */
@@ -41,6 +44,14 @@ class MessengerApp : Application() {
     lateinit var deviceId: String
     var testDeviceId: String? = null
     val effectiveDeviceId: String get() = testDeviceId ?: deviceId
+
+    private val ready = CountDownLatch(1)
+
+    /**
+     * Waits until the managers above exist. Content providers can be called before that: Android
+     * publishes them before [onCreate] runs. Not on the main thread, which is what creates them.
+     */
+    fun awaitReady(timeoutMs: Long): Boolean = ready.await(timeoutMs, TimeUnit.MILLISECONDS)
 
     var isAppInForeground: Boolean = false
         private set
@@ -66,19 +77,21 @@ class MessengerApp : Application() {
         securityManager = SecurityManager(this)
         settingsManager = SettingsManager(this)
         syncController = SyncController(this)
+        ready.countDown()
         // Done after assignment (not inside SyncController's own init) so that any IO coroutine
         // this kicks off can safely reference app.syncController without racing its assignment.
-        // Opening EncryptedSharedPreferences/Keystore and decrypting the device list is slow, so
-        // warm that cache on IO first. onNetworkChanged() then starts sync on Main if the
-        // auto-start setting allows it.
+        // Opening the Keystore and decrypting the device list is slow, so that is loaded on IO
+        // first. onNetworkChanged() then starts sync on Main if the auto-start setting allows it.
         connectionManagerScope.launch {
-            withContext(Dispatchers.IO) { securityManager.getAuthorizedDevices() }
+            val atOnce = securityManager.awaitLoaded()
+            // The network was looked at without the devices: do it again as if it were new.
+            if (!atOnce) syncController.forgetNetworkState()
             syncController.onNetworkChanged()
         }
         destinationSharingManager.init()
         // Has to know before the first settings screen whether the feature has a use here.
         connectionManagerScope.launch {
-            withContext(Dispatchers.IO) { securityManager.getAuthorizedDevices() }
+            securityManager.awaitLoaded()
             assistantActionsManager.start()
         }
 

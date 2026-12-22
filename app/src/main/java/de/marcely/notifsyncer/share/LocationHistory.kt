@@ -1,13 +1,19 @@
 package de.marcely.notifsyncer.share
 
 import android.content.Context
+import android.util.AtomicFile
 import android.util.Log
 import de.marcely.notifsyncer.share.maps.MapsLinks
+import de.marcely.notifsyncer.utils.supervisedScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 
 /** A place a paired device sent, as the history shows it. */
 data class LocationHistoryEntry(
@@ -29,21 +35,24 @@ data class LocationHistoryEntry(
  * days are dropped. Stored in a small private file; only written while the feature is enabled.
  */
 class LocationHistory(context: Context) {
-    private val file = File(context.applicationContext.filesDir, "location_history.json")
-    private val lock = Any()
+    /** Replaced as a whole: the app being killed while writing leaves the old one. */
+    private val file = AtomicFile(File(context.applicationContext.filesDir, "location_history.json"))
+    /** Loading and every change, one after another in their order, off the main thread. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope = supervisedScope("LocationHistory", Dispatchers.IO.limitedParallelism(1))
     private val _entries = MutableStateFlow<List<LocationHistoryEntry>>(emptyList())
     val entries: StateFlow<List<LocationHistoryEntry>> = _entries
 
     init {
-        _entries.value = load()
+        scope.launch { _entries.value = load() }
     }
 
     /** Adds a place that was just sent by [deviceName]. */
     fun record(urlOrText: String, deviceName: String, keepDays: Int, now: Long = System.currentTimeMillis()) {
         val url = MapsLinks.findIn(urlOrText).firstOrNull() ?: urlOrText.trim()
         if (url.isEmpty()) return
-        val key = keyOf(url)
-        synchronized(lock) {
+        scope.launch {
+            val key = keyOf(url)
             val current = _entries.value
             val previous = current.firstOrNull { it.key == key }
             val entry = LocationHistoryEntry(url, deviceName, now, (previous?.count ?: 0) + 1, key)
@@ -53,11 +62,11 @@ class LocationHistory(context: Context) {
 
     /** Drops what is older than [keepDays]. */
     fun prune(keepDays: Int, now: Long = System.currentTimeMillis()) {
-        synchronized(lock) { commit(_entries.value, keepDays, now) }
+        scope.launch { commit(_entries.value, keepDays, now) }
     }
 
     fun clear() {
-        synchronized(lock) { commit(emptyList(), Int.MAX_VALUE, 0L) }
+        scope.launch { commit(emptyList(), Int.MAX_VALUE, 0L) }
     }
 
     private fun commit(list: List<LocationHistoryEntry>, keepDays: Int, now: Long) {
@@ -72,8 +81,8 @@ class LocationHistory(context: Context) {
         runCatching { MapsLinks.destinationOf(url) }.getOrNull()?.lowercase() ?: url.lowercase()
 
     private fun load(): List<LocationHistoryEntry> = try {
-        if (!file.exists()) emptyList() else {
-            val array = JSONArray(file.readText())
+        run {
+            val array = JSONArray(file.readFully().decodeToString())
             (0 until array.length()).map {
                 val o = array.getJSONObject(it)
                 LocationHistoryEntry(
@@ -85,6 +94,8 @@ class LocationHistory(context: Context) {
                 )
             }.sortedByDescending { it.lastSentAt }
         }
+    } catch (_: FileNotFoundException) {
+        emptyList()
     } catch (e: Exception) {
         Log.w("LocationHistory", "Unreadable history, starting empty", e)
         emptyList()
@@ -99,7 +110,14 @@ class LocationHistory(context: Context) {
                         .put("at", it.lastSentAt).put("count", it.count).put("key", it.key)
                 )
             }
-            file.writeText(array.toString())
+            val output = file.startWrite()
+            try {
+                output.write(array.toString().toByteArray())
+                file.finishWrite(output)
+            } catch (e: Exception) {
+                file.failWrite(output)
+                throw e
+            }
         } catch (e: Exception) {
             Log.w("LocationHistory", "Couldn't save the history", e)
         }

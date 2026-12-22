@@ -19,7 +19,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://api.xposed.info/") }
         // sherpa-onnx (offline speech recognition for voice replies): the variant with ONNX Runtime
         // built in, so that it can live beside ONNX Runtime's own library. Only on its releases.
         ivy {

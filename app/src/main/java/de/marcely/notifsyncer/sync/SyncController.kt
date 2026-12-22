@@ -153,8 +153,15 @@ class SyncController(private val context: Context) {
         scope.launch { networkCheck.withLock { checkNetwork() } }
     }
 
+    /** The next check counts as a new network, so auto-start looks at it again. Main thread. */
+    fun forgetNetworkState() {
+        lastNetworkState = null
+    }
+
     private suspend fun checkNetwork() {
         val (ssid, isApEnabled, isWifiConnected) = withContext(Dispatchers.IO) {
+            // Loads the pairings, should they not be yet: below, on Main, that would block.
+            app.securityManager.getAuthorizedDevices()
             Triple(getCurrentSsid(), isHotspotEnabled(), isWifiConnected())
         }
         val ip = withContext(Dispatchers.IO) { app.nsdManagerHelper.getLocalIpAddress() }
@@ -273,8 +280,18 @@ class SyncController(private val context: Context) {
         Log.d("SyncController", "Peer connected: $peerId")
     }
 
-    fun onProtocolVersionMismatch(peerName: String) {
-        onProtocolEvent("Device '$peerName' tried to connect, but uses a different protocol version.")
+    /** When the user was last told about a device's other version: it keeps trying to connect. */
+    private val versionNoticeAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun onProtocolVersionMismatch(peerId: String, peerName: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = versionNoticeAt[peerId]
+        if (last != null && now - last < VERSION_NOTICE_INTERVAL_MS) return
+        // Any device in the network can cause these: not remembered without limit.
+        if (versionNoticeAt.size >= 50) versionNoticeAt.clear()
+        versionNoticeAt[peerId] = now
+        // Kept until a screen is open: nothing else says why the devices don't connect anymore.
+        onProtocolEvent("'$peerName' has a different version of this app. Update it on both devices to connect them.", sticky = true)
     }
 
     fun onPeerRemovedUs(peerName: String) {
@@ -298,10 +315,6 @@ class SyncController(private val context: Context) {
 
     private fun startSync() {
         Log.d("SyncController", "Auto-starting sync and connect all")
-        app.connectionManager.connectAll()
-    }
-
-    fun startManualDiscovery() {
         app.connectionManager.connectAll()
     }
 
@@ -330,6 +343,7 @@ class SyncController(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun acquireMulticastLock() {
         try {
             if (multicastLock == null) {
@@ -343,6 +357,7 @@ class SyncController(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun releaseMulticastLock() {
         try {
             if (multicastLock?.isHeld == true) multicastLock?.release()
@@ -351,15 +366,9 @@ class SyncController(private val context: Context) {
         }
     }
 
-    private fun stopSync() {
-        Log.d("SyncController", "Auto-stopping sync")
-        releaseWifiLock()
-        releaseMulticastLock()
-        app.connectionManager.stop()
-        app.nsdManagerHelper.release()
-    }
-
     companion object {
+        private const val VERSION_NOTICE_INTERVAL_MS = 10 * 60_000L
+
         /**
          * A list without any paired device counts as empty, so removing the last listed device
          * doesn't leave all others out. The hotspot is only asked about if the answer matters.

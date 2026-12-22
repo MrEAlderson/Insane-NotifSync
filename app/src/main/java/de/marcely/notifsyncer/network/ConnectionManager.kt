@@ -14,6 +14,8 @@ class ConnectionManager(private val app: MessengerApp) {
     @OptIn(ExperimentalCoroutinesApi::class)
     // No engine means no events: emptyFlow() instead of a throwaway MutableSharedFlow nobody emits to.
     val incomingEvents = _engine.flatMapLatest { it?.incomingEvents ?: emptyFlow() }
+        // Few: packets can carry pictures. With slow receivers the engine reads more slowly.
+        .buffer(16)
         .shareIn(app.connectionManagerScope, SharingStarted.Eagerly)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,7 +56,11 @@ class ConnectionManager(private val app: MessengerApp) {
 
     companion object {
         const val PROTOCOL_MAGIC = 0x494E534E // "INSN"
-        const val PROTOCOL_VERSION = 1
+        /**
+         * Both devices need the same. 2: a login that can't be echoed, keys per connection, and
+         * pairings that only end with an encrypted packet.
+         */
+        const val PROTOCOL_VERSION = 2
 
         /** Optional packets: [NetPacket.CarAppsRequest] and [NetPacket.CarAppsList]. */
         const val FEATURE_CAR_APPS = "car_apps"
@@ -83,6 +89,9 @@ class ConnectionManager(private val app: MessengerApp) {
         /** [NetPacket.AssistantActionRequest] and [NetPacket.AssistantActionResult]: DriveBy-Auto's assistant actions. */
         const val FEATURE_ASSISTANT_ACTIONS = "assistant_actions"
 
+        /** [NetPacket.NotificationActionResult]: replies are answered with whether they went out. */
+        const val FEATURE_ACTION_RESULT = "action_result"
+
         /**
          * Not a packet: DriveBy-Auto is installed on the announcing device. Only says whether
          * "Assistant Actions" has a use with that device.
@@ -99,7 +108,7 @@ class ConnectionManager(private val app: MessengerApp) {
          * Announced in every Handshake. Only says which packets this version can read; whether a
          * feature is used is decided by its own (off by default) setting.
          */
-        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT, FEATURE_DESTINATION_RESULT, FEATURE_ASSISTANT_ACTIONS)
+        val SUPPORTED_FEATURES = listOf(FEATURE_CAR_APPS, FEATURE_CAR_MEDIA, FEATURE_CAR_MEDIA_BROWSE, FEATURE_CAR_RECENT_REPLIES, FEATURE_PLAIN_REMOTE_INPUT, FEATURE_DESTINATION_RESULT, FEATURE_ASSISTANT_ACTIONS, FEATURE_ACTION_RESULT)
     }
 
     fun start() {
