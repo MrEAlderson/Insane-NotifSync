@@ -1,44 +1,73 @@
-<h1><img align="left" src="https://github.com/user-attachments/assets/4ca2a043-67d0-466c-8a16-5ed4a546e4f0" style="height: 1.4em; vertical-align: middle;" alt="Fyt++"> Insane NotifSync</h1>
-Synchronize notifications from one device to the other - displayed either within its own overlay or in your notifications.
-The overlay was designed for headunits, so that you can see and e.g. easily reply to your messages.
+<div align="center">
 
-### Screenshots
+<img src="docs/icon.png" height="96" alt="">
 
+# Insane NotifSync
 
-<br />
+Your phone's messages on your headunit. Listen to them and reply by voice, without picking up the phone.<br />
+Works between any two Android devices, directly over Wi-Fi or a hotspot.
 
-### Features
-* Overlay
-  * Have a small floating button on your screen to open the overlay
-  * The overlay lists notifications from your or connected devices
-  * It's designed to be minimalistic and easy to use: Only see what you need to see without distraction
-  * TTS and STT: Play them out loud and reply to them, similar to Android Auto's notifications
-  * Supports multi-text conversations, images, emojis etc
-  * Supports alarm apps: Easily see the status or disable running alarms
-  * Supports navigation links: Your friend sent you directions? Start navigation without having to type it into Maps yourself
-  * And a lot more found in the settings
-* Notifications pop-up
-  * (Bundled with overlay)
-  * Have an Android Auto-like notification pop up
-  * Reply to it with easy-to-reach buttons, or just swipe it away
-* Replica Notifications
-  * If the overlay is not for you, you may as well make notifications appear from other devices on your own
-  * Attempts to make the original notification appear as close to the real one as possible
-* Destination Sharing
-  * Scenario: Before you enter your car, you are checking on your phone where you want to drive to
-  * Usually, this would mean that you'd have to type it all out again on your headunit
-  * Not anymore: Simply share the directions with this app, and it'd open on your headunit immediately
-  * The best: It even works if you aren't in the car yet. Your shared navigation link is queued until a connection is established
-  * Supported apps: Google Maps (more can be added on request)
-* Auto start
-  * Define precisely when you want the app to form its connection
-  * Avoids the app draining your battery in the background
+[![Android 7 or newer](https://img.shields.io/badge/Android-7%2B-3DDC84?logo=android&logoColor=white)](#requirements)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<br />
+[Download](https://github.com/MrEAlderson/Insane-NotifSync/releases) · [Features](#features) · [Setup](#setup)
 
-### Requirements
-* Android 7 or newer
+<a href="docs/screenshots/overlay.webp"><img src="docs/screenshots/overlay.webp" alt="The overlay next to a running navigation, showing a message with a Navigate button and a group chat" /></a>
 
-<br />
+</div>
 
-[Download the latest release here](https://github.com/MrEAlderson/Insane-NotifSync/releases)
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/screenshots/pop-up.webp"><img alt="Pop-up of a new message with Play and Reply" src="docs/screenshots/preview/pop-up.webp" /></a><br />Pop-up for new messages</td>
+    <td width="50%" align="center"><a href="docs/screenshots/voice-reply.webp"><img alt="The overlay asking whether to reply to Emma" src="docs/screenshots/preview/voice-reply.webp" /></a><br />Reply by voice</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="docs/screenshots/recent-places.webp"><img alt="List of places that were sent to the headunit" src="docs/screenshots/preview/recent-places.webp" /></a><br />Places you sent to the car</td>
+    <td width="50%" align="center"><a href="docs/screenshots/timers.webp"><img alt="A running timer above a message" src="docs/screenshots/preview/timers.webp" /></a><br />Timers and alarms</td>
+  </tr>
+</table>
+
+<p align="center"><sub>Click an image to see the whole screen</sub></p>
+
+## Features
+
+### Overlay
+* A small floating button opens your messages on top of any app
+* Reads messages out loud, then asks whether you want to reply. Just say it, no typing needed
+* Pop-up for new messages with big Play and Reply buttons. Swipe it away if it's not important
+* Group chats, pictures, stickers and emojis
+* Somebody sent you a Google Maps link? Tap Navigate
+* Shows running timers and stopwatches, and lets you stop a ringing alarm
+* Size, position, colors, sounds and a lot more can be changed in the settings
+
+### Voice
+* Messages are read in the language they are written in
+* Pick between Google's speech recognition, or Whisper and Parakeet, which run offline on the device
+* Music gets quieter or pauses while a message is read
+
+### Destination sharing
+* Look up a place on your phone, share it with this app, and navigation starts on your headunit
+* Not in the car yet? It waits until both devices are connected (20 minutes by default)
+* Optionally keeps a list of recent places, so that you can go there again
+* Works with Google Maps (more can be added on request)
+
+### Notifications without the overlay
+<a href="docs/screenshots/android-notification.webp"><img width="480" alt="A message from the phone as a regular Android notification" src="docs/screenshots/preview/android-notification.webp" /></a>
+
+* Shows them as regular Android notifications instead, as close to the original as possible
+* Swipe one away and it's gone on the other device too
+* You choose which apps get synced
+
+### Connection
+* Connects by itself: always, only in certain Wi-Fi networks, or only while your hotspot is on
+* No account and no server in between. Devices are paired with a code and the connection is encrypted
+
+## Requirements
+* Two devices with Android 7 or newer
+* Both in the same Wi-Fi, or one connected to the other's hotspot
+
+## Setup
+1. Install the [latest release](https://github.com/MrEAlderson/Insane-NotifSync/releases) on both devices
+2. Tap **Pair Device** on both, and check that they show the same code
+3. On the headunit, turn on **Settings > Notifications Overlay**
+4. Optional: turn on **Settings > Destination Sharing** on both
