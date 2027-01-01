@@ -14,9 +14,9 @@
       </trusted-artifacts>
    </configuration>
    <components>
-      <component group="k2-fsa" name="sherpa-onnx-static-link-onnxruntime" version="2.0.3">
-         <artifact name="sherpa-onnx-static-link-onnxruntime-2.0.3.aar">
-            <sha256 value="7744a3a8f08f017d59c2d8ed8d9b700345561f5abe9f4e06dc6eaef3a0b977b4" origin="GitHub release v2.0.3"/>
+      <component group="k2-fsa" name="sherpa-onnx-static-link-onnxruntime" version="2.0.4">
+         <artifact name="sherpa-onnx-static-link-onnxruntime-2.0.4.aar">
+            <sha256 value="0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087" origin="GitHub release v2.0.4"/>
          </artifact>
       </component>
    </components>

@@ -11,18 +11,18 @@ composeBom = "2026.12.00"
 kotlinxSerialization = "1.13.0"
 securityCrypto = "1.1.0"
 libxposed = "102.0.0"
-jmdns = "3.6.5"
+jmdns = "3.6.6"
 ktor = "3.6.3"
 coroutines = "1.11.0"
 refine = "4.4.0"
 annotation = "1.11.0"
-collection = "1.6.0"
+collection = "1.7.0"
 savedstate = "1.5.0"
-sherpaOnnx = "2.0.3"
+sherpaOnnx = "2.0.4"
 # Also change OnnxRuntimeLibrary.kt, which downloads the native library of this version.
 onnxruntime = "1.32.0"
 androidxMedia = "1.8.0"
-json = "20250517"
+json = "20261213"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
