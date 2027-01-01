@@ -7,12 +7,13 @@
 Your phone's messages on your headunit. Listen to them and reply by voice, without picking up the phone.<br />
 Works between any two Android devices, directly over Wi-Fi or a hotspot.
 
+[![Latest release](https://img.shields.io/github/v/release/MrEAlderson/Insane-NotifSync?label=release)](https://github.com/MrEAlderson/Insane-NotifSync/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/MrEAlderson/Insane-NotifSync/total)](https://github.com/MrEAlderson/Insane-NotifSync/releases)
 [![Android 7 or newer](https://img.shields.io/badge/Android-7%2B-3DDC84?logo=android&logoColor=white)](#requirements)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Download](https://github.com/MrEAlderson/Insane-NotifSync/releases) · [Features](#features) · [Setup](#setup)
 
-<a href="docs/screenshots/overlay.webp"><img src="docs/screenshots/overlay.webp" alt="The overlay next to a running navigation, showing a message with a Navigate button and a group chat" /></a>
+<a href="https://cdn.jsdelivr.net/gh/MrEAlderson/Insane-NotifSync@master/docs/video.mp4"><img src="docs/screenshots/video.webp" alt="Play the video: the overlay next to a running navigation, showing a message with a Navigate button and a group chat" /></a>
 
 </div>
 
