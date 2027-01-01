@@ -43,9 +43,9 @@ object UpdateChecker {
     }
 
     /**
-     * A release has one APK per [variant] ("arm", "arm64", "x86"; the flavors in app/build.gradle.kts),
-     * named "...-<variant>.apk" by the build workflow. Only the installed variant is offered: another
-     * one may not run on this device.
+     * The build workflow names the APK of a release "...-arm.apk". The name has to stay: the app looks
+     * for the one that ends with its own [variant] (the flavor in app/build.gradle.kts), so that an
+     * "x86" build isn't offered an APK it can't run.
      */
     internal fun parse(json: String, variant: String): AppRelease? {
         val release = JSONObject(json)
@@ -84,18 +84,11 @@ object UpdateChecker {
         return core.split('.').map { it.toIntOrNull() ?: return null }
     }
 
-    /**
-     * The release notes are Markdown (see the build workflow); the dialog shows plain text. Without
-     * the "Download" section: the app picks the right APK by itself.
-     */
+    /** The release notes are Markdown (see the build workflow); the dialog shows plain text. */
     internal fun tidyNotes(markdown: String): String {
-        var isDownloadSection = false
         return markdown.lineSequence()
             .map { it.trim() }
-            .filterNot { line ->
-                if (line.startsWith("#")) isDownloadSection = line.trimStart('#').trim().equals("Download", ignoreCase = true)
-                isDownloadSection || line.startsWith("**Full Changelog**")
-            }
+            .filterNot { it.startsWith("**Full Changelog**") }
             .map { line ->
                 line.replace(Regex("^#+\\s*"), "")
                     .replace(Regex("^[*-]\\s+"), "• ")

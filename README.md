@@ -68,19 +68,10 @@ Works between any two Android devices, directly over Wi-Fi or a hotspot.
 * Both in the same Wi-Fi, or one connected to the other's hotspot
 
 ## Setup
-1. Install the [latest release](https://github.com/MrEAlderson/Insane-NotifSync/releases/latest) on both devices. **FYT / DUDU headunit? Always take the `arm` file**
+1. Install the [latest release](https://github.com/MrEAlderson/Insane-NotifSync/releases/latest) on both devices
 2. Tap **Pair Device** on both, and check that they show the same code
 3. On the headunit, turn on **Settings > Notifications Overlay**
 4. Optional: turn on **Settings > Destination Sharing** on both
 
-### Which file?
-| File | For |
-| --- | --- |
-| `arm` | **FYT / DUDU headunits**, and every other phone or headunit. Take this one if you're not sure |
-| `arm64` | Only 64-bit devices, such as phones from the last few years. Smaller download |
-| `x86` | Only emulators on a PC |
-
-Your two devices can use different files.
-
 ### Updates
-The app tells you about new versions when you open it, and installs them for you. It picks the right file by itself. You can turn this off under **Settings > Updates**.
+The app tells you about new versions when you open it, and installs them for you. You can turn this off under **Settings > Updates**.

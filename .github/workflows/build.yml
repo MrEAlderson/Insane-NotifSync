@@ -78,16 +78,14 @@ jobs:
           } > keystore.properties
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      # A release has one APK per variant (the flavors in app/build.gradle.kts). They are large and only
-      # differ in the speech engine's native libraries, so other builds just make the "arm" one.
-      - name: Compile release APKs and instrumented tests
+      # Only the "arm" flavor is released: it runs on every phone and headunit.
+      - name: Compile release APK and instrumented tests
         # Empty except when publishing a release; the app then reports the tag as its version.
         env:
           ORG_GRADLE_PROJECT_appVersion: ${{ inputs.version }}
-          TASK: ${{ github.event_name == 'workflow_dispatch' && 'assembleRelease' || 'assembleArmRelease' }}
-        run: bash ./gradlew "$TASK" compileArmDebugAndroidTestKotlin
+        run: bash ./gradlew assembleArmRelease compileArmDebugAndroidTestKotlin
 
-      - name: Collect APKs
+      - name: Collect APK
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
@@ -95,14 +93,11 @@ jobs:
           if [ "$SIGNED" != "true" ]; then suffix="-debugkey"; fi
           mkdir dist
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
-          for apk in app/build/outputs/apk/*/release/app-*-release.apk; do
-            variant=$(basename "$(dirname "$(dirname "$apk")")")
-            target="dist/InsaneNotifSync-${GITHUB_SHA::7}-$variant$suffix.apk"
-            cp "$apk" "$target"
-            "$apksigner" verify --print-certs "$target"
-          done
+          target="dist/InsaneNotifSync-${GITHUB_SHA::7}-arm$suffix.apk"
+          cp app/build/outputs/apk/arm/release/app-arm-release.apk "$target"
+          "$apksigner" verify --print-certs "$target"
 
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: apk
@@ -172,20 +167,8 @@ jobs:
             range="HEAD"
             link="$url/commits/$VERSION"
           fi
-          # The app's update dialog leaves the "Download" section out (UpdateChecker.tidyNotes).
+          # The app's update dialog shows them too (UpdateChecker.tidyNotes).
           {
-            echo "## Download"
-            echo "> [!IMPORTANT]"
-            echo "> **FYT / DUDU headunit? Take the \`arm\` file**, with every update."
-            echo
-            echo "| Your device | File |"
-            echo "| --- | --- |"
-            echo "| **FYT / DUDU headunit**, or you're not sure | \`InsaneNotifSync-$VERSION-arm.apk\` |"
-            echo "| Phone from the last few years (64-bit, smaller download) | \`InsaneNotifSync-$VERSION-arm64.apk\` |"
-            echo "| Emulator on a PC | \`InsaneNotifSync-$VERSION-x86.apk\` |"
-            echo
-            echo "Your two devices can use different files. Updates from within the app pick the right one by themselves."
-            echo
             echo "## Changes"
             git log --no-merges --pretty='* %s (%h)' "$range"
             echo
@@ -197,13 +180,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
-          for variant in arm arm64 x86; do
-            mv dist/InsaneNotifSync-*-"$variant".apk "dist/InsaneNotifSync-$VERSION-$variant.apk"
-          done
-          # The app's updater finds its APK by the end of the file name. The text after # is what the
-          # release page shows instead of the file name.
-          gh release create "$VERSION" \
-            "dist/InsaneNotifSync-$VERSION-arm.apk#arm: FYT / DUDU headunits, and every other phone or headunit" \
-            "dist/InsaneNotifSync-$VERSION-arm64.apk#arm64: only 64-bit phones, smaller download" \
-            "dist/InsaneNotifSync-$VERSION-x86.apk#x86: only emulators on a PC" \
+          # Installed apps find their update by the end of the file name: it has to stay "-arm.apk".
+          # The text after # is what the release page shows instead of the file name.
+          apk="dist/InsaneNotifSync-$VERSION-arm.apk"
+          mv dist/InsaneNotifSync-*-arm.apk "$apk"
+          files=("$apk#Insane NotifSync $VERSION")
+          # v1.0 also came as "arm64", which only looks for a file of that name. The release after it
+          # brings those installations over to the one APK.
+          if [ "$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)" = "v1.0" ]; then
+            cp "$apk" "dist/InsaneNotifSync-$VERSION-arm64.apk"
+            files+=("dist/InsaneNotifSync-$VERSION-arm64.apk#Same file, for automatic updates from v1.0 (arm64)")
+          fi
+          gh release create "$VERSION" "${files[@]}" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

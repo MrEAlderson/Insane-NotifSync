@@ -41,19 +41,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // The speech engine's native libraries are nearly all of the APK, once per processor type.
-    // "arm" runs on every phone and headunit; "arm64" only on 64-bit ones, but is about 40 %
-    // smaller. "x86" is for the emulator. The updater looks for the APK of the installed flavor by
-    // its name: a new flavor also has to be added to .github/workflows/build.yml.
+    // The speech engine's native libraries are most of the APK, once per processor type. Only "arm"
+    // is released: it runs on every phone and headunit. "x86" is for emulators on the developer's PC.
     flavorDimensions += "abi"
     productFlavors {
         create("arm") {
             dimension = "abi"
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-        }
-        create("arm64") {
-            dimension = "abi"
-            ndk { abiFilters += "arm64-v8a" }
         }
         create("x86") {
             dimension = "abi"
@@ -62,7 +56,7 @@ android {
     }
 
     lint {
-        // Would run once per flavor in a release build. The build workflow runs it instead, once:
+        // The build workflow runs it instead:
         // gradlew lintArmDebug
         checkReleaseBuilds = false
     }
@@ -104,7 +98,12 @@ android {
     }
     packaging {
         jniLibs {
+            // Compressed, which more than halves the download: GitHub doesn't compress it, unlike
+            // Google Play. Android unpacks the libraries when it installs the app.
+            useLegacyPackaging = true
             excludes += "lib/x86/**"
+            // Downloaded when it's needed, see OnnxRuntimeLibrary.
+            excludes += "**/libonnxruntime.so"
         }
     }
     buildFeatures {

@@ -61,7 +61,7 @@ class UpdateTest {
     }
 
     private val release = """{"tag_name":"v1.1",
-        "body":"## Download\r\n| Device | File |\r\n| FYT | arm |\r\n\r\n## Changes\r\n* Add thing (abc1234)\r\n\r\n**Full Changelog**: https://x",
+        "body":"## Changes\r\n* Add thing (abc1234)\r\n\r\n**Full Changelog**: https://x",
         "assets":[{"name":"mapping.txt","browser_download_url":"https://x/m"},
         {"name":"InsaneNotifSync-v1.1-arm64.apk","size":4,"browser_download_url":"https://x/arm64.apk"},
         {"name":"InsaneNotifSync-v1.1-arm.apk","size":5,"digest":"sha256:AB12","browser_download_url":"https://x/arm.apk"}]}"""
@@ -76,8 +76,7 @@ class UpdateTest {
     }
 
     @Test
-    fun staysWithTheInstalledVariant() {
-        assertEquals("https://x/arm64.apk", UpdateChecker.parse(release, "arm64")!!.apkUrl)
+    fun neverOffersAnApkForAnotherProcessor() {
         assertNull(UpdateChecker.parse(release, "x86"))
     }
 
@@ -86,14 +85,12 @@ class UpdateTest {
         assertNull(UpdateChecker.parse("""{"tag_name":"v2","body":null,"assets":[]}""", "arm"))
     }
 
-    /** The updater finds an APK by the name the workflow gives it. */
+    /** Installed apps, v1.0 included, find the APK by the end of this name. */
     @Test
-    fun workflowPublishesEveryVariant() {
-        val flavors = Regex("""create\("(\w+)"\) \{\s+dimension = "abi"""")
-            .findAll(File("build.gradle.kts").readText()).map { it.groupValues[1] }.toList()
+    fun workflowNamesTheApkAsTheUpdaterExpects() {
         val workflow = File("../.github/workflows/build.yml").readText()
-        assertEquals(listOf("arm", "arm64", "x86"), flavors)
-        for (flavor in flavors) assertTrue(flavor, "InsaneNotifSync-\$VERSION-$flavor.apk#" in workflow)
+        assertTrue("InsaneNotifSync-\$VERSION-arm.apk" in workflow)
+        assertTrue("create(\"arm\")" in File("build.gradle.kts").readText())
     }
 
     @Test

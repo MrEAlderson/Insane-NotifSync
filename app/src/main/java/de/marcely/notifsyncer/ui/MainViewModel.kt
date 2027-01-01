@@ -730,7 +730,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setExperimentalLanguageDetection(enabled: Boolean) {
         app.settingsManager.experimentalLanguageDetection = enabled
-        if (!enabled) de.marcely.notifsyncer.overlay.stt.LanguageId.release()
+        val model = de.marcely.notifsyncer.overlay.stt.SpeechModel.LANGUAGE_ID
+        if (enabled) {
+            if (!app.speechModelManager.isUsable(model)) app.speechModelManager.download(model)
+        } else {
+            app.speechModelManager.cancelDownload(model)
+            de.marcely.notifsyncer.overlay.stt.LanguageId.release()
+        }
     }
 
     fun downloadSpeechModel(model: de.marcely.notifsyncer.overlay.stt.SpeechModel) {

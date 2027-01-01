@@ -1,12 +1,14 @@
 package de.marcely.notifsyncer.overlay.stt
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import de.marcely.notifsyncer.BuildConfig
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.WhisperModelSize
 import de.marcely.notifsyncer.utils.supervisedScope
@@ -29,9 +31,23 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 
 /** One file of a model: where it comes from, how big it is, and its checksum. */
-data class ModelFile(val name: String, val url: String, val sizeBytes: Long, val sha256: String)
+data class ModelFile(
+    val name: String,
+    val url: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    /** Set if the file is a part of a ZIP file at [url]. Size and checksum are those of the unpacked file. */
+    val packed: PackedRange? = null
+) {
+    val downloadBytes: Long get() = packed?.length ?: sizeBytes
+}
+
+/** The compressed (deflate) data of one file within a ZIP file. */
+data class PackedRange(val offset: Long, val length: Long)
 
 /** An on-device speech model, downloaded on demand. */
 enum class SpeechModel(val id: String, val files: List<ModelFile>) {
@@ -63,10 +79,11 @@ enum class SpeechModel(val id: String, val files: List<ModelFile>) {
             HfFile("tokens.txt", 93_939L, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d")
         )
     ),
-    /** Tells which of the chosen languages is spoken (experimental), see [LanguageId]. */
+    /** Tells which of the chosen languages is spoken (experimental), see [LanguageId]. With what runs it. */
     LANGUAGE_ID(
         "lang-id-ecapa",
         listOf(
+            OnnxRuntimeLibrary.file(BuildConfig.FLAVOR, Process.is64Bit()),
             languageIdFile("lang-id-ecapa.onnx", 759_814L, "4af3b6a5b4165f78715fe363ed6b7650d5f77ed0a6e2966c500eadc46252a288"),
             languageIdFile("lang-id-ecapa.onnx.data", 85_327_872L, "78fefd776536f4a686bcf705dedb8e9a497b924a2107a949b42a24b2b90174a2")
         )
@@ -82,7 +99,8 @@ enum class SpeechModel(val id: String, val files: List<ModelFile>) {
         )
     );
 
-    val totalBytes: Long get() = files.sumOf { it.sizeBytes }
+    /** What has to be downloaded for it. */
+    val totalBytes: Long get() = files.sumOf { it.downloadBytes }
 
     companion object {
         fun forEngine(engine: SpeechEngineType, whisperSize: WhisperModelSize): SpeechModel? = when (engine) {
@@ -166,7 +184,7 @@ class SpeechModelManager(context: Context) {
                         for (file in part.files) {
                             val target = fileOf(part, file.name)
                             if (target.isFile && target.length() == file.sizeBytes) {
-                                done += file.sizeBytes
+                                done += file.downloadBytes
                                 continue
                             }
                             val base = done
@@ -174,8 +192,10 @@ class SpeechModelManager(context: Context) {
                                 done = base + bytes
                                 setState(model, ModelState.Downloading((done.toFloat() / total).coerceIn(0f, 1f), done, total))
                             }
-                            done = base + file.sizeBytes
+                            done = base + file.downloadBytes
                         }
+                        // Left over from an earlier version of the app.
+                        dirOf(part).listFiles()?.filter { f -> part.files.none { it.name == f.name } }?.forEach { it.delete() }
                     }
                     if (part != model) setState(part, stateOnDisk(part))
                 }
@@ -224,6 +244,7 @@ class SpeechModelManager(context: Context) {
             throw IOException("Not enough storage: ${(file.sizeBytes + SPARE_BYTES - free) / 1_000_000 + 1} MB more needed")
         }
         val part = File(target.path + ".part")
+        part.delete()
         var url = URL(file.url)
         var connection: HttpURLConnection
         // HttpURLConnection doesn't follow redirects to another host on its own (Hugging Face and
@@ -234,6 +255,8 @@ class SpeechModelManager(context: Context) {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false
+                // One byte more than needed: Inflater may ask for it at the end.
+                file.packed?.let { setRequestProperty("Range", "bytes=${it.offset}-${it.offset + it.length}") }
             }
             val code = connection.responseCode
             if (code in 300..399) {
@@ -243,18 +266,19 @@ class SpeechModelManager(context: Context) {
                 if (++redirects > 8) throw IOException("Too many redirects")
                 continue
             }
-            if (code != HttpURLConnection.HTTP_OK) {
+            if (code != if (file.packed != null) HttpURLConnection.HTTP_PARTIAL else HttpURLConnection.HTTP_OK) {
                 connection.disconnect()
                 throw IOException("HTTP $code for ${file.name}")
             }
             break
         }
 
+        val inflater = file.packed?.let { Inflater(true) }
         try {
             var read = 0L
             var lastReport = 0L
             val digest = MessageDigest.getInstance("SHA-256")
-            connection.inputStream.use { input ->
+            connection.inputStream.let { if (inflater != null) InflaterInputStream(it, inflater, 64 * 1024) else it }.use { input ->
                 part.outputStream().use { output ->
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
@@ -266,7 +290,7 @@ class SpeechModelManager(context: Context) {
                         read += n
                         if (read - lastReport > 512 * 1024) {
                             lastReport = read
-                            onProgress(read)
+                            onProgress(inflater?.bytesRead ?: read)
                         }
                     }
                 }
@@ -277,8 +301,11 @@ class SpeechModelManager(context: Context) {
             // A damaged model can crash the app from native code when it is loaded.
             val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
             if (sha256 != file.sha256) throw IOException("${file.name} arrived damaged, please try again")
+            // Since Android 17, a native library that could be written to is refused.
+            if (file.name.endsWith(".so")) part.setReadOnly()
             if (!part.renameTo(target)) throw IOException("Could not store ${file.name}")
         } finally {
+            inflater?.end()
             connection.disconnect()
             if (part.exists() && !target.exists()) part.delete()
         }

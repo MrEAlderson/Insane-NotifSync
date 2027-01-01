@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.overlay.stt
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -49,6 +50,14 @@ object LanguageId {
     /** Any other failure (memory, say) is tried again after a while. */
     @Volatile private var retryAt = 0L
     @Volatile private var watching = false
+
+    /**
+     * ONNX Runtime isn't in the APK, see [OnnxRuntimeLibrary]. Loaded by hand before its Java part
+     * is first used, it is there when that one's small library (in the APK) asks for it by name.
+     */
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
+    private fun loadRuntime(models: SpeechModelManager) =
+        System.load(models.fileOf(SpeechModel.LANGUAGE_ID, OnnxRuntimeLibrary.NAME).path)
 
     /** Loads the model ahead, so that the first listening doesn't wait for it. */
     fun warm(context: Context, models: SpeechModelManager) {
@@ -108,10 +117,11 @@ object LanguageId {
         if (broken || SystemClock.uptimeMillis() < retryAt || !models.isReady(SpeechModel.LANGUAGE_ID)) return null
         return try {
             val started = SystemClock.uptimeMillis()
+            loadRuntime(models)
             val env = OrtEnvironment.getEnvironment()
             // Not all the cores: the recognizer and the microphone want theirs.
             val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
-            val path = models.fileOf(SpeechModel.LANGUAGE_ID, SpeechModel.LANGUAGE_ID.files.first().name).path
+            val path = models.fileOf(SpeechModel.LANGUAGE_ID, "lang-id-ecapa.onnx").path
             OrtSession.SessionOptions().use { options ->
                 options.setIntraOpNumThreads(threads)
                 options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
