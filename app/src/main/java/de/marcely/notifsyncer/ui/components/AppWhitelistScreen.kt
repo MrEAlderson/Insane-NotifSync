@@ -12,11 +12,13 @@ import androidx.compose.material.icons.filled.SyncDisabled
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.ui.AppListViewModel
 import de.marcely.notifsyncer.ui.MainViewModel
 
@@ -36,7 +38,7 @@ fun AppWhitelistScreen(whitelist: Set<String>, viewModel: MainViewModel, appList
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Sync all apps", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.apps_sync_all), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 16.dp))
             Switch(checked = syncAll, onCheckedChange = { viewModel.setSyncAllApps(it) })
         }
         
@@ -62,7 +64,7 @@ private fun AllSyncDisabledWarning() {
             Icon(Icons.Default.SyncDisabled, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                "Syncing is disabled for all paired devices. Go to the 'Devices' tab to enable it.",
+                stringResource(R.string.apps_sync_disabled),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
@@ -83,7 +85,7 @@ private fun AppListWithSearch(
         value = searchQuery,
         onValueChange = { appListViewModel.setSearchQuery(it) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        placeholder = { Text("Search apps...") },
+        placeholder = { Text(stringResource(R.string.apps_search)) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = if (searchQuery.isNotEmpty()) {
             { IconButton(onClick = { appListViewModel.setSearchQuery("") }) { Icon(Icons.Default.Clear, contentDescription = null) } }
@@ -92,7 +94,7 @@ private fun AppListWithSearch(
     )
 
     Text(
-        "App Whitelist (${whitelist.size} enabled)",
+        stringResource(R.string.apps_whitelist, whitelist.size),
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.padding(horizontal = 16.dp),
     )
@@ -135,7 +137,7 @@ private fun NoAppsSelectedWarning() {
             Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                "No apps selected. No notifications will be synced unless you enable at least one app or turn on 'Sync all apps'.",
+                stringResource(R.string.apps_none_selected),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
@@ -151,12 +153,12 @@ private fun SyncAllActiveInfo() {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                "Syncing all notifications.",
+                stringResource(R.string.apps_syncing_all),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Text(
-                "Notifications from all apps will be mirrored to your other device (Android's own system status notifications excluded).",
+                stringResource(R.string.apps_syncing_all_text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )

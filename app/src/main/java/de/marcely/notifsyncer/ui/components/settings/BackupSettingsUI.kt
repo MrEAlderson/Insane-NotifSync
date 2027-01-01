@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.ui.MainViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,8 +40,8 @@ fun BackupSettingsUI(viewModel: MainViewModel) {
 
     Column {
         SettingsActionItem(
-            title = "Export Settings",
-            description = "Save all settings to a file, e.g. on this device or in Google Drive",
+            title = stringResource(R.string.backup_export),
+            description = stringResource(R.string.backup_export_text),
             icon = Icons.Default.FileUpload
         ) {
             val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
@@ -47,8 +49,8 @@ fun BackupSettingsUI(viewModel: MainViewModel) {
         }
 
         SettingsActionItem(
-            title = "Import Settings",
-            description = "Replace all settings with those from an exported file",
+            title = stringResource(R.string.backup_import),
+            description = stringResource(R.string.backup_import_text),
             icon = Icons.Default.FileDownload
         ) {
             importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
@@ -58,20 +60,19 @@ fun BackupSettingsUI(viewModel: MainViewModel) {
     confirmImport?.let { uri ->
         AlertDialog(
             onDismissRequest = { confirmImport = null },
-            title = { Text("Import Settings?") },
+            title = { Text(stringResource(R.string.backup_import_confirm)) },
             text = {
                 Text(
-                    "All current settings are replaced by the ones in the file, and the app restarts. Paired devices stay as they are. " +
-                        "If the file uses an on-device speech engine, its model is downloaded again (best over Wi-Fi)."
+                    stringResource(R.string.backup_import_confirm_text)
                 )
             },
             confirmButton = {
                 Button(onClick = {
                     confirmImport = null
                     viewModel.importSettings(uri)
-                }) { Text("Import") }
+                }) { Text(stringResource(R.string.backup_import_button)) }
             },
-            dismissButton = { TextButton(onClick = { confirmImport = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { confirmImport = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }

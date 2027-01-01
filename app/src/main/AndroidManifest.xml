@@ -100,7 +100,7 @@
 
         <activity
             android:name="de.marcely.notifsyncer.share.DestinationShareActivity"
-            android:label="Destination Sharing"
+            android:label="@string/settings_destination"
             android:enabled="false"
             android:exported="true"
             android:theme="@style/Theme.NotifSyncer">

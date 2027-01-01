@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.P2pSyncEngine
 import de.marcely.notifsyncer.security.SecurityManager
@@ -42,7 +44,11 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Authorized Devices", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.devices_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
 
             Button(
                 onClick = { viewModel.openPairingDialog() },
@@ -52,7 +58,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Pair Device", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.devices_pair), style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
 
@@ -92,7 +98,7 @@ fun DevicesScreen(devices: List<SecurityManager.DeviceInfo>, connectedPeers: Set
                     Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isSearchingDevices) "Connecting…" else "Connect All", style = MaterialTheme.typography.labelLarge)
+                Text(if (isSearchingDevices) stringResource(R.string.devices_connecting) else stringResource(R.string.devices_connect_all), style = MaterialTheme.typography.labelLarge)
             }
             if (isSearchingDevices) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -159,7 +165,7 @@ private fun LocalIpCard(ipAddress: String) {
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Your IP: ",
+                text = stringResource(R.string.devices_your_ip) + " ",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -188,7 +194,7 @@ private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Networking Error / Warning",
+                    text = stringResource(R.string.devices_error_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     fontWeight = FontWeight.Bold
@@ -207,7 +213,7 @@ private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Retry / Restart Network")
+                Text(stringResource(R.string.devices_retry))
             }
         }
     }
@@ -242,16 +248,16 @@ private fun SearchingHint(search: P2pSyncEngine.SearchState?, onCancel: () -> Un
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (secondsLeft != null && secondsLeft > 0) {
-                    "Searching for your devices… %d:%02d left".format(secondsLeft / 60, secondsLeft % 60)
+                    stringResource(R.string.devices_searching_left, "%d:%02d".format(secondsLeft / 60, secondsLeft % 60))
                 } else {
-                    "Searching for your devices…"
+                    stringResource(R.string.devices_searching)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = onCancel) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         }
     }
@@ -275,14 +281,14 @@ private fun NetworkNotConnectedBanner() {
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "No Local Network Connection",
+                    text = stringResource(R.string.devices_no_network),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Connect to Wi-Fi or Ethernet for device discovery and syncing.",
+                    text = stringResource(R.string.devices_no_network_text),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -313,7 +319,7 @@ private fun PairingDiscoveryDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Pair New Device")
+                Text(stringResource(R.string.pairing_title))
             }
         },
         text = {
@@ -346,12 +352,12 @@ private fun PairingDiscoveryDialog(
                         }
                     }
                     Spacer(modifier = Modifier.height(20.dp))
-                    Text("Pairing Successful!", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.pairing_success), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Connected and authorized securely.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.pairing_success_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (connectionStatus is ConnectionStatus.Handshaking && !connectionStatus.isAuthorized) {
                     if (connectionStatus.pin != null) {
-                        Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.pairing_verify_code), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
                             shape = MaterialTheme.shapes.medium,
@@ -367,21 +373,21 @@ private fun PairingDiscoveryDialog(
                             )
                         }
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text("Device: ${connectionStatus.peer}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.pairing_device, connectionStatus.peer), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Spacer(modifier = Modifier.height(16.dp))
                         CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Establishing secure connection...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.pairing_securing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Spacer(modifier = Modifier.height(24.dp))
                         CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text("Connecting to ${connectionStatus.peer}...", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.pairing_connecting_to, connectionStatus.peer), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Waiting for peer to respond to pairing request...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.pairing_waiting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else if (connectionStatus is ConnectionStatus.PairingRequested) {
-                    Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.pairing_verify_code), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(16.dp))
                     Surface(
                         shape = MaterialTheme.shapes.medium,
@@ -397,7 +403,7 @@ private fun PairingDiscoveryDialog(
                         )
                     }
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Device: ${connectionStatus.request.deviceName}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.pairing_device, connectionStatus.request.deviceName), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = { viewModel.acceptPairing(connectionStatus.request) },
@@ -405,17 +411,17 @@ private fun PairingDiscoveryDialog(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Accept & Pair")
+                        Text(stringResource(R.string.pairing_accept))
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Searching for nearby devices...", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.pairing_searching), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Make sure the other device has clicked 'Pair Device' as well.",
+                        text = stringResource(R.string.pairing_both_sides),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -426,7 +432,7 @@ private fun PairingDiscoveryDialog(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outlineVariant)
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("No nearby devices found yet...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                                Text(stringResource(R.string.pairing_none_found), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                             }
                         }
                     } else {
@@ -451,7 +457,7 @@ private fun PairingDiscoveryDialog(
                                             ) {
                                                 Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Pair")
+                                                Text(stringResource(R.string.pairing_pair))
                                             }
                                         }
                                     )
@@ -465,7 +471,7 @@ private fun PairingDiscoveryDialog(
         confirmButton = {
             if (isSuccess) {
                 Button(onClick = onDismiss) {
-                    Text("Done")
+                    Text(stringResource(R.string.done))
                 }
             } else {
                 // Empty or handled in dismissButton
@@ -473,7 +479,7 @@ private fun PairingDiscoveryDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (isSuccess) "Close" else "Cancel")
+                Text(if (isSuccess) stringResource(R.string.close) else stringResource(R.string.cancel))
             }
         }
     )
@@ -489,15 +495,15 @@ private fun PairingHelpCard() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(12.dp))
-                Text("How to pair a new device:", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.pairing_help_title), style = MaterialTheme.typography.titleSmall)
             }
             Spacer(modifier = Modifier.height(8.dp))
             
             val steps = listOf(
-                "1. Ensure both devices are on the same Wi-Fi network.",
-                "2. Tap 'Pair Device' above on both devices.",
-                "3. Verify the 6-digit PIN code matches on both screens.",
-                "4. Accept the secure pairing request."
+                stringResource(R.string.pairing_help_1),
+                stringResource(R.string.pairing_help_2),
+                stringResource(R.string.pairing_help_3),
+                stringResource(R.string.pairing_help_4)
             )
             
             steps.forEach { step ->
@@ -528,23 +534,22 @@ private fun DeviceListItem(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (isConnected) "● Connected" else "○ Disconnected",
+                        text = if (isConnected) "● " + stringResource(R.string.device_connected) else "○ " + stringResource(R.string.device_disconnected),
                         color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
                 
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
                     SyncDirectionIcon(
                         active = device.isSyncEnabled, 
                         icon = Icons.AutoMirrored.Filled.Send, 
-                        label = "Sending"
+                        label = stringResource(R.string.device_sending)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
                     SyncDirectionIcon(
                         active = device.isPeerSyncEnabled, 
                         icon = Icons.AutoMirrored.Filled.Input, 
-                        label = "Receiving"
+                        label = stringResource(R.string.device_receiving)
                     )
                 }
             }
@@ -568,6 +573,7 @@ private fun SyncDirectionIcon(active: Boolean, icon: androidx.compose.ui.graphic
             text = label, 
             style = MaterialTheme.typography.labelSmall,
             color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+            maxLines = 1,
             modifier = Modifier.padding(start = 4.dp)
         )
     }
@@ -597,16 +603,16 @@ private fun DeviceActions(
                 RefreshingIcon()
             } else {
                 IconButton(onClick = { viewModel.refreshConnection(device.id) }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Re-connect")
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.device_reconnect))
                 }
             }
         } else {
             IconButton(onClick = { viewModel.disconnect() }) {
-                Icon(Icons.Default.LinkOff, contentDescription = "Close connection", tint = MaterialTheme.colorScheme.error)
+                Icon(Icons.Default.LinkOff, contentDescription = stringResource(R.string.device_close_connection), tint = MaterialTheme.colorScheme.error)
             }
         }
         IconButton(onClick = { onRemoveRequest(device) }) {
-            Icon(Icons.Default.Delete, contentDescription = "Remove")
+            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.device_remove))
         }
     }
 }
@@ -625,7 +631,7 @@ private fun RefreshingIcon() {
     )
     Icon(
         Icons.Default.Refresh, 
-        contentDescription = "Refreshing...", 
+        contentDescription = stringResource(R.string.device_refreshing), 
         modifier = Modifier.rotate(rotation).padding(12.dp),
         tint = MaterialTheme.colorScheme.primary
     )
@@ -639,8 +645,8 @@ private fun RemoveDeviceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Remove Device") },
-        text = { Text("Are you sure you want to remove '${device.name}'? You will need to pair again to sync.") },
+        title = { Text(stringResource(R.string.device_remove_title)) },
+        text = { Text(stringResource(R.string.device_remove_text, device.name)) },
         confirmButton = {
             Button(
                 onClick = { 
@@ -648,10 +654,10 @@ private fun RemoveDeviceDialog(
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            ) { Text("Remove") }
+            ) { Text(stringResource(R.string.device_remove)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }

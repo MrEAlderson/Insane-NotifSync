@@ -16,13 +16,16 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.components.*
@@ -67,7 +70,7 @@ class MainActivity : ComponentActivity() {
                                 try {
                                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                 } catch (_: Exception) {
-                                    Toast.makeText(this, "Could not open Notification Listener Settings", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, R.string.notification_settings_failed, Toast.LENGTH_SHORT).show()
                                 }
                             },
                         )
@@ -138,11 +141,11 @@ fun MainScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(openSubmenu?.title ?: "Insane NotifSyncer") },
+                title = { Text(stringResource(openSubmenu?.title ?: R.string.app_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (openSubmenu != null) {
                         IconButton(onClick = { navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                         }
                     }
                 },
@@ -150,7 +153,7 @@ fun MainScreen(
                     val notificationGranted by viewModel.isNotificationAccessGranted.collectAsStateWithLifecycle()
                     if (!notificationGranted) {
                         IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Notifications, contentDescription = "Grant Notification Access", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Default.Notifications, contentDescription = stringResource(R.string.grant_notification_access), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -158,9 +161,9 @@ fun MainScreen(
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == TAB_DEVICES, onClick = { selectTab(TAB_DEVICES) }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text("Devices") })
-                NavigationBarItem(selected = selectedTab == TAB_APPS, onClick = { selectTab(TAB_APPS) }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text("Apps") })
-                NavigationBarItem(selected = selectedTab == TAB_SETTINGS, onClick = { selectTab(TAB_SETTINGS) }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = selectedTab == TAB_DEVICES, onClick = { selectTab(TAB_DEVICES) }, icon = { Icon(Icons.Default.Devices, contentDescription = null) }, label = { Text(stringResource(R.string.tab_devices)) })
+                NavigationBarItem(selected = selectedTab == TAB_APPS, onClick = { selectTab(TAB_APPS) }, icon = { Icon(Icons.Default.Apps, contentDescription = null) }, label = { Text(stringResource(R.string.tab_apps)) })
+                NavigationBarItem(selected = selectedTab == TAB_SETTINGS, onClick = { selectTab(TAB_SETTINGS) }, icon = { Icon(Icons.Default.Settings, contentDescription = null) }, label = { Text(stringResource(R.string.tab_settings)) })
             }
         },
     ) { padding ->
@@ -194,10 +197,10 @@ private fun PairingRequestDialog(s: ConnectionStatus.PairingRequested, viewModel
         // Back declines (an explicit choice), but a stray tap outside must not.
         onDismissRequest = { viewModel.declinePairing() },
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text("Secure Pairing Request") },
+        title = { Text(stringResource(R.string.pairing_request_title)) },
         text = { 
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text("Verify this code on BOTH devices:", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.pairing_verify_code), style = MaterialTheme.typography.labelSmall)
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = s.pin,
@@ -206,22 +209,22 @@ private fun PairingRequestDialog(s: ConnectionStatus.PairingRequested, viewModel
                     letterSpacing = 8.sp
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("Device: ${s.request.deviceName}", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.pairing_device, s.request.deviceName), style = MaterialTheme.typography.bodyMedium)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Only accept if the codes match exactly.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.pairing_only_if_match), style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
             Button(
                 onClick = { viewModel.acceptPairing(s.request) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) { Text("Accept & Pair") }
+            ) { Text(stringResource(R.string.pairing_accept)) }
         },
         dismissButton = {
             TextButton(
                 onClick = { viewModel.declinePairing() },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text("Decline") }
+            ) { Text(stringResource(R.string.pairing_decline)) }
         },
     )
 }

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import de.marcely.notifsyncer.R
 
 object SystemScreens {
     /**
@@ -31,7 +32,7 @@ object SystemScreens {
         }
         Toast.makeText(
             context,
-            "This device has no settings for it. Allow it from a computer: adb shell appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow",
+            context.getString(R.string.overlay_permission_no_screen, "adb shell appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow"),
             Toast.LENGTH_LONG
         ).show()
     }

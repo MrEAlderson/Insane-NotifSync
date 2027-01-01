@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.security
 import android.content.Context
 import android.os.UserManager
 import android.util.Log
+import de.marcely.notifsyncer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,7 +107,7 @@ class SecurityManager(context: Context) {
 
     /** Called after the pairings had to be set aside because they can't be read. */
     private fun notifyPairingsReset() {
-        val message = "The saved pairings can't be read. Please pair your devices again."
+        val message = appContext.getString(R.string.event_pairings_unreadable)
         try {
             (appContext as? de.marcely.notifsyncer.MessengerApp)?.syncController?.onProtocolEvent(message, sticky = true)
         } catch (_: Exception) {
@@ -170,5 +171,5 @@ class SecurityManager(context: Context) {
         return SecretKeySpec(device.key, "AES")
     }
 
-    fun getDeviceName(deviceId: String): String = devices()?.get(deviceId)?.name ?: "Unknown Device"
+    fun getDeviceName(deviceId: String): String = devices()?.get(deviceId)?.name ?: appContext.getString(R.string.device_unknown)
 }

@@ -1,7 +1,9 @@
 package de.marcely.notifsyncer.ui.components.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -17,8 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.ui.MainViewModel
 
@@ -26,16 +30,16 @@ import de.marcely.notifsyncer.ui.MainViewModel
  * A settings page opened from the main settings list, or from another page ([parent], where back
  * leads). An enum so it survives rotation/process death.
  */
-enum class SettingsSubmenu(val title: String, val parent: SettingsSubmenu? = null) {
-    ShowNotifications("Show Notifications"),
-    NotificationsOverlay("Notifications Overlay"),
-    DestinationSharing("Destination Sharing"),
-    AssistantActions("Assistant Actions"),
-    OverlayContent("What's Shown", NotificationsOverlay),
-    OverlayBubble("Floating Bubble", NotificationsOverlay),
-    OverlayPanel("Notification Center", NotificationsOverlay),
-    OverlayVoice("Voice & Speech", NotificationsOverlay),
-    OverlayAdvanced("Advanced", NotificationsOverlay);
+enum class SettingsSubmenu(@StringRes val title: Int, val parent: SettingsSubmenu? = null) {
+    ShowNotifications(R.string.settings_show_notifications),
+    NotificationsOverlay(R.string.settings_overlay),
+    DestinationSharing(R.string.settings_destination),
+    AssistantActions(R.string.settings_assistant),
+    OverlayContent(R.string.overlay_content, NotificationsOverlay),
+    OverlayBubble(R.string.overlay_bubble, NotificationsOverlay),
+    OverlayPanel(R.string.overlay_panel, NotificationsOverlay),
+    OverlayVoice(R.string.overlay_voice, NotificationsOverlay),
+    OverlayAdvanced(R.string.overlay_advanced, NotificationsOverlay);
 
     /** How many pages deep this is (0 for a page opened from the settings list). */
     val depth: Int get() = generateSequence(parent) { it.parent }.count()
@@ -114,7 +118,7 @@ fun SettingsActionItem(
         leadingContent = { Icon(icon, contentDescription = null) },
         trailingContent = {
             if (statusIcon != null) {
-                Icon(statusIcon, contentDescription = "Active", tint = MaterialTheme.colorScheme.primary)
+                Icon(statusIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             } else {
                 action()
             }
@@ -125,16 +129,16 @@ fun SettingsActionItem(
 
 @Composable
 fun ThemeSelector(currentTheme: SettingsManager.AppTheme, viewModel: MainViewModel) {
-    Row(
+    FlowRow(
         modifier = Modifier
             .padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SettingsManager.AppTheme.entries.forEach { theme ->
             val label = when (theme) {
-                SettingsManager.AppTheme.SYSTEM -> "System"
-                SettingsManager.AppTheme.LIGHT -> "Light"
-                SettingsManager.AppTheme.DARK -> "Dark"
+                SettingsManager.AppTheme.SYSTEM -> stringResource(R.string.theme_system)
+                SettingsManager.AppTheme.LIGHT -> stringResource(R.string.theme_light)
+                SettingsManager.AppTheme.DARK -> stringResource(R.string.theme_dark)
             }
             FilterChip(
                 selected = currentTheme == theme,

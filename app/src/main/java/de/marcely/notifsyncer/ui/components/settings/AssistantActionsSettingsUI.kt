@@ -37,10 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.assistant.AssistantActionsProvider
 import de.marcely.notifsyncer.ui.MainViewModel
 
@@ -77,14 +79,13 @@ fun AssistantActionsSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
     Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f)) {
         Text(
-            "Ask DriveBy-Auto's assistant in the car for an alarm, a timer or a text message, " +
-                "and your phone does it. Turn this on on both devices.",
+            stringResource(R.string.assistant_intro),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
 
-        SettingsHeader("This device is")
+        SettingsHeader(stringResource(R.string.assistant_this_device))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             SegmentedButton(
                 selected = inCar,
@@ -92,25 +93,25 @@ fun AssistantActionsSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
                 enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(0, 2),
                 icon = { SegmentedButtonDefaults.Icon(inCar) { Icon(Icons.Default.DirectionsCar, null, Modifier.size(18.dp)) } }
-            ) { Text("In the car") }
+            ) { Text(stringResource(R.string.assistant_in_car)) }
             SegmentedButton(
                 selected = !inCar,
                 onClick = { viewModel.setAssistantActionsRole(inCar = false) },
                 enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
                 icon = { SegmentedButtonDefaults.Icon(!inCar) { Icon(Icons.Default.Smartphone, null, Modifier.size(18.dp)) } }
-            ) { Text("My phone") }
+            ) { Text(stringResource(R.string.assistant_my_phone)) }
         }
         Text(
-            if (inCar) "Passes the assistant's requests on to your phone."
-            else "Does what the assistant in the car was asked for.",
+            if (inCar) stringResource(R.string.assistant_in_car_text)
+            else stringResource(R.string.assistant_my_phone_text),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
         if (inCar && !driveByAutoInstalled) {
             Text(
-                "DriveBy-Auto isn't installed on this device.",
+                stringResource(R.string.assistant_not_installed),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
@@ -119,17 +120,17 @@ fun AssistantActionsSettingsUI(viewModel: MainViewModel, enabled: Boolean) {
 
         if (!inCar) {
             PermissionRow(
-                title = "Send text messages",
+                title = stringResource(R.string.assistant_sms),
                 granted = canSendSms,
-                missing = "Needed for texts you dictate in the car.",
+                missing = stringResource(R.string.assistant_sms_missing),
                 icon = Icons.Default.Sms,
                 enabled = enabled,
                 onAllow = { smsPermission.launch(Manifest.permission.SEND_SMS) }
             )
             PermissionRow(
-                title = "Start alarms right away",
+                title = stringResource(R.string.assistant_clock),
                 granted = canOpenClock,
-                missing = "Without \"Display over other apps\", you tap a notification to finish them.",
+                missing = stringResource(R.string.assistant_clock_missing),
                 icon = Icons.Default.Layers,
                 enabled = enabled,
                 onAllow = {
@@ -151,9 +152,9 @@ private fun ProjectLinks() {
     }
     OutlinedCard(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Works together", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.assistant_together), style = MaterialTheme.typography.titleSmall)
             Text(
-                "DriveBy-Auto runs in the car, Insane NotifSync connects it to your phone.",
+                stringResource(R.string.assistant_together_text),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
@@ -190,11 +191,11 @@ private fun PermissionRow(
 ) {
     SettingsActionItem(
         title = title,
-        description = if (granted) "Allowed" else missing,
+        description = if (granted) stringResource(R.string.allowed) else missing,
         icon = icon,
         action = {
-            if (granted) Icon(Icons.Default.CheckCircle, contentDescription = "Allowed", tint = MaterialTheme.colorScheme.primary)
-            else FilledTonalButton(onClick = onAllow, enabled = enabled) { Text("Allow") }
+            if (granted) Icon(Icons.Default.CheckCircle, contentDescription = stringResource(R.string.allowed), tint = MaterialTheme.colorScheme.primary)
+            else FilledTonalButton(onClick = onAllow, enabled = enabled) { Text(stringResource(R.string.allow)) }
         },
         onClick = { if (!granted && enabled) onAllow() }
     )

@@ -190,7 +190,7 @@ class AssistantActionsManager(private val app: MessengerApp) {
                 action.message?.take(MAX_LABEL)?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
                 val days = action.days.filter { it in 1..7 }.distinct()
                 if (days.isNotEmpty()) intent.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
-                startClock(intent, "Set alarm for %02d:%02d".format(action.hour, action.minute))
+                startClock(intent, app.getString(R.string.assistant_set_alarm, "%02d:%02d".format(action.hour, action.minute)))
             }
         }
         "timer" -> {
@@ -200,7 +200,7 @@ class AssistantActionsManager(private val app: MessengerApp) {
                     .putExtra(AlarmClock.EXTRA_LENGTH, action.seconds)
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 action.message?.take(MAX_LABEL)?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-                startClock(intent, "Start a timer for ${length(action.seconds)}")
+                startClock(intent, app.getString(R.string.assistant_start_timer, length(action.seconds)))
             }
         }
         "sms" -> sendSms(action.to.orEmpty(), action.text.orEmpty())
@@ -209,19 +209,19 @@ class AssistantActionsManager(private val app: MessengerApp) {
         // What the car took for a timer may be an alarm ringing: that is what to stop then.
         "stop_timer" -> if (namedIsRingingAlarm(action)) carryOut(action.copy(kind = "stop_alarm"))
         else pressTimerButton(STOP_TIMER_WORDS, action)
-            ?: startClock(Intent(AlarmClock.ACTION_DISMISS_TIMER), "Stop the timer")
+            ?: startClock(Intent(AlarmClock.ACTION_DISMISS_TIMER), app.getString(R.string.assistant_stop_timer))
         // Alarms: Android's own commands, which stop the ringing itself (Samsung's "Dismiss" button
         // in the notification doesn't).
         "stop_alarm" -> startClock(
             Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT),
-            "Stop the alarm",
+            app.getString(R.string.assistant_stop_alarm),
         )
         // As long as the alarm is set to snooze (Samsung Clock ignores a length of its own).
         "snooze_alarm" -> startClock(
             Intent(AlarmClock.ACTION_SNOOZE_ALARM).apply {
                 if (action.minute in 1..60) putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, action.minute)
             },
-            "Snooze the alarm",
+            app.getString(R.string.assistant_snooze_alarm),
         )
         else -> AssistantActionResultCode.FAILED
     }
@@ -289,7 +289,11 @@ class AssistantActionsManager(private val app: MessengerApp) {
         val h = seconds / 3600
         val m = seconds % 3600 / 60
         val s = seconds % 60
-        return listOfNotNull(h.takeIf { it > 0 }?.let { "$it h" }, m.takeIf { it > 0 }?.let { "$it min" }, s.takeIf { it > 0 }?.let { "$it s" })
+        return listOfNotNull(
+            h.takeIf { it > 0 }?.let { app.getString(R.string.duration_hours, it) },
+            m.takeIf { it > 0 }?.let { app.getString(R.string.duration_minutes, it) },
+            s.takeIf { it > 0 }?.let { app.getString(R.string.duration_seconds, it.toString()) }
+        )
             .joinToString(" ")
     }
 
@@ -315,14 +319,14 @@ class AssistantActionsManager(private val app: MessengerApp) {
     private fun offerAsNotification(intent: Intent, what: String) {
         val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Assistant Actions", NotificationManager.IMPORTANCE_HIGH))
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, app.getString(R.string.settings_assistant), NotificationManager.IMPORTANCE_HIGH))
         }
         val id = NOTIFICATION_BASE + notificationCount.getAndIncrement() % 20
         val open = PendingIntent.getActivity(app, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         manager.notify(id, NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(what)
-            .setContentText("Asked for in your car. Tap to finish.")
+            .setContentText(app.getString(R.string.assistant_tap_to_finish))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

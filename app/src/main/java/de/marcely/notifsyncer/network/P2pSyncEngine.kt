@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.network
 import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.ServerSocket
@@ -203,7 +204,7 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
             } catch (e: Exception) {
                 if (!stopped) {
                     Log.e("P2pSyncEngine", "P2P engine error", e)
-                    updateStatus(ConnectionStatus.Error(e.message ?: "Unknown error"))
+                    updateStatus(ConnectionStatus.Error(e.message ?: app.getString(R.string.status_unknown_error)))
                 }
             }
         }

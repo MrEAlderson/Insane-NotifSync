@@ -3,6 +3,7 @@ package de.marcely.notifsyncer.share.maps
 import android.content.Context
 import android.location.Geocoder
 import android.util.Log
+import de.marcely.notifsyncer.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -34,7 +35,15 @@ object LinkPreviewLoader {
         val stopAddresses = destination?.via.orEmpty().map { stop ->
             stop.point?.takeIf { stop.name == null }?.let { addressAt(context, it) }
         }
-        val preview = LinkPreview.of(service, destination, address, stopAddresses)
+        val preview = LinkPreview.of(
+            service, destination, address, stopAddresses,
+            LinkWords(
+                link = { context.getString(R.string.places_link, it) },
+                leadsSomewhere = context.getString(R.string.places_link_text),
+                pinned = context.getString(R.string.places_pinned),
+                stop = context.getString(R.string.places_stop),
+            )
+        )
         val stopsKnown = destination?.via.orEmpty().indices.all { i ->
             destination!!.via[i].let { it.name != null || it.point == null } || stopAddresses[i] != null
         }

@@ -49,4 +49,11 @@ class TextLanguageTest {
         // A borrowed word doesn't turn an English sentence into another language.
         assertEquals("en", TextLanguage.detect("We had such a good time at the Oktoberfest, danke", listOf("en")))
     }
+
+    @Test
+    fun vietnameseIsNotTakenForAnotherLanguage() {
+        assertEquals("vi", TextLanguage.detect("Mình về nhà rồi, có gì gọi nhé", listOf("vi")))
+        assertEquals("vi", TextLanguage.detect("Hôm nay bạn có đi làm không?", listOf("en")))
+        assertEquals("it", TextLanguage.detect("Ciao, guarda questo, è molto bello", listOf("vi")))
+    }
 }

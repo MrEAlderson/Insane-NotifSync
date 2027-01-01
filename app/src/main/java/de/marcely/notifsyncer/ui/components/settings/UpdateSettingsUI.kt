@@ -11,8 +11,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.update.UpdatePhase
 import de.marcely.notifsyncer.update.UpdateViewModel
 
@@ -25,30 +27,30 @@ fun UpdateSettingsUI(viewModel: UpdateViewModel) {
         val release = uiState.release
         if (release != null && uiState.phase != UpdatePhase.CHECKING) {
             SettingsActionItem(
-                title = "Update to ${release.version}",
-                description = "Download and install the new version",
+                title = stringResource(R.string.update_to, release.version),
+                description = stringResource(R.string.update_to_text),
                 icon = Icons.Default.NewReleases,
                 onClick = viewModel::showDialog
             )
         }
 
         SettingsSwitchItem(
-            title = "Check when I open the app",
-            description = "Asks GitHub for a newer release. Never in the background.",
+            title = stringResource(R.string.update_on_open),
+            description = stringResource(R.string.update_on_open_text),
             icon = Icons.Default.SystemUpdate,
             checked = uiState.isCheckOnOpenEnabled,
             onCheckedChange = viewModel::setCheckOnOpenEnabled
         )
 
         val outcome = when (uiState.phase) {
-            UpdatePhase.CHECKING -> "\nChecking…"
-            UpdatePhase.UP_TO_DATE -> "\nYou're up to date"
-            UpdatePhase.CHECK_FAILED -> "\nCouldn't check. Are you online?"
-            else -> ""
+            UpdatePhase.CHECKING -> stringResource(R.string.update_checking)
+            UpdatePhase.UP_TO_DATE -> stringResource(R.string.update_up_to_date)
+            UpdatePhase.CHECK_FAILED -> stringResource(R.string.update_check_failed)
+            else -> null
         }
         SettingsActionItem(
-            title = "Check for updates",
-            description = "Installed version: ${uiState.currentVersion}$outcome",
+            title = stringResource(R.string.update_check),
+            description = listOfNotNull(stringResource(R.string.update_installed, uiState.currentVersion), outcome).joinToString("\n"),
             icon = Icons.Default.Refresh,
             statusIcon = Icons.Default.CheckCircle.takeIf { uiState.phase == UpdatePhase.UP_TO_DATE },
             action = {

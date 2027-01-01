@@ -2,6 +2,7 @@ package de.marcely.notifsyncer.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import de.marcely.notifsyncer.R
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -333,10 +334,10 @@ class SettingsManager(private val context: Context) {
         val root = try {
             org.json.JSONObject(json)
         } catch (e: Exception) {
-            throw IllegalArgumentException("Not a settings file")
+            throw IllegalArgumentException(context.getString(R.string.backup_not_settings))
         }
-        if (root.optString("format") != EXPORT_FORMAT) throw IllegalArgumentException("Not a settings file of this app")
-        val values = root.optJSONObject("settings") ?: throw IllegalArgumentException("The file contains no settings")
+        if (root.optString("format") != EXPORT_FORMAT) throw IllegalArgumentException(context.getString(R.string.backup_not_ours))
+        val values = root.optJSONObject("settings") ?: throw IllegalArgumentException(context.getString(R.string.backup_empty))
         val accepted = LinkedHashMap<String, Any>()
         for (key in values.keys()) {
             val entry = values.optJSONObject(key) ?: continue
@@ -354,7 +355,7 @@ class SettingsManager(private val context: Context) {
             }
             SettingsSchema.accept(key, value)?.let { accepted[key] = it }
         }
-        if (accepted.isEmpty()) throw IllegalArgumentException("The file contains no settings")
+        if (accepted.isEmpty()) throw IllegalArgumentException(context.getString(R.string.backup_empty))
 
         val editor = prefs.edit().clear()
         for ((key, value) in accepted) {

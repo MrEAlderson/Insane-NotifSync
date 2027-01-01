@@ -14,9 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.security.SecurityManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,14 +45,14 @@ class DestinationShareActivity : ComponentActivity() {
 
     private fun share(app: MessengerApp) {
         if (!app.settingsManager.canSendDestinations) {
-            Toast.makeText(this, "Sending destinations is disabled in settings.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.destination_sending_disabled, Toast.LENGTH_SHORT).show()
             finish()
             return
         }
 
         val sharedText = extractSharedText(intent)
         if (sharedText.isNullOrBlank()) {
-            Toast.makeText(this, "No valid destination found to share.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.destination_none_found, Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -59,20 +61,20 @@ class DestinationShareActivity : ComponentActivity() {
         val devices = app.securityManager.getAuthorizedDevices()
 
         if (devices.isEmpty()) {
-            Toast.makeText(this, "No authorized devices found.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.destination_no_devices, Toast.LENGTH_SHORT).show()
             finish()
             return
         }
 
         if (targetDeviceId != null) {
             if (!app.securityManager.isDeviceAuthorized(targetDeviceId)) {
-                Toast.makeText(this, "Target device is not authorized.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.destination_not_authorized, Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
             val targetDeviceName = app.securityManager.getDeviceName(targetDeviceId)
             app.destinationSharingManager.queueDestination(targetDeviceId, sharedText)
-            Toast.makeText(this, "Destination queued for $targetDeviceName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.destination_queued, targetDeviceName), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -80,7 +82,7 @@ class DestinationShareActivity : ComponentActivity() {
         if (devices.size == 1) {
             val device = devices.first()
             app.destinationSharingManager.queueDestination(device.id, sharedText)
-            Toast.makeText(this, "Destination queued for ${device.name}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.destination_queued, device.name), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -95,7 +97,7 @@ class DestinationShareActivity : ComponentActivity() {
                         devices = devices,
                         onDeviceSelected = { device ->
                             app.destinationSharingManager.queueDestination(device.id, sharedText)
-                            Toast.makeText(this, "Destination queued for ${device.name}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, getString(R.string.destination_queued, device.name), Toast.LENGTH_SHORT).show()
                             finish()
                         },
                         onDismiss = { finish() }
@@ -135,7 +137,7 @@ private fun DevicePickerSheet(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            Text("Select Target Device", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.destination_select_device), style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(16.dp))
             LazyColumn {
                 items(devices) { device ->

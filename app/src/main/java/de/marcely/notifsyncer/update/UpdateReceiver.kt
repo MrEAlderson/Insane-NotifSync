@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.util.Log
+import androidx.annotation.StringRes
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.ui.MainActivity
 import de.marcely.notifsyncer.utils.RootShell
 import de.marcely.notifsyncer.utils.supervisedScope
@@ -34,7 +36,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 try {
                     context.startActivity(confirm!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Exception) {
-                    UpdateInstaller.report(InstallResult.Failed("Android's installer could not be opened."))
+                    UpdateInstaller.report(InstallResult.Failed(R.string.update_installer_failed))
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
@@ -76,12 +78,13 @@ class UpdateReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun failureMessage(status: Int): String = when (status) {
+    @StringRes
+    private fun failureMessage(status: Int): Int = when (status) {
         PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-            "The update doesn't fit the installed app (for example a differently signed build)."
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "There is not enough free storage."
-        PackageInstaller.STATUS_FAILURE_BLOCKED -> "The system blocked the installation."
-        else -> "The update could not be installed."
+            R.string.update_does_not_fit
+        PackageInstaller.STATUS_FAILURE_STORAGE -> R.string.update_no_storage
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> R.string.update_blocked
+        else -> R.string.update_not_installed
     }
 
     companion object {

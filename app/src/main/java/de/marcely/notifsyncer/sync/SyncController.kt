@@ -10,6 +10,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.settings.SettingsManager
 import kotlinx.coroutines.*
@@ -291,11 +292,11 @@ class SyncController(private val context: Context) {
         if (versionNoticeAt.size >= 50) versionNoticeAt.clear()
         versionNoticeAt[peerId] = now
         // Kept until a screen is open: nothing else says why the devices don't connect anymore.
-        onProtocolEvent("'$peerName' has a different version of this app. Update it on both devices to connect them.", sticky = true)
+        onProtocolEvent(context.getString(R.string.event_other_version, peerName), sticky = true)
     }
 
     fun onPeerRemovedUs(peerName: String) {
-        onProtocolEvent("Connection closed: '$peerName' has removed this device from its authorized list.")
+        onProtocolEvent(context.getString(R.string.event_removed_us, peerName))
     }
 
     /**

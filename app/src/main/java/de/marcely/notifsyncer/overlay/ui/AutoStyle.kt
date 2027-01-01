@@ -7,18 +7,23 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,7 +34,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.settings.SettingsManager
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -49,7 +61,6 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 /** Colors of the Android Auto style surfaces, in a night (dark) and a day (light) variant. */
 @Immutable
@@ -154,7 +165,7 @@ internal fun AutoActionButton(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             modifier = modifier.height(52.dp)
         ) {
-            androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = androidx.compose.ui.Alignment.Center) {
+            BoxWithConstraints(contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                 val textWidth = remember(text, measurer) { measurer.measure(text, style, maxLines = 1).size.width }
@@ -174,18 +185,64 @@ internal fun AutoActionButton(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
         modifier = modifier.height(52.dp)
     ) {
-        when {
-            leading != null -> leading()
-            icon != null -> Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        BoxWithConstraints(contentAlignment = Alignment.Center) {
+            val textWidth = rememberTextWidth(text, 16.sp, FontWeight.SemiBold)
+            val textFits = textWidth <= maxWidth
+            // Long words on a narrow card: without the icon there is room for the text, and where
+            // even that isn't enough, the icon says more than a cut-off word.
+            val showsPicture = (leading != null || icon != null) && (textWidth + 30.dp <= maxWidth || !textFits)
+            val showsText = textFits || !showsPicture || leading != null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showsPicture) {
+                    if (leading != null) leading()
+                    else if (icon != null) Icon(imageVector = icon, contentDescription = text.takeIf { !showsText }, modifier = Modifier.size(22.dp))
+                    if (showsText) Spacer(modifier = Modifier.width(8.dp))
+                }
+                if (showsText) {
+                    Text(
+                        text = text,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    }
+}
+
+/** How wide [text] is on one line. */
+@Composable
+internal fun rememberTextWidth(text: String, fontSize: TextUnit, fontWeight: FontWeight): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(text, fontSize, fontWeight, measurer, density) {
+        // Rounded up, as the layout does.
+        with(density) { (measurer.measure(text, TextStyle(fontSize = fontSize, fontWeight = fontWeight), maxLines = 1).size.width + 1).toDp() }
+    }
+}
+
+/** The "Clear all" of a header; only its symbol where the words would take the title's room. */
+@Composable
+internal fun AutoClearAllButton(
+    text: String,
+    showText: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(containerColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (showText) 16.dp else 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showText) Text(text = text, color = contentColor, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        else Icon(Icons.Default.DeleteSweep, contentDescription = text, tint = contentColor, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -303,16 +360,17 @@ internal fun ListeningMic(
     }
 }
 
-/** "now", "5 min", "14:32" or "3 Mar, 14:32" — short like Android Auto's timestamps. */
+/** stringResource(R.string.time_now), "5 min", "14:32" or "3 Mar, 14:32" — short like Android Auto's timestamps. */
+@Composable
 internal fun formatRelativeTime(timestamp: Long, now: Long): String {
-    val diffMin = (now - timestamp).coerceAtLeast(0L) / 60_000L
-    if (diffMin < 1) return "now"
-    if (diffMin < 60) return "$diffMin min"
+    val diffMin = ((now - timestamp).coerceAtLeast(0L) / 60_000L).toInt()
+    if (diffMin < 1) return stringResource(R.string.time_now)
+    if (diffMin < 60) return stringResource(R.string.duration_minutes, diffMin)
 
     val then = Calendar.getInstance().apply { timeInMillis = timestamp }
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = then.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
             then.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
-    val pattern = if (sameDay) "HH:mm" else "d MMM, HH:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(timestamp))
+    val pattern = if (sameDay) "HH:mm" else stringResource(R.string.pattern_day_time)
+    return SimpleDateFormat(pattern, LocalConfiguration.current.locales[0]).format(Date(timestamp))
 }

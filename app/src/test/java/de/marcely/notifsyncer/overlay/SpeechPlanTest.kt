@@ -54,10 +54,10 @@ class SpeechPlanTest {
 
     @Test
     fun languagesWithoutPhrasesGetEnglishOnes() {
-        val italian = SpeechPlan(listOf("it-IT"), "it-IT", detect = true)
+        val dutch = SpeechPlan(listOf("nl-NL"), "nl-NL", detect = true)
         assertEquals(
-            listOf(SpeechSegment("Anna says:", "en"), SpeechSegment("Ciao, come stai?")),
-            speak(italian, "Ciao, come stai?"),
+            listOf(SpeechSegment("Anna says:", "en"), SpeechSegment("Hoe gaat het met je?")),
+            speak(dutch, "Hoe gaat het met je?"),
         )
     }
 
@@ -68,8 +68,8 @@ class SpeechPlanTest {
             speak(english, "Schau mal hier: https://example.com/x"),
         )
         assertEquals(
-            listOf(SpeechSegment("Anna says:"), SpeechSegment("Ciao, guarda questo", "it"), SpeechSegment("a link to example.com")),
-            speak(english, "Ciao, guarda questo https://example.com/x"),
+            listOf(SpeechSegment("Anna says:"), SpeechSegment("Hoi, kijk eens naar deze", "nl"), SpeechSegment("a link to example.com")),
+            speak(english, "Hoi, kijk eens naar deze https://example.com/x"),
         )
     }
 

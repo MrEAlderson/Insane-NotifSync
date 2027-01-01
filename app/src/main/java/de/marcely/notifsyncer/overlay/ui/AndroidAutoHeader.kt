@@ -1,9 +1,9 @@
 package de.marcely.notifsyncer.overlay.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.LocationOn
@@ -25,11 +24,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.R
 
 @Composable
 fun AndroidAutoHeader(
@@ -47,6 +49,13 @@ fun AndroidAutoHeader(
     // right-to-left flips both groups, their inner order and the start/end padding in one go.
     val direction = if (reversed) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
+    BoxWithConstraints {
+    val clearAll = stringResource(R.string.panel_clear_all)
+    // Everything but the title: the margins, the count and the buttons.
+    val besidesTitle = 30.dp + 54.dp + 44.dp + (if (onHistoryClick != null) 52.dp else 0.dp) + (if (onAppsClick != null) 54.dp else 0.dp) +
+        38.dp + rememberTextWidth(clearAll, 15.sp, FontWeight.Medium)
+    val showsClearAllText = simpleNotificationCenter ||
+        rememberTextWidth(stringResource(R.string.panel_title), 22.sp, FontWeight.SemiBold) + besidesTitle <= maxWidth
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -57,10 +66,13 @@ fun AndroidAutoHeader(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             if (!simpleNotificationCenter) {
                 Text(
-                    text = "Notifications",
+                    text = stringResource(R.string.panel_title),
                     color = AutoColors.TextPrimary,
                     fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (notificationCount > 0) {
                     Spacer(modifier = Modifier.width(10.dp))
@@ -89,7 +101,7 @@ fun AndroidAutoHeader(
                     Box(modifier = Modifier.size(30.dp)) {
                         Icon(
                             imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = "Recent places",
+                            contentDescription = stringResource(R.string.places_recent),
                             tint = AutoColors.TextPrimary,
                             modifier = Modifier.size(26.dp).align(Alignment.TopStart)
                         )
@@ -117,33 +129,19 @@ fun AndroidAutoHeader(
                 Spacer(modifier = Modifier.width(2.dp))
             }
             if (notificationCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(AutoColors.ButtonBg)
-                        .clickable(onClick = onClearAllClick)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Clear all",
-                        color = AutoColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                AutoClearAllButton(clearAll, showsClearAllText, AutoColors.ButtonBg, AutoColors.TextPrimary, onClearAllClick)
                 Spacer(modifier = Modifier.width(6.dp))
             }
             IconButton(onClick = onCloseClick, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Close",
+                    contentDescription = stringResource(R.string.close),
                     tint = AutoColors.TextPrimary,
                     modifier = Modifier.size(26.dp)
                 )
             }
         }
+    }
     }
     }
 }

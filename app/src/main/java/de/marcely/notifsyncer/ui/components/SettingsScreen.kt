@@ -40,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.NotificationOverlayService
 import de.marcely.notifsyncer.settings.SettingsManager
 import de.marcely.notifsyncer.utils.SystemScreens
@@ -90,7 +92,7 @@ fun SettingsScreen(
         viewModel.refreshAssistantActionsAvailability()
         onPauseOrDispose {}
     }
-    val assistantActionsNeeds = "Needs DriveBy-Auto here or on a paired device"
+    val assistantActionsNeeds = stringResource(R.string.settings_assistant_needs)
     val maxSearchSeconds by viewModel.automationMaxSearchSeconds.collectAsStateWithLifecycle()
     val stopSearchWhenAway by viewModel.stopSearchWhenAway.collectAsStateWithLifecycle()
 
@@ -114,8 +116,8 @@ fun SettingsScreen(
                         ) {
                             item {
                                 SettingsSwitchItem(
-                                    title = "Show Notifications",
-                                    description = "Enable or disable showing received notifications within Android's notification center.",
+                                    title = stringResource(R.string.settings_show_notifications),
+                                    description = stringResource(R.string.settings_show_notifications_text),
                                     icon = Icons.Default.Notifications,
                                     checked = showNotifications,
                                     onCheckedChange = { viewModel.setShowNotifications(it) }
@@ -124,8 +126,8 @@ fun SettingsScreen(
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                                 SettingsSwitchItem(
-                                    title = "Status Notification",
-                                    description = "Show persistent notification while syncing",
+                                    title = stringResource(R.string.settings_status_notification),
+                                    description = stringResource(R.string.settings_status_notification_text),
                                     icon = Icons.Default.Notifications,
                                     checked = showNotification,
                                     enabled = showNotifications,
@@ -133,8 +135,8 @@ fun SettingsScreen(
                                 )
 
                                 SettingsSwitchItem(
-                                    title = "Swipe Sync",
-                                    description = "Swiping a mirrored notification here removes it from the source device.",
+                                    title = stringResource(R.string.settings_swipe_sync),
+                                    description = stringResource(R.string.settings_swipe_sync_text),
                                     icon = Icons.Default.Notifications,
                                     checked = swipeSyncEnabled,
                                     enabled = showNotifications,
@@ -150,13 +152,13 @@ fun SettingsScreen(
                         ) {
                             item {
                                 SettingsSwitchItem(
-                                    title = "Enable Overlay",
-                                    description = "Show draggable Android Auto-like notification floating bubble",
+                                    title = stringResource(R.string.settings_overlay_enable),
+                                    description = stringResource(R.string.settings_overlay_enable_text),
                                     icon = Icons.Default.Layers,
                                     checked = overlayEnabled,
                                     onCheckedChange = { newState ->
                                         if (newState && !Settings.canDrawOverlays(context)) {
-                                            Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
+                                            Toast.makeText(context, R.string.overlay_permission_needed, Toast.LENGTH_LONG).show()
                                             SystemScreens.openOverlayPermission(context)
                                         } else {
                                             viewModel.setOverlayEnabled(newState)
@@ -195,8 +197,8 @@ fun SettingsScreen(
                         ) {
                             item {
                                 SettingsSwitchItem(
-                                    title = "Destination Sharing",
-                                    description = "Enable or disable sharing Google Maps destinations to authorized devices.",
+                                    title = stringResource(R.string.settings_destination),
+                                    description = stringResource(R.string.settings_destination_text),
                                     icon = Icons.Default.Navigation,
                                     checked = destinationSharingEnabled,
                                     onCheckedChange = { viewModel.setDestinationSharingEnabled(it) }
@@ -215,8 +217,8 @@ fun SettingsScreen(
                         ) {
                             item {
                                 SettingsSwitchItem(
-                                    title = "Assistant Actions",
-                                    description = if (assistantActionsAvailable) "Alarms, timers and texts you ask for in the car are done on your phone."
+                                    title = stringResource(R.string.settings_assistant),
+                                    description = if (assistantActionsAvailable) stringResource(R.string.settings_assistant_text)
                                     else "$assistantActionsNeeds.",
                                     icon = Icons.Default.Alarm,
                                     checked = assistantActionsEnabled && assistantActionsAvailable,
@@ -238,11 +240,11 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(bottom = 32.dp)
             ) {
                 item {
-                    SettingsHeader("Features")
+                    SettingsHeader(stringResource(R.string.settings_features))
 
                     SettingsNavigationItem(
-                        title = "Show Notifications",
-                        description = "Manage notification sync and display settings",
+                        title = stringResource(R.string.settings_show_notifications),
+                        description = stringResource(R.string.settings_show_notifications_summary),
                         icon = Icons.Default.Notifications,
                         checked = showNotifications,
                         onCheckedChange = { viewModel.setShowNotifications(it) },
@@ -250,13 +252,13 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Notifications Overlay",
-                        description = "Floating notification overlay settings",
+                        title = stringResource(R.string.settings_overlay),
+                        description = stringResource(R.string.settings_overlay_summary),
                         icon = Icons.Default.Layers,
                         checked = overlayEnabled,
                         onCheckedChange = { newState ->
                             if (newState && !Settings.canDrawOverlays(context)) {
-                                Toast.makeText(context, "Please enable 'Display over other apps' permission", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, R.string.overlay_permission_needed, Toast.LENGTH_LONG).show()
                                 SystemScreens.openOverlayPermission(context)
                             } else {
                                 viewModel.setOverlayEnabled(newState)
@@ -270,8 +272,8 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Destination Sharing",
-                        description = "Share Google Maps destinations to authorized devices",
+                        title = stringResource(R.string.settings_destination),
+                        description = stringResource(R.string.settings_destination_summary),
                         icon = Icons.Default.Navigation,
                         checked = destinationSharingEnabled,
                         onCheckedChange = { viewModel.setDestinationSharingEnabled(it) },
@@ -279,8 +281,8 @@ fun SettingsScreen(
                     )
 
                     SettingsNavigationItem(
-                        title = "Assistant Actions",
-                        description = if (assistantActionsAvailable) "Voice alarms, timers and texts from the car, done on your phone"
+                        title = stringResource(R.string.settings_assistant),
+                        description = if (assistantActionsAvailable) stringResource(R.string.settings_assistant_summary)
                         else assistantActionsNeeds,
                         icon = Icons.Default.Alarm,
                         checked = assistantActionsEnabled && assistantActionsAvailable,
@@ -311,12 +313,12 @@ fun SettingsScreen(
                     }*/
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader("Privileged Features")
+                    SettingsHeader(stringResource(R.string.settings_privileged))
 
                     Column {
                         SettingsActionItem(
-                            title = "High Stealth Mode",
-                            description = "Disabled (Currently unstable)",
+                            title = stringResource(R.string.settings_stealth),
+                            description = stringResource(R.string.settings_stealth_text),
                             icon = Icons.Default.Security,
                             action = {
                                 Switch(
@@ -328,7 +330,7 @@ fun SettingsScreen(
                             onClick = {}
                         )
                         Text(
-                            text = "Warning: High Stealth Mode is currently unstable and has been disabled.",
+                            text = stringResource(R.string.settings_stealth_warning),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 4.dp)
@@ -336,30 +338,30 @@ fun SettingsScreen(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader("Appearance")
+                    SettingsHeader(stringResource(R.string.settings_appearance))
                 
                     ListItem(
-                        headlineContent = { Text("Theme", fontWeight = FontWeight.Medium) },
+                        headlineContent = { Text(stringResource(R.string.settings_theme), fontWeight = FontWeight.Medium) },
                         supportingContent = { ThemeSelector(appTheme, viewModel) },
                         leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) }
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader("Automation")
+                    SettingsHeader(stringResource(R.string.settings_automation))
                 }
 
                 items(SettingsManager.AutoStartMode.entries) { mode ->
                     val label = when (mode) {
-                        SettingsManager.AutoStartMode.ALWAYS -> "Always"
-                        SettingsManager.AutoStartMode.MANUAL -> "Off"
-                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Wi-Fi Whitelist"
-                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Hotspot Detection"
+                        SettingsManager.AutoStartMode.ALWAYS -> stringResource(R.string.auto_always)
+                        SettingsManager.AutoStartMode.MANUAL -> stringResource(R.string.auto_off)
+                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> stringResource(R.string.auto_wifi)
+                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> stringResource(R.string.auto_hotspot)
                     }
                     val desc = when (mode) {
-                        SettingsManager.AutoStartMode.ALWAYS -> "Connect automatically on startup and whenever the network changes"
-                        SettingsManager.AutoStartMode.MANUAL -> "Never search automatically, only when you connect by hand"
-                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> "Automatically start on specific networks"
-                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> "Automatically start when this phone's hotspot is on"
+                        SettingsManager.AutoStartMode.ALWAYS -> stringResource(R.string.auto_always_text)
+                        SettingsManager.AutoStartMode.MANUAL -> stringResource(R.string.auto_off_text)
+                        SettingsManager.AutoStartMode.WIFI_WHITELIST -> stringResource(R.string.auto_wifi_text)
+                        SettingsManager.AutoStartMode.HOTSPOT_WHITELIST -> stringResource(R.string.auto_hotspot_text)
                     }
                 
                     ListItem(
@@ -388,14 +390,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(16.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Stop searching when away", style = MaterialTheme.typography.titleSmall)
+                                    Text(stringResource(R.string.auto_stop_away), style = MaterialTheme.typography.titleSmall)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        (if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) {
-                                            "No automatic searching outside your listed Wi-Fi networks."
-                                        } else {
-                                            "No automatic searching while this phone's hotspot is off."
-                                        }) + " You can still connect by hand.",
+                                        stringResource(
+                                            if (autoMode == SettingsManager.AutoStartMode.WIFI_WHITELIST) R.string.auto_stop_away_wifi
+                                            else R.string.auto_stop_away_hotspot
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -409,13 +410,10 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
-                        Text("Search Duration", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.auto_search_duration), style = MaterialTheme.typography.titleSmall)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "How long each search for your other device lasts. If it isn't found, " +
-                                "the app tries again after a pause of up to 2 minutes. Longer uses more battery.\n" +
-                                "Only one side needs to find the other. On a hotspot, the device that " +
-                                "joined it is usually quicker.",
+                            stringResource(R.string.auto_search_duration_text),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -432,20 +430,20 @@ fun SettingsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(16.dp))
-                            Text("${maxSearchSeconds}s", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.duration_seconds, maxSearchSeconds.toString()), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
                 item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader("Backup")
+                    SettingsHeader(stringResource(R.string.settings_backup))
                     BackupSettingsUI(viewModel)
                 }
 
                 item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader("Updates")
+                    SettingsHeader(stringResource(R.string.settings_updates))
                     UpdateSettingsUI(updateViewModel)
                 }
             }

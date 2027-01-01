@@ -2,6 +2,7 @@ package de.marcely.notifsyncer.ui.components.settings
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
 import android.speech.RecognitionSupport
@@ -98,10 +99,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.overlay.OverlayOtherAudioMode
 import de.marcely.notifsyncer.overlay.OverlayPanelPosition
@@ -119,23 +123,26 @@ import kotlin.math.roundToInt
 
 // ---- Labels ------------------------------------------------------------------------------------
 
+@Composable
 private fun contentTypesLabel(types: Set<de.marcely.notifsyncer.overlay.OverlayContentType>): String = when {
-    types.isEmpty() -> "Nothing"
-    types.size == de.marcely.notifsyncer.overlay.OverlayContentType.entries.size -> "All notifications"
-    else -> de.marcely.notifsyncer.overlay.OverlayContentType.entries.filter { it in types }.joinToString(", ") { it.label }
+    types.isEmpty() -> stringResource(R.string.overlay_content_nothing)
+    types.size == de.marcely.notifsyncer.overlay.OverlayContentType.entries.size -> stringResource(R.string.overlay_content_all)
+    else -> de.marcely.notifsyncer.overlay.OverlayContentType.entries.filter { it in types }.map { stringResource(it.label) }.joinToString(", ")
 }
 
+@Composable
 private fun contentTypeDescription(type: de.marcely.notifsyncer.overlay.OverlayContentType) = when (type) {
-    de.marcely.notifsyncer.overlay.OverlayContentType.CONVERSATIONS -> "Chats and messages"
-    de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS -> "Running timers, stopwatches and upcoming or ringing alarms, with a live time"
-    de.marcely.notifsyncer.overlay.OverlayContentType.OTHER -> "Everything else: social media, app and system status notifications"
+    de.marcely.notifsyncer.overlay.OverlayContentType.CONVERSATIONS -> stringResource(R.string.content_conversations_text)
+    de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS -> stringResource(R.string.content_timers_text)
+    de.marcely.notifsyncer.overlay.OverlayContentType.OTHER -> stringResource(R.string.content_other_text)
 }
 
+@Composable
 private fun positionLabel(pos: OverlayPanelPosition) = when (pos) {
-    OverlayPanelPosition.BOTTOM_RIGHT -> "Bottom-Right"
-    OverlayPanelPosition.BOTTOM_LEFT -> "Bottom-Left"
-    OverlayPanelPosition.TOP_RIGHT -> "Top-Right"
-    OverlayPanelPosition.TOP_LEFT -> "Top-Left"
+    OverlayPanelPosition.BOTTOM_RIGHT -> stringResource(R.string.panel_bottom_right)
+    OverlayPanelPosition.BOTTOM_LEFT -> stringResource(R.string.panel_bottom_left)
+    OverlayPanelPosition.TOP_RIGHT -> stringResource(R.string.panel_top_right)
+    OverlayPanelPosition.TOP_LEFT -> stringResource(R.string.panel_top_left)
 }
 
 private fun engineLabel(engine: SpeechEngineType) = when (engine) {
@@ -181,8 +188,8 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
 
         Column(modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
             SettingsSwitchItem(
-                title = "Auto-Start Floating Bubble",
-                description = "Show the bubble when background sync starts",
+                title = stringResource(R.string.overlay_auto_start),
+                description = stringResource(R.string.overlay_auto_start_text),
                 icon = Icons.Default.PlayArrow,
                 checked = autoStart,
                 enabled = enabled,
@@ -190,8 +197,8 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
             )
 
             SettingsSwitchItem(
-                title = "Include This Phone's Notifications",
-                description = "Show this device's own notifications next to the remote ones",
+                title = stringResource(R.string.overlay_include_local),
+                description = stringResource(R.string.overlay_include_local_text),
                 icon = Icons.Default.PhoneAndroid,
                 checked = includeLocal,
                 enabled = enabled,
@@ -200,7 +207,7 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
                     if (newState) {
                         val listeners = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context)
                         if (!listeners.contains(context.packageName)) {
-                            Toast.makeText(context, "Please grant Notification Access permission to show local notifications", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, R.string.overlay_include_local_needs, Toast.LENGTH_LONG).show()
                             try {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                             } catch (_: Exception) {}
@@ -212,16 +219,16 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             PageRow(
-                title = "What's Shown",
-                summary = "${contentTypesLabel(contentTypes)} · $collapsedMessages / $maxMessages messages",
+                title = stringResource(R.string.overlay_content),
+                summary = stringResource(R.string.overlay_content_summary, contentTypesLabel(contentTypes), collapsedMessages, maxMessages),
                 icon = Icons.Default.Visibility,
                 enabled = enabled
             ) { onOpenPage(SettingsSubmenu.OverlayContent) }
 
             PageRow(
-                title = "Floating Bubble",
+                title = stringResource(R.string.overlay_bubble),
                 summary = listOf(
-                    if (hideBackground) "Icon only" else if (iconForm == FloatingIconForm.SQUARE) "Square" else "Circle",
+                    if (hideBackground) stringResource(R.string.overlay_icon_only) else if (iconForm == FloatingIconForm.SQUARE) stringResource(R.string.bubble_square) else stringResource(R.string.bubble_circle),
                     "$iconSize dp",
                     percent(iconOpacity)
                 ).joinToString(" · "),
@@ -230,29 +237,29 @@ fun OverlaySettingsHub(viewModel: MainViewModel, enabled: Boolean, onOpenPage: (
             ) { onOpenPage(SettingsSubmenu.OverlayBubble) }
 
             PageRow(
-                title = "Notification Center",
+                title = stringResource(R.string.overlay_panel),
                 summary = "${positionLabel(position)} · $width % × $height %",
                 icon = Icons.Default.ViewQuilt,
                 enabled = enabled
             ) { onOpenPage(SettingsSubmenu.OverlayPanel) }
 
             PageRow(
-                title = "Voice & Speech",
+                title = stringResource(R.string.overlay_voice),
                 summary = if (voiceReplies) {
-                    val langs = if (languages.isEmpty()) "device language" else languages.joinToString(", ") { speechLanguageLabel(it) }
+                    val langs = if (languages.isEmpty()) stringResource(R.string.overlay_device_language) else languages.map { speechLanguageLabel(it) }.joinToString(", ")
                     "${engineLabel(engine)} · $langs · ${percent(ttsVolume)} · ${"%.1f×".format(ttsSpeechRate)}"
                 } else {
-                    "Read aloud at ${percent(ttsVolume)}, ${"%.1f×".format(ttsSpeechRate)} · voice replies off"
+                    stringResource(R.string.overlay_voice_off_summary, percent(ttsVolume), "%.1f×".format(ttsSpeechRate))
                 },
                 icon = Icons.Default.RecordVoiceOver,
                 enabled = enabled
             ) { onOpenPage(SettingsSubmenu.OverlayVoice) }
 
             PageRow(
-                title = "Advanced",
+                title = stringResource(R.string.overlay_advanced),
                 summary = listOfNotNull(
-                    if (delayedReset) "Counter reset after $resetDelay s" else "Counter resets at once",
-                    if (dismissOnlyInOverlay) "dismiss only here" else null
+                    if (delayedReset) stringResource(R.string.overlay_counter_after, stringResource(R.string.duration_seconds, "%.1f".format(resetDelay))) else stringResource(R.string.overlay_counter_at_once),
+                    if (dismissOnlyInOverlay) stringResource(R.string.overlay_dismiss_only_here) else null
                 ).joinToString(" · "),
                 icon = Icons.Default.Settings,
                 enabled = enabled
@@ -294,7 +301,7 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     val devices by viewModel.authorizedDevices.collectAsStateWithLifecycle()
 
     Text(
-        "Show in Notification Center",
+        stringResource(R.string.content_header),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
@@ -302,7 +309,7 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     de.marcely.notifsyncer.overlay.OverlayContentType.entries.forEach { type ->
         val checked = type in contentTypes
         ListItem(
-            headlineContent = { Text(type.label) },
+            headlineContent = { Text(stringResource(type.label)) },
             supportingContent = { Text(contentTypeDescription(type), color = MaterialTheme.colorScheme.onSurfaceVariant) },
             leadingContent = {
                 Checkbox(
@@ -316,9 +323,9 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     }
 
     SliderSetting(
-        title = "Messages When Collapsed",
+        title = stringResource(R.string.content_collapsed),
         valueLabel = "$collapsedMessages",
-        description = "Latest messages shown before a conversation is expanded (Android Auto shows 1)",
+        description = stringResource(R.string.content_collapsed_text),
         value = collapsedMessages.toFloat(),
         range = 1f..10f,
         steps = 8,
@@ -327,9 +334,9 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SliderSetting(
-        title = "Messages When Expanded",
+        title = stringResource(R.string.content_expanded),
         valueLabel = "$maxMessages",
-        description = "Latest messages shown when a conversation is expanded",
+        description = stringResource(R.string.content_expanded_text),
         value = maxMessages.toFloat(),
         range = 1f..20f,
         steps = 18,
@@ -338,8 +345,8 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Keep Notification Center Simple",
-        description = "No header title and count, no dismiss buttons and no actions other than Reply",
+        title = stringResource(R.string.content_simple),
+        description = stringResource(R.string.content_simple_text),
         icon = Icons.Default.ViewStream,
         checked = simple,
         enabled = enabled,
@@ -347,8 +354,8 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Pop-Up for New Messages",
-        description = "A banner with Play and Reply when a message arrives while the notification center is closed",
+        title = stringResource(R.string.content_popup),
+        description = stringResource(R.string.content_popup_text),
         icon = Icons.Default.NotificationsActive,
         checked = headsUp,
         enabled = enabled,
@@ -358,8 +365,8 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     // Only meaningful while timers and alarms are shown at all.
     if (de.marcely.notifsyncer.overlay.OverlayContentType.TIMERS_ALARMS in contentTypes) {
         SettingsSwitchItem(
-            title = "Pop-Up for Alarms & Timers",
-            description = "A banner with the clock app's buttons when an alarm goes off or a timer runs out. It stays until the ringing stops.",
+            title = stringResource(R.string.content_popup_clock),
+            description = stringResource(R.string.content_popup_clock_text),
             icon = Icons.Default.Alarm,
             checked = clockHeadsUp,
             enabled = enabled,
@@ -368,8 +375,8 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     }
 
     SettingsSwitchItem(
-        title = "Show Pictures and Stickers",
-        description = "Show photos and stickers in the cards, and sync them to the other device. Off saves data.",
+        title = stringResource(R.string.content_images),
+        description = stringResource(R.string.content_images_text),
         icon = Icons.Default.Image,
         checked = showImages,
         enabled = enabled,
@@ -379,8 +386,8 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     val historyEnabled by viewModel.locationHistoryEnabled.collectAsStateWithLifecycle()
     val historyDays by viewModel.locationHistoryDays.collectAsStateWithLifecycle()
     SettingsSwitchItem(
-        title = "Location History",
-        description = "A button in the notification center's top bar lists the places other devices sent you, so you can navigate to one again. The same place sent twice is listed once. Off by default; turning it off deletes the history",
+        title = stringResource(R.string.content_history),
+        description = stringResource(R.string.content_history_text),
         icon = Icons.Default.History,
         checked = historyEnabled,
         enabled = enabled,
@@ -388,9 +395,9 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
     )
     if (historyEnabled) {
         SliderSetting(
-            title = "Keep Locations For",
-            valueLabel = if (historyDays == 1) "1 day" else "$historyDays days",
-            description = "Older places are removed from the history",
+            title = stringResource(R.string.content_history_days),
+            valueLabel = pluralStringResource(R.plurals.content_days, historyDays, historyDays),
+            description = stringResource(R.string.content_history_days_text),
             value = historyDays.toFloat(),
             range = 1f..90f,
             steps = 88,
@@ -401,9 +408,9 @@ private fun ContentPage(viewModel: MainViewModel, enabled: Boolean) {
 
     val singleDevice = devices.size <= 1
     SettingsSwitchItem(
-        title = "Hide Device Name",
-        description = if (singleDevice) "Hidden anyway while only one device is paired"
-        else "Don't show which device a notification comes from",
+        title = stringResource(R.string.content_hide_device),
+        description = if (singleDevice) stringResource(R.string.content_hide_device_single)
+        else stringResource(R.string.content_hide_device_text),
         icon = Icons.Default.Badge,
         checked = hideDeviceName || singleDevice,
         enabled = enabled && !singleDevice,
@@ -448,10 +455,10 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
 
     BubblePositionSetting(viewModel, enabled, size, bgColorHex, form, hideBackground)
 
-    SettingsHeader("Appearance")
+    SettingsHeader(stringResource(R.string.settings_appearance))
 
     SliderSetting(
-        title = "Size",
+        title = stringResource(R.string.bubble_size),
         valueLabel = "$size dp",
         value = size.toFloat(),
         range = 36f..200f,
@@ -460,7 +467,7 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SliderSetting(
-        title = "Opacity",
+        title = stringResource(R.string.bubble_opacity),
         valueLabel = percent(opacity),
         value = opacity,
         range = 0.2f..1.0f,
@@ -469,8 +476,8 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Hide Background",
-        description = "Only the bell and the count, without the round or square plate",
+        title = stringResource(R.string.bubble_hide_background),
+        description = stringResource(R.string.bubble_hide_background_text),
         icon = Icons.Default.LayersClear,
         checked = hideBackground,
         enabled = enabled,
@@ -482,22 +489,22 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
     Column(modifier = Modifier.alpha(if (hideBackground) 0.38f else 1f)) {
         if (hideBackground) {
             Text(
-                "Form and color only apply to the background.",
+                stringResource(R.string.bubble_background_only),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
         ChipSetting(
-            title = "Form",
-            options = FloatingIconForm.entries.map { it to if (it == FloatingIconForm.CIRCLE) "Circle" else "Square" },
+            title = stringResource(R.string.bubble_form),
+            options = FloatingIconForm.entries.map { it to if (it == FloatingIconForm.CIRCLE) stringResource(R.string.bubble_circle) else stringResource(R.string.bubble_square) },
             selected = form,
             enabled = backgroundEnabled,
             onSelect = { viewModel.setOverlayIconForm(it) }
         )
 
         ListItem(
-            headlineContent = { Text("Background Color", fontWeight = FontWeight.Medium) },
+            headlineContent = { Text(stringResource(R.string.bubble_color), fontWeight = FontWeight.Medium) },
             leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -507,7 +514,7 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
                             enabled = backgroundEnabled,
                             onClick = { viewModel.setOverlayIconBgColorHex(SettingsManager.DEFAULT_ICON_BG_COLOR) }
                         ) {
-                            Icon(Icons.Default.RestartAlt, contentDescription = "Reset to default color", modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.RestartAlt, contentDescription = stringResource(R.string.bubble_color_reset), modifier = Modifier.size(20.dp))
                         }
                     }
                     Row(
@@ -532,7 +539,7 @@ private fun BubblePage(viewModel: MainViewModel, enabled: Boolean) {
                                 )
                                 .border(1.dp, Color.White, CircleShape)
                         )
-                        Text("Select Color", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.bubble_color_select), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -559,10 +566,10 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     val swipeToClose by viewModel.overlaySwipeToCloseEnabled.collectAsStateWithLifecycle()
     val closeOnOutsideTap by viewModel.overlayCloseOnOutsideTap.collectAsStateWithLifecycle()
 
-    SettingsHeader("Layout")
+    SettingsHeader(stringResource(R.string.panel_layout))
 
     ChipSetting(
-        title = "Position",
+        title = stringResource(R.string.bubble_position),
         options = OverlayPanelPosition.entries.map { it to positionLabel(it) },
         selected = position,
         enabled = enabled,
@@ -570,7 +577,7 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SliderSetting(
-        title = "Width",
+        title = stringResource(R.string.panel_width),
         valueLabel = "$width %",
         value = width.toFloat(),
         range = 40f..100f,
@@ -579,7 +586,7 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SliderSetting(
-        title = "Height",
+        title = stringResource(R.string.panel_height),
         valueLabel = "$height %",
         value = height.toFloat(),
         range = 30f..100f,
@@ -588,7 +595,7 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SliderSetting(
-        title = "Corner Margin",
+        title = stringResource(R.string.panel_margin),
         valueLabel = "$margin dp",
         value = margin.toFloat(),
         range = 0f..48f,
@@ -597,8 +604,8 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Reverse Header Order",
-        description = "Close button on the left, title on the right",
+        title = stringResource(R.string.panel_reverse_header),
+        description = stringResource(R.string.panel_reverse_header_text),
         icon = Icons.Default.SwapHoriz,
         checked = headerReversed,
         enabled = enabled,
@@ -606,11 +613,11 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SettingsHeader("Gestures")
+    SettingsHeader(stringResource(R.string.panel_gestures))
 
     SettingsSwitchItem(
-        title = "Tap to Expand",
-        description = "Tap a notification to expand it instead of holding it. Tapping then no longer reads it aloud; use the Play button for that",
+        title = stringResource(R.string.panel_tap_expand),
+        description = stringResource(R.string.panel_tap_expand_text),
         icon = Icons.Default.TouchApp,
         checked = tapToExpand,
         enabled = enabled,
@@ -618,8 +625,8 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Swipe to Close",
-        description = "Swipe in any direction to close the notification center",
+        title = stringResource(R.string.panel_swipe_close),
+        description = stringResource(R.string.panel_swipe_close_text),
         icon = Icons.Default.Swipe,
         checked = swipeToClose,
         enabled = enabled,
@@ -627,8 +634,8 @@ private fun PanelPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Close When Tapping Outside",
-        description = "Tapping anywhere outside the notification center closes it (not while typing a reply)",
+        title = stringResource(R.string.panel_outside_close),
+        description = stringResource(R.string.panel_outside_close_text),
         icon = Icons.Default.TouchApp,
         checked = closeOnOutsideTap,
         enabled = enabled,
@@ -697,27 +704,27 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         kotlinx.coroutines.delay(250)
         while (true) {
             val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-            testTts.speak(null, sampleSpeech(testTts.languages.firstOrNull())) { done.complete(Unit) }
+            testTts.speak(null, sampleSpeech(context, testTts.languages.firstOrNull())) { done.complete(Unit) }
             done.await()
             kotlinx.coroutines.delay(700)
         }
     }
 
-    SettingsHeader("Reading Aloud")
+    SettingsHeader(stringResource(R.string.voice_reading))
 
     SliderSetting(
-        title = "Speech Volume",
+        title = stringResource(R.string.voice_volume),
         valueLabel = percent(ttsVolume),
-        description = "Volume of messages read aloud. Above 100% boosts the loudness further. The system volume of the output below applies on top.",
+        description = stringResource(R.string.voice_volume_text),
         value = ttsVolume,
         range = 0.2f..3.0f,
         enabled = enabled,
         onChange = { viewModel.setOverlayTtsVolume(it) }
     )
     SliderSetting(
-        title = "Speech Speed",
+        title = stringResource(R.string.voice_speed),
         valueLabel = "%.1f×".format(ttsSpeechRate),
-        description = "How fast messages are read aloud. 1.0× is Android's normal speed.",
+        description = stringResource(R.string.voice_speed_text),
         value = ttsSpeechRate,
         range = 0.5f..2.5f,
         steps = 19,
@@ -725,25 +732,25 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         onChange = { viewModel.setOverlayTtsSpeechRate((it * 10).roundToInt() / 10f) }
     )
     DropdownSetting(
-        title = "Voice",
-        description = if (voices.isEmpty()) "No other voices installed for this language" else null,
-        options = listOf("" to "Default") + voices.map { it.name to voiceLabel(it) },
+        title = stringResource(R.string.voice_voice),
+        description = if (voices.isEmpty()) stringResource(R.string.voice_none_installed) else null,
+        options = listOf("" to stringResource(R.string.voice_default)) + voices.map { it.name to voiceLabel(it) },
         // A voice of another language (after changing the language) isn't used: shown as Default.
         selected = ttsVoice.takeIf { name -> voices.any { it.name == name } } ?: "",
         enabled = enabled && voices.isNotEmpty(),
         onSelect = { viewModel.setOverlayTtsVoice(it) }
     )
     SettingsSwitchItem(
-        title = "Read in the Message's Language",
-        description = "A German message is read with a German voice, while words like \"Anna says\" keep their own language",
+        title = stringResource(R.string.voice_detect),
+        description = stringResource(R.string.voice_detect_text),
         icon = Icons.Default.Translate,
         checked = ttsDetectLanguage,
         enabled = enabled,
         onCheckedChange = { viewModel.setOverlayTtsDetectLanguage(it) }
     )
     DropdownSetting(
-        title = "Output",
-        options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to it.label },
+        title = stringResource(R.string.voice_output),
+        options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to stringResource(it.label) },
         selected = ttsChannel,
         enabled = enabled,
         onSelect = { viewModel.setOverlayTtsChannel(it) }
@@ -759,12 +766,12 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(if (isTesting) "Stop Test" else "Test Voice")
+            Text(if (isTesting) stringResource(R.string.voice_test_stop) else stringResource(R.string.voice_test))
         }
     }
     if (isTesting) {
         Text(
-            "Repeats until stopped. Change a setting to hear the difference.",
+            stringResource(R.string.voice_test_text),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -772,13 +779,13 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     }
 
     ChipSetting(
-        title = "Other Audio While Speaking",
-        description = "What happens to music while messages are read aloud. Android sets how far \"Lower\" turns it down; while you dictate, music is paused unless this is off.",
+        title = stringResource(R.string.voice_other_audio),
+        description = stringResource(R.string.voice_other_audio_text),
         options = OverlayOtherAudioMode.entries.map {
             it to when (it) {
-                OverlayOtherAudioMode.OFF -> "Keep Playing"
-                OverlayOtherAudioMode.LOWER -> "Lower"
-                OverlayOtherAudioMode.PAUSE -> "Pause"
+                OverlayOtherAudioMode.OFF -> stringResource(R.string.voice_audio_keep)
+                OverlayOtherAudioMode.LOWER -> stringResource(R.string.voice_audio_lower)
+                OverlayOtherAudioMode.PAUSE -> stringResource(R.string.voice_audio_pause)
             }
         },
         selected = otherAudioMode,
@@ -787,11 +794,11 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SettingsHeader("Listening Sounds")
+    SettingsHeader(stringResource(R.string.voice_sounds))
 
     SettingsSwitchItem(
-        title = "Play Listening Sounds",
-        description = "A short tone when the microphone opens for your reply, and another when it closes",
+        title = stringResource(R.string.voice_sounds_play),
+        description = stringResource(R.string.voice_sounds_play_text),
         icon = Icons.Default.NotificationsActive,
         checked = soundEnabled,
         enabled = enabled,
@@ -800,7 +807,7 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
 
     if (soundEnabled) {
         SliderSetting(
-            title = "Sound Volume",
+            title = stringResource(R.string.voice_sound_volume),
             valueLabel = percent(soundVolume),
             value = soundVolume,
             range = 0.1f..3.0f,
@@ -809,8 +816,8 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         )
 
         DropdownSetting(
-            title = "Output",
-            options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to it.label },
+            title = stringResource(R.string.voice_output),
+            options = de.marcely.notifsyncer.overlay.OverlaySoundChannel.entries.map { it to stringResource(it.label) },
             selected = soundChannel,
             enabled = enabled,
             onSelect = { viewModel.setOverlaySoundChannel(it) }
@@ -823,17 +830,17 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Play Sound")
+                Text(stringResource(R.string.voice_sound_test))
             }
         }
     }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SettingsHeader("Voice Replies")
+    SettingsHeader(stringResource(R.string.voice_replies))
 
     SettingsSwitchItem(
-        title = "Reply by Voice",
-        description = "Like Android Auto: after reading a message, the overlay asks whether to reply, listens, and reads your message back before sending",
+        title = stringResource(R.string.voice_reply),
+        description = stringResource(R.string.voice_reply_text),
         icon = Icons.Default.Mic,
         checked = voiceReplies,
         enabled = enabled,
@@ -841,18 +848,16 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     if (voiceReplies) {
-        val summary = remember(languages) {
-            if (languages.isEmpty()) {
-                "Device language (${Locale.getDefault().displayName})"
-            } else {
-                val labels = languages.map { speechLanguageLabel(it) }
-                if (labels.size > 1) labels.first() + " (primary), " + labels.drop(1).joinToString(", ") else labels.first()
-            }
+        val labels = languages.map { speechLanguageLabel(it) }
+        val summary = when (labels.size) {
+            0 -> stringResource(R.string.voice_language_device, LocalConfiguration.current.locales[0].displayName)
+            1 -> labels.first()
+            else -> (listOf(stringResource(R.string.voice_language_primary, labels.first())) + labels.drop(1)).joinToString(", ")
         }
         SpeechEngineSettings(viewModel = viewModel, enabled = enabled)
 
         ListItem(
-            headlineContent = { Text("Languages", fontWeight = FontWeight.Medium) },
+            headlineContent = { Text(stringResource(R.string.voice_languages), fontWeight = FontWeight.Medium) },
             supportingContent = { Text(summary, color = MaterialTheme.colorScheme.primary) },
             leadingContent = { Icon(Icons.Default.Language, contentDescription = null) },
             trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -872,14 +877,10 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
 }
 
 /** A short sample in the primary language (or the device's), for the Test button. */
-private fun sampleSpeech(languageTag: String?): String {
-    val language = (languageTag?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()).language
-    return when (language) {
-        "de" -> "So laut werden deine Nachrichten vorgelesen."
-        "fr" -> "Voici le volume de lecture de vos messages."
-        "es" -> "Así de alto se leerán tus mensajes."
-        else -> "This is how loud your messages will be read."
-    }
+private fun sampleSpeech(context: Context, languageTag: String?): String {
+    val locale = languageTag?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
+    val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
+    return context.createConfigurationContext(config).getString(R.string.voice_sample)
 }
 
 @Composable
@@ -889,8 +890,8 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
     val resetDelay by viewModel.overlayCounterResetDelaySec.collectAsStateWithLifecycle()
 
     SettingsSwitchItem(
-        title = "Only Dismiss in Notification Center",
-        description = "Dismissing a notification here keeps it in the Android notification bar and on the other device",
+        title = stringResource(R.string.advanced_dismiss),
+        description = stringResource(R.string.advanced_dismiss_text),
         icon = Icons.Default.DoNotDisturb,
         checked = dismissOnlyInOverlay,
         enabled = enabled,
@@ -898,8 +899,8 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
     )
 
     SettingsSwitchItem(
-        title = "Delayed Counter Reset",
-        description = "Only clear the unseen counter after the notification center stayed open for a while, so a quick accidental open doesn't mark everything as seen",
+        title = stringResource(R.string.advanced_delayed),
+        description = stringResource(R.string.advanced_delayed_text),
         icon = Icons.Default.Timer,
         checked = delayedReset,
         enabled = enabled,
@@ -908,8 +909,8 @@ private fun AdvancedPage(viewModel: MainViewModel, enabled: Boolean) {
 
     if (delayedReset) {
         SliderSetting(
-            title = "Counter Reset Delay",
-            valueLabel = "$resetDelay s",
+            title = stringResource(R.string.advanced_delay),
+            valueLabel = stringResource(R.string.duration_seconds, "%.1f".format(resetDelay)),
             value = resetDelay.toFloat(),
             range = 0.1f..3f,
             steps = 30,
@@ -944,7 +945,7 @@ private fun DisabledHint() {
             Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                "Turn on the overlay to change these settings.",
+                stringResource(R.string.overlay_hint_disabled),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -957,7 +958,12 @@ private fun DisabledHint() {
 private fun PageRow(title: String, summary: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) },
+        supportingContent = { Text(
+                summary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            ) },
         leadingContent = { Icon(icon, contentDescription = null, tint = LocalContentColor.current) },
         trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         modifier = Modifier.clickable(enabled = enabled, onClick = onClick)
@@ -982,7 +988,12 @@ internal fun SliderSetting(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f).padding(end = 12.dp)
+            )
             Text(valueLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         }
         if (description != null) {
@@ -1039,7 +1050,7 @@ private fun <T> DropdownSetting(
                 options.forEach { (value, label) ->
                     DropdownMenuItem(
                         text = { Text(label) },
-                        trailingIcon = if (value == selected) { { Icon(Icons.Default.Check, contentDescription = "Selected") } } else null,
+                        trailingIcon = if (value == selected) { { Icon(Icons.Default.Check, contentDescription = stringResource(R.string.selected)) } } else null,
                         onClick = {
                             expanded = false
                             onSelect(value)
@@ -1055,12 +1066,13 @@ private fun <T> DropdownSetting(
  * A voice as people can tell them apart: region, the engine's short voice code and whether it
  * needs internet ("Germany · deb · offline").
  */
+@Composable
 private fun voiceLabel(voice: android.speech.tts.Voice): String {
     val code = if ("-x-" in voice.name) voice.name.substringAfter("-x-").substringBefore('-') else voice.name
     return listOfNotNull(
         voice.locale.displayCountry.takeIf { it.isNotBlank() },
         code,
-        if (voice.isNetworkConnectionRequired) "online" else "offline"
+        stringResource(if (voice.isNetworkConnectionRequired) R.string.voice_online else R.string.voice_offline)
     ).joinToString(" · ")
 }
 
@@ -1124,24 +1136,21 @@ private fun SpeechLanguagesDialog(
     }
 
     // Unknown tags (set by an older version) stay listed so they can be removed.
-    val rows = remember(selectedLanguages) {
-        speechLanguages + selectedLanguages.filter { code -> speechLanguages.none { it.second == code } }
-            .map { speechLanguageLabel(it) to it }
-    }
+    val rows = (speechLanguages + selectedLanguages.filter { it !in speechLanguages })
+        .map { speechLanguageLabel(it) to it }
 
     val infoText = when (engine) {
         SpeechEngineType.GOOGLE ->
-            "If recognition fails or falls back to text, make sure the offline speech pack is downloaded in your device settings (Google App -> Voice -> Languages)."
+            stringResource(R.string.languages_google)
         SpeechEngineType.WHISPER ->
-            "Whisper works offline, no language pack needed. With one language it listens for exactly that one; with several it detects which one you speak."
+            stringResource(R.string.languages_whisper)
         SpeechEngineType.PARAKEET ->
-            "Parakeet works offline and detects the language by itself, among 25 European languages. For other primary languages, Google is used."
-    } + if (engineReady) "" else
-        " Its model isn't downloaded yet (see Speech Recognition Engine); until then Google is used."
+            stringResource(R.string.languages_parakeet)
+    } + if (engineReady) "" else " " + stringResource(R.string.languages_not_ready)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Speech Recognition Languages") },
+        title = { Text(stringResource(R.string.languages_title)) },
         text = {
             LazyColumn(
                 modifier = Modifier
@@ -1166,8 +1175,8 @@ private fun SpeechLanguagesDialog(
 
                 item {
                     Text(
-                        text = if (selectedLanguages.isEmpty()) "Nothing selected: your device language (${LocalConfiguration.current.locales[0].displayName}) is used."
-                        else "The first language is the primary one: prompts and the read-aloud voice use it.",
+                        text = if (selectedLanguages.isEmpty()) stringResource(R.string.languages_none, LocalConfiguration.current.locales[0].displayName)
+                        else stringResource(R.string.languages_first),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -1177,7 +1186,7 @@ private fun SpeechLanguagesDialog(
                 if (engine == SpeechEngineType.GOOGLE && installedCheckDone && installedLanguages == null) {
                     item {
                         Text(
-                            text = "Downloaded speech packs can only be checked on Android 13 and newer with Google's speech recognition.",
+                            text = stringResource(R.string.languages_cannot_check),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -1217,9 +1226,9 @@ private fun SpeechLanguagesDialog(
                             Column {
                                 Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 val notes = buildList {
-                                    if (isPrimary && selectedLanguages.size > 1) add("Primary")
-                                    if (unsupported) add(if (engine == SpeechEngineType.PARAKEET) "Not supported by Parakeet" else "Not supported by Whisper")
-                                    if (isInstalled == false) add("Not installed")
+                                    if (isPrimary && selectedLanguages.size > 1) add(stringResource(R.string.languages_primary))
+                                    if (unsupported) add(stringResource(R.string.languages_unsupported, engineLabel(engine)))
+                                    if (isInstalled == false) add(stringResource(R.string.languages_not_installed))
                                 }
                                 if (notes.isNotEmpty()) {
                                     Text(
@@ -1232,12 +1241,12 @@ private fun SpeechLanguagesDialog(
                         }
                         if (isSelected && !isPrimary) {
                             TextButton(onClick = { onLanguagesChanged(listOf(code) + (selectedLanguages - code)) }) {
-                                Text("Make primary", fontSize = 11.sp)
+                                Text(stringResource(R.string.languages_make_primary), fontSize = 11.sp)
                             }
                         } else if (isInstalled == true) {
                             Icon(
                                 imageVector = Icons.Default.DownloadDone,
-                                contentDescription = "Installed",
+                                contentDescription = stringResource(R.string.languages_installed),
                                 tint = Color(0xFF4CAF50),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1248,13 +1257,13 @@ private fun SpeechLanguagesDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Done")
+                Text(stringResource(R.string.done))
             }
         },
         dismissButton = {
             if (selectedLanguages.isNotEmpty()) {
                 TextButton(onClick = { onLanguagesChanged(emptyList()) }) {
-                    Text("Use device language")
+                    Text(stringResource(R.string.languages_use_device))
                 }
             }
         }
@@ -1262,27 +1271,24 @@ private fun SpeechLanguagesDialog(
 }
 
 private val speechLanguages = listOf(
-    Pair("English (US)", "en-US"),
-    Pair("English (UK)", "en-GB"),
-    Pair("German (DE)", "de-DE"),
-    Pair("French (FR)", "fr-FR"),
-    Pair("Spanish (ES)", "es-ES"),
-    Pair("Italian (IT)", "it-IT"),
-    Pair("Portuguese (PT)", "pt-PT"),
-    Pair("Portuguese (BR)", "pt-BR"),
-    Pair("Dutch (NL)", "nl-NL"),
-    Pair("Polish (PL)", "pl-PL"),
-    Pair("Russian (RU)", "ru-RU"),
-    Pair("Ukrainian (UA)", "uk-UA"),
-    Pair("Turkish (TR)", "tr-TR"),
-    Pair("Chinese (Simplified)", "zh-CN"),
-    Pair("Japanese (JP)", "ja-JP")
+    "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-PT", "pt-BR", "nl-NL", "pl-PL",
+    "ru-RU", "uk-UA", "tr-TR", "ko-KR", "vi-VN", "zh-CN", "ja-JP"
 )
 
-/** The list's label for [code], or the system's name for a tag that isn't listed. */
-private fun speechLanguageLabel(code: String): String =
-    speechLanguages.firstOrNull { it.second == code }?.first
-        ?: Locale.forLanguageTag(code).displayName.ifBlank { code }
+/** "German (DE)", in the app's language; a tag that isn't listed by the system's full name. */
+@Composable
+private fun speechLanguageLabel(code: String): String {
+    val appLocale = Locale.forLanguageTag(stringResource(R.string.language_tag))
+    val locale = Locale.forLanguageTag(code)
+    return when (code) {
+        "zh-CN" -> stringResource(R.string.language_chinese_simplified)
+        in speechLanguages -> {
+            val region = if (code == "en-GB") "UK" else locale.country
+            locale.getDisplayLanguage(appLocale).replaceFirstChar { it.titlecase(appLocale) } + " ($region)"
+        }
+        else -> locale.getDisplayName(appLocale).ifBlank { code }
+    }
+}
 
 @Composable
 fun FullColorPickerDialog(
@@ -1305,7 +1311,7 @@ fun FullColorPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Full Color Picker") },
+        title = { Text(stringResource(R.string.color_title)) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
@@ -1322,13 +1328,13 @@ fun FullColorPickerDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Text("Red: ${red.toInt()}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.color_red, red.toInt()), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Slider(value = red, onValueChange = { red = it }, valueRange = 0f..255f)
 
-                Text("Green: ${green.toInt()}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.color_green, green.toInt()), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Slider(value = green, onValueChange = { green = it }, valueRange = 0f..255f)
 
-                Text("Blue: ${blue.toInt()}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.color_blue, blue.toInt()), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Slider(value = blue, onValueChange = { blue = it }, valueRange = 0f..255f)
             }
         },
@@ -1337,12 +1343,12 @@ fun FullColorPickerDialog(
                 onColorSelected(hexCode)
                 onDismiss()
             }) {
-                Text("Select")
+                Text(stringResource(R.string.color_select))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         }
     )

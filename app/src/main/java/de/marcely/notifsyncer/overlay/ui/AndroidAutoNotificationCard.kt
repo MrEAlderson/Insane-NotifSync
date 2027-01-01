@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -85,6 +86,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -97,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.overlay.OverlayConversationMessage
 import de.marcely.notifsyncer.overlay.SpeechBuilder
@@ -427,7 +431,7 @@ fun AndroidAutoNotificationCard(
         if (text.isBlank()) return
         if (!voice.onSend(text)) {
             // The text stays, to try again.
-            Toast.makeText(context, "Not sent: the device isn't connected", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.card_not_sent, Toast.LENGTH_LONG).show()
             return
         }
         replyText = ""
@@ -459,7 +463,7 @@ fun AndroidAutoNotificationCard(
         }
     }
 
-    // A reply requested from outside (heads-up "Reply") starts as soon as the card is shown.
+    // A reply requested from outside (heads-up stringResource(R.string.card_reply)) starts as soon as the card is shown.
     LaunchedEffect(autoExpand) {
         if (autoExpand) {
             isExpanded = true
@@ -647,7 +651,7 @@ fun AndroidAutoNotificationCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Dismiss",
+                            contentDescription = stringResource(R.string.card_dismiss),
                             tint = colors.TextSecondary,
                             modifier = Modifier.size(22.dp)
                         )
@@ -668,13 +672,14 @@ fun AndroidAutoNotificationCard(
                 // Above the messages: they run oldest to newest, so the earlier ones are "up there".
                 if (!compact && hiddenCount > 0) {
                     Text(
-                        text = "+$hiddenCount earlier ${if (hiddenCount == 1) "message" else "messages"}",
+                        text = pluralStringResource(R.plurals.card_earlier, hiddenCount, hiddenCount),
                         color = colors.Accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
+                val you = stringResource(R.string.card_you)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     displayMessages.forEach { msg -> androidx.compose.runtime.key(msg.timestamp, msg.sender, msg.isFromUser) {
                         val (_, senderName) = remember(item, msg) { getGroupAndSender(item, msg) }
@@ -684,7 +689,7 @@ fun AndroidAutoNotificationCard(
                                 // Your own message (e.g. a reply sent from here).
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Sent by you",
+                                    contentDescription = stringResource(R.string.card_sent_by_you),
                                     tint = colors.Accent,
                                     modifier = Modifier
                                         .padding(top = 3.dp)
@@ -726,7 +731,7 @@ fun AndroidAutoNotificationCard(
                                                     color = if (msg.isFromUser) colors.Accent else colors.TextPrimary,
                                                     fontWeight = FontWeight.SemiBold
                                                 )) {
-                                                    append(if (msg.isFromUser) "You" else senderName)
+                                                    append(if (msg.isFromUser) you else senderName)
                                                     if (shownText.isNotBlank()) append(": ")
                                                 }
                                             }
@@ -817,7 +822,8 @@ fun AndroidAutoNotificationCard(
             if (onNavigate != null && navigationLinks.isNotEmpty() && !voice.isActive) {
                 Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                 AutoActionButton(
-                    text = if (navigationLinks.size == 1) "Navigate" else "Navigate · ${navigationLinks.size} places",
+                    text = if (navigationLinks.size == 1) stringResource(R.string.card_navigate)
+                    else pluralStringResource(R.plurals.card_navigate_places, navigationLinks.size, navigationLinks.size),
                     icon = Icons.Default.Navigation,
                     containerColor = colors.Accent,
                     contentColor = colors.OnAccent,
@@ -841,7 +847,7 @@ fun AndroidAutoNotificationCard(
                 ) {
                     if (showPlay) {
                         AutoActionButton(
-                            text = if (isPlaying) "Stop" else "Play",
+                            text = if (isPlaying) stringResource(R.string.card_stop) else stringResource(R.string.card_play),
                             icon = if (isPlaying) null else Icons.Default.PlayArrow,
                             leading = if (isPlaying) { { SpeakingWaveform(color = colors.OnAccent) } } else null,
                             containerColor = if (isPlaying) colors.Accent else colors.AccentContainer,
@@ -853,7 +859,7 @@ fun AndroidAutoNotificationCard(
                     if (replyAction != null) {
                         val replying = isTypingReply || voice.isActive
                         AutoActionButton(
-                            text = if (replying) "Cancel" else "Reply",
+                            text = if (replying) stringResource(R.string.cancel) else stringResource(R.string.card_reply),
                             icon = when {
                                 replying -> Icons.Default.Close
                                 replaceTextWithVoice -> Icons.Default.Mic
@@ -882,7 +888,7 @@ fun AndroidAutoNotificationCard(
                         Button(
                             onClick = {
                                 if (!action.onPerform(null)) {
-                                    Toast.makeText(context, "That didn't work. Is the device still connected?", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, R.string.card_action_failed, Toast.LENGTH_SHORT).show()
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -915,7 +921,7 @@ fun AndroidAutoNotificationCard(
                     OutlinedTextField(
                         value = replyText,
                         onValueChange = { replyText = it },
-                        placeholder = { Text("Type a reply…", color = colors.TextSecondary, fontSize = 15.sp) },
+                        placeholder = { Text(stringResource(R.string.card_type_reply), color = colors.TextSecondary, fontSize = 15.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = colors.ButtonBg,
@@ -950,7 +956,7 @@ fun AndroidAutoNotificationCard(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send Reply",
+                            contentDescription = stringResource(R.string.card_send_reply),
                             tint = colors.OnAccent,
                             modifier = Modifier.size(22.dp)
                         )
@@ -992,13 +998,13 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = when (voice.phase) {
-                        VoiceReplyController.Phase.ASKING_REPLY -> "Reply to $recipient?"
+                        VoiceReplyController.Phase.ASKING_REPLY -> stringResource(R.string.sheet_reply_to, recipient)
                         VoiceReplyController.Phase.DICTATING -> when {
-                            voice.isTranscribing -> "Transcribing…"
-                            voice.micActive -> "Listening…"
-                            else -> "Speak your message"
+                            voice.isTranscribing -> stringResource(R.string.sheet_transcribing)
+                            voice.micActive -> stringResource(R.string.sheet_listening)
+                            else -> stringResource(R.string.sheet_speak)
                         }
-                        VoiceReplyController.Phase.CONFIRMING -> "Send to $recipient?"
+                        VoiceReplyController.Phase.CONFIRMING -> stringResource(R.string.sheet_send_to, recipient)
                         VoiceReplyController.Phase.IDLE -> ""
                     },
                     color = colors.TextPrimary,
@@ -1023,19 +1029,19 @@ private fun VoiceSheet(voice: VoiceReplyController, recipient: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             when (voice.phase) {
                 VoiceReplyController.Phase.ASKING_REPLY -> {
-                    AutoActionButton("Reply", Icons.Default.Mic, colors.Accent, colors.OnAccent, { voice.startDictation(withPrompt = true) }, Modifier.weight(1f), textOrIcon = true)
-                    AutoActionButton("No", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel(spoken = false) }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.card_reply), Icons.Default.Mic, colors.Accent, colors.OnAccent, { voice.startDictation(withPrompt = true) }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.sheet_no), Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel(spoken = false) }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.DICTATING -> {
                     if (voice.transcript.isNotBlank()) {
-                        AutoActionButton("Done", Icons.Default.Check, colors.Accent, colors.OnAccent, { voice.finishDictation() }, Modifier.weight(1f), textOrIcon = true)
+                        AutoActionButton(stringResource(R.string.done), Icons.Default.Check, colors.Accent, colors.OnAccent, { voice.finishDictation() }, Modifier.weight(1f), textOrIcon = true)
                     }
-                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.cancel), Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.CONFIRMING -> {
-                    AutoActionButton("Send", Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1.3f), textOrIcon = true)
-                    AutoActionButton("Change", Icons.Default.Edit, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f), textOrIcon = true)
-                    AutoActionButton("Cancel", Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.sheet_send), Icons.AutoMirrored.Filled.Send, colors.Accent, colors.OnAccent, { voice.send() }, Modifier.weight(1.3f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.sheet_change), Icons.Default.Edit, colors.ButtonBgActive, colors.TextPrimary, { voice.retry() }, Modifier.weight(1f), textOrIcon = true)
+                    AutoActionButton(stringResource(R.string.cancel), Icons.Default.Close, colors.ButtonBgActive, colors.TextPrimary, { voice.cancel() }, Modifier.weight(1f), textOrIcon = true)
                 }
                 VoiceReplyController.Phase.IDLE -> {}
             }
@@ -1095,7 +1101,7 @@ private fun NotificationImage(
     if (onClick != null) modifier = modifier.clickable(onClick = onClick)
     Image(
         bitmap = shown,
-        contentDescription = if (isSticker) "Sticker" else "Picture",
+        contentDescription = if (isSticker) stringResource(R.string.card_sticker) else stringResource(R.string.card_picture),
         contentScale = if (isSticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
         modifier = modifier.aspectRatio(aspect, matchHeightConstraintsFirst = !fillWidth)
     )
@@ -1172,7 +1178,8 @@ private fun ClockBody(item: OverlayNotificationItem, headline: String, compact: 
             kotlinx.coroutines.delay(1_000L - phase + 5L)
         }
     }
-    val display = remember(item.title, item.text, clock, now, headline) { clockDisplay(item, headline, now) }
+    val words = ClockWords(stringResource(R.string.clock_times_up), stringResource(R.string.clock_ringing), stringResource(R.string.clock_paused))
+    val display = remember(item.title, item.text, clock, now, headline, words) { clockDisplay(item, headline, now, words) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -1211,6 +1218,9 @@ private fun ClockBody(item: OverlayNotificationItem, headline: String, compact: 
                 fontWeight = FontWeight.Bold,
                 // Digits of equal width, so a running time doesn't wobble.
                 style = TextStyle(fontFeatureSettings = "tnum"),
+                // Words instead of a time ("Time's up") get smaller where they don't fit.
+                autoSize = if (display.time.any { it.isDigit() }) null
+                else TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = if (compact) 26.sp else 38.sp, stepSize = 1.sp),
                 maxLines = 1
             )
             if (display.detail.isNotBlank()) {
@@ -1225,18 +1235,21 @@ private fun ClockBody(item: OverlayNotificationItem, headline: String, compact: 
         }
         if (onClose != null) {
             IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.TextSecondary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = colors.TextSecondary, modifier = Modifier.size(22.dp))
             }
         }
     }
 }
+
+/** What a clock's card says itself, in the app's language. */
+private data class ClockWords(val timesUp: String, val ringing: String, val paused: String)
 
 private data class ClockDisplay(val time: String, val detail: String, val isOver: Boolean = false)
 
 /** A time written in a notification: "4:32", "1:05:00", "7:00 AM", "07:00". */
 private val writtenTime = Regex("\\b\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s?[AaPp]\\.?\\s?[Mm]\\.?)?")
 
-private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: Long): ClockDisplay {
+private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: Long, words: ClockWords): ClockDisplay {
     val clock = item.clock
     // What the notification says besides the time, without repeating the card's headline. The
     // clock app's own layout texts ("Lap 3", the timer's label) come first.
@@ -1252,11 +1265,11 @@ private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: L
     // Going off with no live time to show (a running ringing timer shows its overtime below).
     if (clock.ringing && !clock.running) {
         return if (clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.TIMER) {
-            ClockDisplay("Time's up", detailWithout(null), isOver = true)
+            ClockDisplay(words.timesUp, detailWithout(null), isOver = true)
         } else {
             val time = writtenTime.find(item.text)?.value
                 ?: java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clock.base))
-            ClockDisplay(time, (listOf("Ringing") + detailWithout(time)).filter { it.isNotBlank() }.joinToString(" · "), isOver = true)
+            ClockDisplay(time, (listOf(words.ringing) + detailWithout(time)).filter { it.isNotBlank() }.joinToString(" · "), isOver = true)
         }
     }
     if (clock.running && clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.TIMER) {
@@ -1266,7 +1279,7 @@ private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: L
         return if (seconds >= 0) {
             ClockDisplay(formatDuration(seconds), detailWithout(null))
         } else {
-            ClockDisplay("-" + formatDuration(-seconds), "Time's up", isOver = true)
+            ClockDisplay("-" + formatDuration(-seconds), words.timesUp, isOver = true)
         }
     }
     if (clock.running && clock.kind == de.marcely.notifsyncer.overlay.OverlayItemKind.STOPWATCH) {
@@ -1279,8 +1292,8 @@ private fun clockDisplay(item: OverlayNotificationItem, headline: String, now: L
         val shown = clock.shownTime.trim().replace(Regex("^0(\\d:)"), "$1")
         val detail = detailWithout(clock.shownTime)
         // "Paused" only if the clock app doesn't say so already (Samsung: "10 m / Paused").
-        val saysPaused = listOf("pause", "angehalten", "en pausa", "в паузе", "wstrzymany", "duraklatıldı").any { it in detail.lowercase() }
-        return ClockDisplay(shown, (listOfNotNull(if (saysPaused) null else "Paused") + detail).filter { it.isNotBlank() }.joinToString(" · "))
+        val saysPaused = listOf("pause", "angehalten", "en pausa", "в паузе", "на паузе", "приостановлен", "призупинен", "на паузі", "wstrzyman", "duraklatıldı", "일시중지", "일시정지", "tạm dừng").any { it in detail.lowercase() }
+        return ClockDisplay(shown, (listOfNotNull(if (saysPaused) null else words.paused) + detail).filter { it.isNotBlank() }.joinToString(" · "))
     }
     // Alarms and the like: the time as the clock app wrote it.
     val time = writtenTime.find(item.text)?.value ?: writtenTime.find(item.title)?.value

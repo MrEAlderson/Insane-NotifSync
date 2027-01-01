@@ -2,13 +2,15 @@ package de.marcely.notifsyncer.overlay
 
 import android.graphics.drawable.Drawable
 import android.service.notification.StatusBarNotification
+import androidx.annotation.StringRes
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.notification.NotificationsContainer
 
 /** Kinds of notifications the notification center can show; any combination can be chosen. */
-enum class OverlayContentType(val label: String) {
-    CONVERSATIONS("Conversations"),
-    TIMERS_ALARMS("Timers & Alarms"),
-    OTHER("Other Notifications")
+enum class OverlayContentType(@StringRes val label: Int) {
+    CONVERSATIONS(R.string.content_conversations),
+    TIMERS_ALARMS(R.string.content_timers),
+    OTHER(R.string.content_other)
 }
 
 /** Clock notifications get a card of their own (big live time, the clock app's buttons). */
@@ -171,14 +173,14 @@ enum class OverlayPanelSize {
 }
 
 /** Audio stream the listening tones play on; each follows its own system volume. */
-enum class OverlaySoundChannel(val label: String, val usage: Int) {
-    NOTIFICATION("Notification", android.media.AudioAttributes.USAGE_NOTIFICATION),
-    MEDIA("Media", android.media.AudioAttributes.USAGE_MEDIA),
+enum class OverlaySoundChannel(@StringRes val label: Int, val usage: Int) {
+    NOTIFICATION(R.string.channel_notification, android.media.AudioAttributes.USAGE_NOTIFICATION),
+    MEDIA(R.string.channel_media, android.media.AudioAttributes.USAGE_MEDIA),
     /** Same stream as messages read aloud. */
-    NAVIGATION("Voice", android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE),
-    ASSISTANT("Assistant", android.media.AudioAttributes.USAGE_ASSISTANT),
-    CALL("Call", android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION),
-    ALARM("Alarm", android.media.AudioAttributes.USAGE_ALARM)
+    NAVIGATION(R.string.channel_voice, android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE),
+    ASSISTANT(R.string.channel_assistant, android.media.AudioAttributes.USAGE_ASSISTANT),
+    CALL(R.string.channel_call, android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION),
+    ALARM(R.string.channel_alarm, android.media.AudioAttributes.USAGE_ALARM)
 }
 
 /** What happens to other audio (music) while the overlay speaks or listens. */
@@ -257,7 +259,7 @@ private val imagePlaceholders = setOf(
     "zdjecie", "naklejka",
     "фото", "фотография", "изображение", "стикер",
     "фотографія", "зображення", "наліпка",
-    "fotoğraf", "çıkartma"
+    "стікер", "fotoğraf", "çıkartma", "사진", "이미지", "스티커", "ảnh", "hình ảnh", "nhãn dán"
 ).mapTo(HashSet(), ::bareText)
 
 /** Lower case, accents, emojis and punctuation removed: "📷 Foto!" → "foto". */

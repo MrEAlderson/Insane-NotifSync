@@ -26,8 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.update.UpdatePhase
 import de.marcely.notifsyncer.update.UpdateViewModel
 
@@ -46,11 +48,11 @@ fun UpdateDialog(viewModel: UpdateViewModel) {
         title = {
             Text(
                 when (uiState.phase) {
-                    UpdatePhase.DOWNLOADING -> "Downloading update"
-                    UpdatePhase.INSTALLING -> "Installing update"
-                    UpdatePhase.NEEDS_PERMISSION -> "One more step"
-                    UpdatePhase.INSTALL_FAILED -> "Update failed"
-                    else -> "Update available"
+                    UpdatePhase.DOWNLOADING -> stringResource(R.string.update_downloading)
+                    UpdatePhase.INSTALLING -> stringResource(R.string.update_installing)
+                    UpdatePhase.NEEDS_PERMISSION -> stringResource(R.string.update_one_more_step)
+                    UpdatePhase.INSTALL_FAILED -> stringResource(R.string.update_failed)
+                    else -> stringResource(R.string.update_available)
                 }
             )
         },
@@ -66,17 +68,16 @@ fun UpdateDialog(viewModel: UpdateViewModel) {
                     }
                     UpdatePhase.INSTALLING -> {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("The app closes while it is being replaced.")
+                        Text(stringResource(R.string.update_app_closes))
                     }
                     UpdatePhase.NEEDS_PERMISSION -> Text(
-                        "Android needs your permission before this app can install updates. " +
-                            "Allow it in the settings, come back and tap Install."
+                        stringResource(R.string.update_needs_permission)
                     )
-                    UpdatePhase.INSTALL_FAILED -> Text(uiState.errorMessage.orEmpty())
+                    UpdatePhase.INSTALL_FAILED -> Text(uiState.errorMessage?.let { stringResource(it) }.orEmpty())
                     else -> {
                         val size = release.apkSize.takeIf { it > 0 }
                             ?.let { " · " + Formatter.formatShortFileSize(context, it) }.orEmpty()
-                        Text("Version ${uiState.currentVersion} → ${release.version}$size")
+                        Text(stringResource(R.string.update_version, uiState.currentVersion, release.version) + size)
                         if (release.notes.isNotEmpty()) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -100,7 +101,7 @@ fun UpdateDialog(viewModel: UpdateViewModel) {
         },
         confirmButton = {
             when (uiState.phase) {
-                UpdatePhase.DOWNLOADING -> TextButton(onClick = viewModel::cancelDownload) { Text("Cancel") }
+                UpdatePhase.DOWNLOADING -> TextButton(onClick = viewModel::cancelDownload) { Text(stringResource(R.string.cancel)) }
                 UpdatePhase.INSTALLING -> Unit
                 UpdatePhase.NEEDS_PERMISSION -> Column {
                     Button(onClick = {
@@ -111,16 +112,16 @@ fun UpdateDialog(viewModel: UpdateViewModel) {
                             Uri.parse("package:${context.packageName}")
                         )
                         runCatching { context.startActivity(settings) }
-                    }) { Text("Open settings") }
-                    TextButton(onClick = viewModel::installUpdate) { Text("Install") }
+                    }) { Text(stringResource(R.string.open_settings)) }
+                    TextButton(onClick = viewModel::installUpdate) { Text(stringResource(R.string.update_install)) }
                 }
-                UpdatePhase.INSTALL_FAILED -> Button(onClick = viewModel::installUpdate) { Text("Try again") }
-                else -> Button(onClick = viewModel::installUpdate) { Text("Update now") }
+                UpdatePhase.INSTALL_FAILED -> Button(onClick = viewModel::installUpdate) { Text(stringResource(R.string.update_try_again)) }
+                else -> Button(onClick = viewModel::installUpdate) { Text(stringResource(R.string.update_now)) }
             }
         },
         dismissButton = {
             if (!uiState.isBusy) {
-                TextButton(onClick = viewModel::dismissDialog) { Text("Later") }
+                TextButton(onClick = viewModel::dismissDialog) { Text(stringResource(R.string.update_later)) }
             }
         }
     )

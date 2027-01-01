@@ -22,7 +22,7 @@ object SpokenMessages {
 
     enum class Media { PHOTO, STICKER, GIF, VIDEO, VOICE }
 
-    /** [messages] in [language] ("en", "de", "fr", "es"). */
+    /** [messages] in [language], one that [SpeechPlan] has phrases for. */
     fun speech(messages: List<SpokenMessage>, language: String): String =
         segments(messages, SpeechPlan(listOf(language), language, detect = false))
             .joinToString(" ") { it.text }
@@ -127,6 +127,13 @@ object SpokenMessages {
         "de" -> "$sender hat $what geteilt"
         "fr" -> "$sender a partagé $what"
         "es" -> "$sender ha compartido $what"
+        "it" -> "$sender ha condiviso $what"
+        "ru" -> "$sender присылает $what"
+        "uk" -> "$sender надсилає $what"
+        "pl" -> "$sender wysyła $what"
+        "tr" -> "$sender $what paylaştı"
+        "ko" -> "$sender 님이 $what 보냈습니다"
+        "vi" -> "$sender đã chia sẻ $what"
         else -> "$sender has shared $what"
     }
 
@@ -134,6 +141,13 @@ object SpokenMessages {
         "de" -> "Und $what"
         "fr" -> "Et $what"
         "es" -> "Y $what"
+        "it" -> "E $what"
+        "ru" -> "И $what"
+        "uk" -> "І $what"
+        "pl" -> "I $what"
+        "tr" -> "Ve $what"
+        "ko" -> "그리고 $what"
+        "vi" -> "Và $what"
         else -> "And $what"
     }
 
@@ -161,6 +175,55 @@ object SpokenMessages {
                 Media.VIDEO -> "un vídeo" to "vídeos"
                 Media.VOICE -> "un mensaje de voz" to "mensajes de voz"
             }
+            "it" -> when (media) {
+                Media.PHOTO -> "una foto" to "foto"
+                Media.STICKER -> "uno sticker" to "sticker"
+                Media.GIF -> "una GIF" to "GIF"
+                Media.VIDEO -> "un video" to "video"
+                Media.VOICE -> "un messaggio vocale" to "messaggi vocali"
+            }
+            "ru" -> when (media) {
+                Media.PHOTO -> "фото" to "фото"
+                Media.STICKER -> "стикер" to slavic(count, "стикер", "стикера", "стикеров")
+                Media.GIF -> "гифку" to "GIF"
+                Media.VIDEO -> "видео" to "видео"
+                Media.VOICE -> "голосовое сообщение" to slavic(count, "голосовое сообщение", "голосовых сообщения", "голосовых сообщений")
+            }
+            "uk" -> when (media) {
+                Media.PHOTO -> "фото" to "фото"
+                Media.STICKER -> "стікер" to slavic(count, "стікер", "стікери", "стікерів")
+                Media.GIF -> "гіфку" to "GIF"
+                Media.VIDEO -> "відео" to "відео"
+                Media.VOICE -> "голосове повідомлення" to slavic(count, "голосове повідомлення", "голосові повідомлення", "голосових повідомлень")
+            }
+            "pl" -> when (media) {
+                Media.PHOTO -> "zdjęcie" to slavic(count, "zdjęć", "zdjęcia", "zdjęć")
+                Media.STICKER -> "naklejkę" to slavic(count, "naklejek", "naklejki", "naklejek")
+                Media.GIF -> "GIF-a" to slavic(count, "GIF-ów", "GIF-y", "GIF-ów")
+                Media.VIDEO -> "film" to slavic(count, "filmów", "filmy", "filmów")
+                Media.VOICE -> "wiadomość głosową" to slavic(count, "wiadomości głosowych", "wiadomości głosowe", "wiadomości głosowych")
+            }
+            "tr" -> when (media) {
+                Media.PHOTO -> "bir fotoğraf" to "fotoğraf"
+                Media.STICKER -> "bir çıkartma" to "çıkartma"
+                Media.GIF -> "bir GIF" to "GIF"
+                Media.VIDEO -> "bir video" to "video"
+                Media.VOICE -> "bir sesli mesaj" to "sesli mesaj"
+            }
+            "ko" -> when (media) {
+                Media.PHOTO -> "사진" to "사진 #장"
+                Media.STICKER -> "스티커" to "스티커 #개"
+                Media.GIF -> "GIF" to "GIF #개"
+                Media.VIDEO -> "동영상" to "동영상 #개"
+                Media.VOICE -> "음성 메시지" to "음성 메시지 #개"
+            }
+            "vi" -> when (media) {
+                Media.PHOTO -> "một ảnh" to "ảnh"
+                Media.STICKER -> "một nhãn dán" to "nhãn dán"
+                Media.GIF -> "một ảnh GIF" to "ảnh GIF"
+                Media.VIDEO -> "một video" to "video"
+                Media.VOICE -> "một tin nhắn thoại" to "tin nhắn thoại"
+            }
             else -> when (media) {
                 Media.PHOTO -> "a photo" to "photos"
                 Media.STICKER -> "a sticker" to "stickers"
@@ -169,7 +232,20 @@ object SpokenMessages {
                 Media.VOICE -> "a voice message" to "voice messages"
             }
         }
-        return if (count == 1) one else "$count $many"
+        return when {
+            count == 1 -> one
+            // Where the number doesn't come first.
+            '#' in many -> many.replace("#", "$count")
+            else -> "$count $many"
+        }
+    }
+
+    /** The form that goes with [count]: 21, 2 to 4 (but not 12 to 14), or any other number. */
+    private fun slavic(count: Int, one: String, few: String, many: String): String = when {
+        count % 100 in 11..14 -> many
+        count % 10 == 1 -> one
+        count % 10 in 2..4 -> few
+        else -> many
     }
 
     // ---- What messengers write instead of media --------------------------------------------------
@@ -181,22 +257,28 @@ object SpokenMessages {
             "photo", "a photo", "sent a photo", "sent an image", "image", "picture",
             "foto", "ein foto", "hat ein foto gesendet", "foto gesendet", "bild",
             "photo envoyée", "a envoyé une photo", "imagen", "foto enviada", "envió una foto",
+            "immagine", "фото", "фотография", "изображение", "фотографія", "зображення", "zdjęcie", "obraz",
+            "fotoğraf", "resim", "사진", "이미지", "ảnh", "hình ảnh",
         )
         add(
             Media.STICKER,
             "sticker", "sent a sticker", "sticker gesendet", "hat einen sticker gesendet",
             "autocollant", "envió un sticker",
+            "adesivo", "стикер", "стікер", "наліпка", "naklejka", "çıkartma", "스티커", "nhãn dán",
         )
-        add(Media.GIF, "gif", "sent a gif", "gif gesendet", "hat ein gif gesendet")
+        add(Media.GIF, "gif", "sent a gif", "gif gesendet", "hat ein gif gesendet", "гифка", "гіфка")
         add(
             Media.VIDEO,
             "video", "a video", "sent a video", "ein video", "video gesendet", "hat ein video gesendet",
             "vidéo", "a envoyé une vidéo", "video enviado", "envió un video",
+            "видео", "відео", "wideo", "film", "동영상", "비디오",
         )
         add(
             Media.VOICE,
             "voice message", "sent a voice message", "audio", "sprachnachricht", "sprachnachricht gesendet",
             "hat eine sprachnachricht gesendet", "message vocal", "mensaje de voz", "nota de voz",
+            "messaggio vocale", "голосовое сообщение", "голосове повідомлення", "wiadomość głosowa", "sesli mesaj",
+            "аудио", "аудіо", "음성 메시지", "tin nhắn thoại",
         )
     }
 

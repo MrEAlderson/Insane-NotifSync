@@ -59,4 +59,17 @@ class SpokenMessagesTest {
         assertEquals("👨👨‍👩", SpokenMessages.clean("👨👨‍👩", "en"))
         assertEquals("100 aaa !!", SpokenMessages.clean("100 aaa !!", "en"))
     }
+
+    @Test
+    fun countsFollowTheLanguage() {
+        fun stickers(count: Int, word: String, language: String) =
+            SpokenMessages.speech(List(count) { anna(word) }, language)
+        assertEquals("Anna присылает 2 стикера", stickers(2, "Стикер", "ru"))
+        assertEquals("Anna присылает 5 стикеров", stickers(5, "Стикер", "ru"))
+        assertEquals("Anna надсилає 21 стікер", stickers(21, "Стікер", "uk"))
+        assertEquals("Anna wysyła naklejkę", stickers(1, "Naklejka", "pl"))
+        assertEquals("Anna wysyła 12 naklejek", stickers(12, "Naklejka", "pl"))
+        assertEquals("Anna 님이 스티커 3개 보냈습니다", stickers(3, "스티커", "ko"))
+        assertEquals("Anna bir çıkartma paylaştı", stickers(1, "Çıkartma", "tr"))
+    }
 }

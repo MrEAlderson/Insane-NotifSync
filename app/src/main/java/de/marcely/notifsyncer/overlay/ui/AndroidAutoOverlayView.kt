@@ -47,12 +47,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.rememberUpdatedState
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.carapps.CarAppEntry
 import de.marcely.notifsyncer.carapps.CarAppsManager
 import de.marcely.notifsyncer.carapps.MediaBrowsePage
@@ -351,7 +354,7 @@ fun AndroidAutoOverlayView(
                                 if (earlier.isNotEmpty()) {
                                     item(key = "earlier") {
                                         Text(
-                                            text = "Earlier",
+                                            text = stringResource(R.string.panel_earlier),
                                             color = colors.TextSecondary,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -563,13 +566,13 @@ fun AndroidAutoOverlayView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (pendingDismissCount == 1) "Notification dismissed" else "$pendingDismissCount notifications dismissed",
+                            text = pluralStringResource(R.plurals.panel_dismissed, pendingDismissCount, pendingDismissCount),
                             color = androidx.compose.ui.graphics.Color.White,
                             fontSize = 15.sp,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onUndoDismiss) {
-                            Text("Undo", color = AutoNightPalette.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.panel_undo), color = AutoNightPalette.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

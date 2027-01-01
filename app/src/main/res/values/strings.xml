@@ -1,3 +1,592 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Insane NotifSyncer</string>
+    <string name="app_name" translatable="false">Insane NotifSyncer</string>
+
+    <!-- This file's language, for names that come from Android (the speech languages). -->
+    <string name="language_tag">en</string>
+    <!-- How a day is written out, and a time on another day (see SimpleDateFormat). -->
+    <string name="pattern_day">EEEE, d MMM</string>
+    <string name="pattern_day_time">d MMM, HH:mm</string>
+
+    <!-- Shared -->
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="done">Done</string>
+    <string name="delete">Delete</string>
+    <string name="allow">Allow</string>
+    <string name="allowed">Allowed</string>
+    <string name="not_now">Not Now</string>
+    <string name="open_settings">Open settings</string>
+    <string name="selected">Selected</string>
+    <string name="device_other">Other device</string>
+    <string name="device_remote">Remote Device</string>
+    <string name="device_unknown">Unknown Device</string>
+    <string name="device_paired">Paired device</string>
+    <string name="duration_hours">%1$d h</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_seconds">%1$s s</string>
+    <string name="size_mb">%1$d MB</string>
+
+    <!-- Main screen and pairing -->
+    <string name="tab_devices">Devices</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_settings">Settings</string>
+    <string name="grant_notification_access">Grant Notification Access</string>
+    <string name="notification_settings_failed">Could not open Notification Listener Settings</string>
+    <string name="pairing_request_title">Secure Pairing Request</string>
+    <string name="pairing_verify_code">Verify this code on BOTH devices:</string>
+    <string name="pairing_device">Device: %1$s</string>
+    <string name="pairing_only_if_match">Only accept if the codes match exactly.</string>
+    <string name="pairing_accept">Accept &amp; Pair</string>
+    <string name="pairing_decline">Decline</string>
+
+    <!-- Devices tab -->
+    <string name="devices_title">Authorized Devices</string>
+    <string name="devices_pair">Pair Device</string>
+    <string name="devices_connecting">Connecting…</string>
+    <string name="devices_connect_all">Connect All</string>
+    <string name="devices_your_ip">Your IP:</string>
+    <string name="devices_error_title">Networking Error / Warning</string>
+    <string name="devices_retry">Retry / Restart Network</string>
+    <string name="devices_searching">Searching for your devices…</string>
+    <string name="devices_searching_left">Searching for your devices… %1$s left</string>
+    <string name="devices_no_network">No Local Network Connection</string>
+    <string name="devices_no_network_text">Connect to Wi-Fi or Ethernet for device discovery and syncing.</string>
+    <string name="pairing_title">Pair New Device</string>
+    <string name="pairing_success">Pairing Successful!</string>
+    <string name="pairing_success_text">Connected and authorized securely.</string>
+    <string name="pairing_securing">Establishing secure connection...</string>
+    <string name="pairing_connecting_to">Connecting to %1$s...</string>
+    <string name="pairing_waiting">Waiting for peer to respond to pairing request...</string>
+    <string name="pairing_searching">Searching for nearby devices...</string>
+    <string name="pairing_both_sides">Make sure the other device has clicked \'Pair Device\' as well.</string>
+    <string name="pairing_none_found">No nearby devices found yet...</string>
+    <string name="pairing_pair">Pair</string>
+    <string name="pairing_help_title">How to pair a new device:</string>
+    <string name="pairing_help_1">1. Ensure both devices are on the same Wi-Fi network.</string>
+    <string name="pairing_help_2">2. Tap \'Pair Device\' above on both devices.</string>
+    <string name="pairing_help_3">3. Verify the 6-digit PIN code matches on both screens.</string>
+    <string name="pairing_help_4">4. Accept the secure pairing request.</string>
+    <string name="device_connected">Connected</string>
+    <string name="device_disconnected">Disconnected</string>
+    <string name="device_sending">Sending</string>
+    <string name="device_receiving">Receiving</string>
+    <string name="device_reconnect">Re-connect</string>
+    <string name="device_close_connection">Close connection</string>
+    <string name="device_refreshing">Refreshing...</string>
+    <string name="device_remove">Remove</string>
+    <string name="device_remove_title">Remove Device</string>
+    <string name="device_remove_text">Are you sure you want to remove \'%1$s\'? You will need to pair again to sync.</string>
+
+    <!-- Apps tab -->
+    <string name="apps_sync_all">Sync all apps</string>
+    <string name="apps_sync_disabled">Syncing is disabled for all paired devices. Go to the \'Devices\' tab to enable it.</string>
+    <string name="apps_search">Search apps...</string>
+    <string name="apps_whitelist">App Whitelist (%1$d enabled)</string>
+    <string name="apps_none_selected">No apps selected. No notifications will be synced unless you enable at least one app or turn on \'Sync all apps\'.</string>
+    <string name="apps_syncing_all">Syncing all notifications.</string>
+    <string name="apps_syncing_all_text">Notifications from all apps will be mirrored to your other device (Android\'s own system status notifications excluded).</string>
+
+    <!-- Permissions -->
+    <string name="permissions_title">Permissions Required</string>
+    <string name="permissions_text">To sync messages automatically, this app needs Notification access, and ideally Location/Nearby devices for WiFi discovery. Please grant them in the next steps.</string>
+    <string name="permissions_grant">Grant</string>
+    <string name="battery_title">Stay connected</string>
+    <string name="battery_text">Battery optimisation pauses the app while the screen is off, which disconnects your devices. Allow the app to run in the background to keep the connection.</string>
+    <string name="location_prompt">Wi-Fi Whitelist needs location access set to \"Allow all the time\" to read the Wi-Fi name while the app is closed.</string>
+    <string name="location_allow">Allow location</string>
+    <string name="overlay_permission_needed">Please enable \'Display over other apps\' permission</string>
+    <string name="overlay_permission_no_screen">This device has no settings for it. Allow it from a computer: %1$s</string>
+
+    <!-- Settings: features -->
+    <string name="settings_features">Features</string>
+    <string name="settings_show_notifications">Show Notifications</string>
+    <string name="settings_show_notifications_summary">Manage notification sync and display settings</string>
+    <string name="settings_show_notifications_text">Enable or disable showing received notifications within Android\'s notification center.</string>
+    <string name="settings_status_notification">Status Notification</string>
+    <string name="settings_status_notification_text">Show persistent notification while syncing</string>
+    <string name="settings_swipe_sync">Swipe Sync</string>
+    <string name="settings_swipe_sync_text">Swiping a mirrored notification here removes it from the source device.</string>
+    <string name="settings_overlay">Notifications Overlay</string>
+    <string name="settings_overlay_summary">Floating notification overlay settings</string>
+    <string name="settings_overlay_enable">Enable Overlay</string>
+    <string name="settings_overlay_enable_text">Show draggable Android Auto-like notification floating bubble</string>
+    <string name="settings_destination">Destination Sharing</string>
+    <string name="settings_destination_summary">Share Google Maps destinations to authorized devices</string>
+    <string name="settings_destination_text">Enable or disable sharing Google Maps destinations to authorized devices.</string>
+    <string name="settings_assistant">Assistant Actions</string>
+    <string name="settings_assistant_summary">Voice alarms, timers and texts from the car, done on your phone</string>
+    <string name="settings_assistant_text">Alarms, timers and texts you ask for in the car are done on your phone.</string>
+    <string name="settings_assistant_needs">Needs DriveBy-Auto here or on a paired device</string>
+    <string name="settings_privileged">Privileged Features</string>
+    <string name="settings_stealth">High Stealth Mode</string>
+    <string name="settings_stealth_text">Disabled (Currently unstable)</string>
+    <string name="settings_stealth_warning">Warning: High Stealth Mode is currently unstable and has been disabled.</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <!-- Settings: automation -->
+    <string name="settings_automation">Automation</string>
+    <string name="auto_always">Always</string>
+    <string name="auto_always_text">Connect automatically on startup and whenever the network changes</string>
+    <string name="auto_off">Off</string>
+    <string name="auto_off_text">Never search automatically, only when you connect by hand</string>
+    <string name="auto_wifi">Wi-Fi Whitelist</string>
+    <string name="auto_wifi_text">Automatically start on specific networks</string>
+    <string name="auto_hotspot">Hotspot Detection</string>
+    <string name="auto_hotspot_text">Automatically start when this phone\'s hotspot is on</string>
+    <string name="auto_stop_away">Stop searching when away</string>
+    <string name="auto_stop_away_wifi">No automatic searching outside your listed Wi-Fi networks. You can still connect by hand.</string>
+    <string name="auto_stop_away_hotspot">No automatic searching while this phone\'s hotspot is off. You can still connect by hand.</string>
+    <string name="auto_search_duration">Search Duration</string>
+    <string name="auto_search_duration_text">How long each search for your other device lasts. If it isn\'t found, the app tries again after a pause of up to 2 minutes. Longer uses more battery.\nOnly one side needs to find the other. On a hotspot, the device that joined it is usually quicker.</string>
+    <string name="wifi_networks">Approved Networks</string>
+    <string name="wifi_add_current">Add current: %1$s</string>
+    <string name="wifi_name">Network Name (SSID)</string>
+    <string name="wifi_add">Add</string>
+    <string name="hotspot_title">Hotspot Auto-Start</string>
+    <string name="hotspot_text">Use this on the phone that provides the hotspot. On the device that joins it, choose \'Always\' or add the hotspot to its \'Wi-Fi Whitelist\'.</string>
+    <string name="hotspot_devices">Devices</string>
+    <string name="hotspot_add_device">Add device</string>
+    <string name="hotspot_pair_first">Pair a device first to add it here.</string>
+    <string name="hotspot_none_added">None added: all paired devices are used.</string>
+    <string name="hotspot_only_these">While the hotspot is on, only these devices are searched for and accepted. You can still connect to the others by hand.</string>
+
+    <!-- Settings: backup -->
+    <string name="settings_backup">Backup</string>
+    <string name="backup_export">Export Settings</string>
+    <string name="backup_export_text">Save all settings to a file, e.g. on this device or in Google Drive</string>
+    <string name="backup_import">Import Settings</string>
+    <string name="backup_import_text">Replace all settings with those from an exported file</string>
+    <string name="backup_import_confirm">Import Settings?</string>
+    <string name="backup_import_confirm_text">All current settings are replaced by the ones in the file, and the app restarts. Paired devices stay as they are. If the file uses an on-device speech engine, its model is downloaded again (best over Wi-Fi).</string>
+    <string name="backup_import_button">Import</string>
+    <string name="backup_exported">Settings exported</string>
+    <string name="backup_write_failed">Couldn\'t write the file</string>
+    <string name="backup_read_failed">Couldn\'t read the file</string>
+    <string name="backup_not_settings">Not a settings file</string>
+    <string name="backup_not_ours">Not a settings file of this app</string>
+    <string name="backup_empty">The file contains no settings</string>
+    <string name="backup_model_again">Downloading the speech model again (see Voice &amp; Speech)</string>
+
+    <!-- Updates -->
+    <string name="settings_updates">Updates</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_to_text">Download and install the new version</string>
+    <string name="update_on_open">Check when I open the app</string>
+    <string name="update_on_open_text">Asks GitHub for a newer release. Never in the background.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_installed">Installed version: %1$s</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">You\'re up to date</string>
+    <string name="update_check_failed">Couldn\'t check. Are you online?</string>
+    <string name="update_downloading">Downloading update</string>
+    <string name="update_installing">Installing update</string>
+    <string name="update_one_more_step">One more step</string>
+    <string name="update_failed">Update failed</string>
+    <string name="update_available">Update available</string>
+    <string name="update_app_closes">The app closes while it is being replaced.</string>
+    <string name="update_needs_permission">Android needs your permission before this app can install updates. Allow it in the settings, come back and tap Install.</string>
+    <string name="update_version">Version %1$s → %2$s</string>
+    <string name="update_install">Install</string>
+    <string name="update_try_again">Try again</string>
+    <string name="update_now">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_installer_failed">Android\'s installer could not be opened.</string>
+    <string name="update_does_not_fit">The update doesn\'t fit the installed app (for example a differently signed build).</string>
+    <string name="update_no_storage">There is not enough free storage.</string>
+    <string name="update_blocked">The system blocked the installation.</string>
+    <string name="update_not_installed">The update could not be installed.</string>
+    <string name="update_download_failed">The download failed. Check your internet connection and try again.</string>
+
+    <!-- Connection messages -->
+    <string name="status_idle">Idle</string>
+    <string name="status_listening">Server active (waiting for connections)</string>
+    <string name="status_verify_pin">Verify PIN: %1$s</string>
+    <string name="status_authorizing">Authorizing...</string>
+    <string name="status_key_required">Security key required to pair.</string>
+    <string name="status_comparing_pin">Comparing security PIN: %1$s</string>
+    <string name="status_connected_to">Connected to %1$s</string>
+    <string name="status_error">Error: %1$s</string>
+    <string name="status_unknown_error">Unknown error</string>
+    <string name="status_background">Running in the background</string>
+    <string name="status_title">Messenger Sync</string>
+    <string name="channel_mirrored">Mirrored Notifications</string>
+    <string name="channel_status">Sync Status</string>
+    <string name="channel_background">Background Sync</string>
+    <string name="event_auth_failed">Authentication failed with %1$s.</string>
+    <string name="event_pairing_declined">Pairing was declined by %1$s.</string>
+    <string name="event_pairing_not_saved">The pairing couldn\'t be saved. Please try again.</string>
+    <string name="event_pairing_failed">Pairing failed: Connection lost or handshake failed.</string>
+    <string name="event_pairings_unreadable">The saved pairings can\'t be read. Please pair your devices again.</string>
+    <string name="event_other_version">\'%1$s\' has a different version of this app. Update it on both devices to connect them.</string>
+    <string name="event_removed_us">Connection closed: \'%1$s\' has removed this device from its authorized list.</string>
+    <string name="event_search_stopped">Search stopped.</string>
+    <string name="event_connecting_paused">Automatic connecting paused until the network changes.</string>
+    <string name="event_reconnected">Successfully reconnected!</string>
+    <string name="event_reconnect_timeout">Reconnection attempt timed out. Make sure the other device is active.</string>
+    <string name="event_stealth_enabled">Stealth Mode enabled. Requires LSposed module to be active.</string>
+    <string name="event_open_on_sender">Please open the notification on the sending device.</string>
+
+    <!-- Assistant actions -->
+    <string name="assistant_intro">Ask DriveBy-Auto\'s assistant in the car for an alarm, a timer or a text message, and your phone does it. Turn this on on both devices.</string>
+    <string name="assistant_this_device">This device is</string>
+    <string name="assistant_in_car">In the car</string>
+    <string name="assistant_my_phone">My phone</string>
+    <string name="assistant_in_car_text">Passes the assistant\'s requests on to your phone.</string>
+    <string name="assistant_my_phone_text">Does what the assistant in the car was asked for.</string>
+    <string name="assistant_not_installed">DriveBy-Auto isn\'t installed on this device.</string>
+    <string name="assistant_sms">Send text messages</string>
+    <string name="assistant_sms_missing">Needed for texts you dictate in the car.</string>
+    <string name="assistant_clock">Start alarms right away</string>
+    <string name="assistant_clock_missing">Without \"Display over other apps\", you tap a notification to finish them.</string>
+    <string name="assistant_together">Works together</string>
+    <string name="assistant_together_text">DriveBy-Auto runs in the car, Insane NotifSync connects it to your phone.</string>
+    <string name="assistant_set_alarm">Set alarm for %1$s</string>
+    <string name="assistant_start_timer">Start a timer for %1$s</string>
+    <string name="assistant_stop_timer">Stop the timer</string>
+    <string name="assistant_stop_alarm">Stop the alarm</string>
+    <string name="assistant_snooze_alarm">Snooze the alarm</string>
+    <string name="assistant_tap_to_finish">Asked for in your car. Tap to finish.</string>
+
+    <!-- Destination sharing -->
+    <string name="destination_direction">Direction</string>
+    <string name="destination_direction_text">Whether this device sends destinations, receives them, or both. The share option only appears if it can send.</string>
+    <string name="destination_both">Both</string>
+    <string name="destination_receive">Receive</string>
+    <string name="destination_send">Send</string>
+    <string name="destination_opening">Opening Destinations</string>
+    <string name="destination_root">Open on Virtual Display (Root)</string>
+    <string name="destination_root_text">Start received destinations on the virtual display where your maps app runs, using root. Not needed for DriveBy-Auto signed with the same key as this app.</string>
+    <string name="destination_timeout_header">Timeout Settings</string>
+    <string name="destination_timeout">Auto-Cancel Timeout</string>
+    <string name="destination_timeout_text">Automatically cancel queued destination sharing operations if target device does not connect within this duration.</string>
+    <plurals name="destination_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="destination_send_to">Send destination to %1$s</string>
+    <string name="destination_channel_text">Notifications for active destination sharing operations</string>
+    <string name="destination_channel_failed">Undelivered Destinations</string>
+    <string name="destination_channel_received">Received Destinations</string>
+    <string name="destination_not_confirmed">%1$s didn\'t confirm the destination.</string>
+    <plurals name="destination_not_connected">
+        <item quantity="one">No device to receive it: %2$s didn\'t connect within %1$d minute.</item>
+        <item quantity="other">No device to receive it: %2$s didn\'t connect within %1$d minutes.</item>
+    </plurals>
+    <string name="destination_receiving_off">No device to receive it: %1$s has receiving destinations turned off.</string>
+    <string name="destination_not_received">Destination not received</string>
+    <string name="destination_syncing">Syncing destination to %1$s...</string>
+    <string name="destination_waiting_confirm">Waiting for %1$s to confirm...</string>
+    <string name="destination_waiting_connect">Waiting for %1$s to connect...</string>
+    <plurals name="destination_waiting_many">
+        <item quantity="one">Waiting for %1$d target device to connect...</item>
+        <item quantity="other">Waiting for %1$d target devices to connect...</item>
+    </plurals>
+    <string name="destination_received_shared">Received shared destination</string>
+    <string name="destination_received">Received destination</string>
+    <string name="destination_tap_to_open">Tap to open</string>
+    <string name="destination_link_failed">Couldn\'t look up the map link, please send it again</string>
+    <string name="destination_no_app">No app can open this destination</string>
+    <string name="destination_driveby_hint">To navigate in DriveBy-Auto, update it, or turn on \"Assistant commands in car apps\" there.</string>
+    <string name="destination_driveby_key">DriveBy-Auto is signed with a different key than this app: it only takes destinations with root.</string>
+    <string name="destination_sending_disabled">Sending destinations is disabled in settings.</string>
+    <string name="destination_none_found">No valid destination found to share.</string>
+    <string name="destination_no_devices">No authorized devices found.</string>
+    <string name="destination_not_authorized">Target device is not authorized.</string>
+    <string name="destination_queued">Destination queued for %1$s</string>
+    <string name="destination_select_device">Select Target Device</string>
+    <string name="destination_opening_now">Opening destination…</string>
+
+    <!-- Overlay settings: overview -->
+    <string name="overlay_hint_disabled">Turn on the overlay to change these settings.</string>
+    <string name="overlay_auto_start">Auto-Start Floating Bubble</string>
+    <string name="overlay_auto_start_text">Show the bubble when background sync starts</string>
+    <string name="overlay_include_local">Include This Phone\'s Notifications</string>
+    <string name="overlay_include_local_text">Show this device\'s own notifications next to the remote ones</string>
+    <string name="overlay_include_local_needs">Please grant Notification Access permission to show local notifications</string>
+    <string name="overlay_content">What\'s Shown</string>
+    <string name="overlay_bubble">Floating Bubble</string>
+    <string name="overlay_panel">Notification Center</string>
+    <string name="overlay_voice">Voice &amp; Speech</string>
+    <string name="overlay_advanced">Advanced</string>
+    <string name="overlay_content_summary">%1$s · %2$d / %3$d messages</string>
+    <string name="overlay_content_nothing">Nothing</string>
+    <string name="overlay_content_all">All notifications</string>
+    <string name="overlay_icon_only">Icon only</string>
+    <string name="overlay_device_language">device language</string>
+    <string name="overlay_voice_off_summary">Read aloud at %1$s, %2$s · voice replies off</string>
+    <string name="overlay_counter_after">Counter reset after %1$s</string>
+    <string name="overlay_counter_at_once">Counter resets at once</string>
+    <string name="overlay_dismiss_only_here">dismiss only here</string>
+
+    <!-- Overlay settings: what's shown -->
+    <string name="content_header">Show in Notification Center</string>
+    <string name="content_conversations">Conversations</string>
+    <string name="content_conversations_text">Chats and messages</string>
+    <string name="content_timers">Timers &amp; Alarms</string>
+    <string name="content_timers_text">Running timers, stopwatches and upcoming or ringing alarms, with a live time</string>
+    <string name="content_other">Other Notifications</string>
+    <string name="content_other_text">Everything else: social media, app and system status notifications</string>
+    <string name="content_collapsed">Messages When Collapsed</string>
+    <string name="content_collapsed_text">Latest messages shown before a conversation is expanded (Android Auto shows 1)</string>
+    <string name="content_expanded">Messages When Expanded</string>
+    <string name="content_expanded_text">Latest messages shown when a conversation is expanded</string>
+    <string name="content_simple">Keep Notification Center Simple</string>
+    <string name="content_simple_text">No header title and count, no dismiss buttons and no actions other than Reply</string>
+    <string name="content_popup">Pop-Up for New Messages</string>
+    <string name="content_popup_text">A banner with Play and Reply when a message arrives while the notification center is closed</string>
+    <string name="content_popup_clock">Pop-Up for Alarms &amp; Timers</string>
+    <string name="content_popup_clock_text">A banner with the clock app\'s buttons when an alarm goes off or a timer runs out. It stays until the ringing stops.</string>
+    <string name="content_images">Show Pictures and Stickers</string>
+    <string name="content_images_text">Show photos and stickers in the cards, and sync them to the other device. Off saves data.</string>
+    <string name="content_history">Location History</string>
+    <string name="content_history_text">A button in the notification center\'s top bar lists the places other devices sent you, so you can navigate to one again. The same place sent twice is listed once. Off by default; turning it off deletes the history</string>
+    <string name="content_history_days">Keep Locations For</string>
+    <string name="content_history_days_text">Older places are removed from the history</string>
+    <plurals name="content_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="content_hide_device">Hide Device Name</string>
+    <string name="content_hide_device_single">Hidden anyway while only one device is paired</string>
+    <string name="content_hide_device_text">Don\'t show which device a notification comes from</string>
+
+    <!-- Overlay settings: bubble -->
+    <string name="bubble_position">Position</string>
+    <string name="bubble_position_text">Drag the bubble or tap anywhere on the screen below.</string>
+    <string name="bubble_horizontal">Horizontal (X)</string>
+    <string name="bubble_vertical">Vertical (Y)</string>
+    <string name="bubble_left">Left</string>
+    <string name="bubble_center">Center</string>
+    <string name="bubble_right">Right</string>
+    <string name="bubble_top">Top</string>
+    <string name="bubble_middle">Middle</string>
+    <string name="bubble_bottom">Bottom</string>
+    <string name="bubble_reset">Reset position</string>
+    <string name="bubble_preview">Screen preview, drag to place the bubble</string>
+    <string name="bubble_move_back">%1$s: move back</string>
+    <string name="bubble_move_forward">%1$s: move forward</string>
+    <string name="bubble_size">Size</string>
+    <string name="bubble_opacity">Opacity</string>
+    <string name="bubble_hide_background">Hide Background</string>
+    <string name="bubble_hide_background_text">Only the bell and the count, without the round or square plate</string>
+    <string name="bubble_background_only">Form and color only apply to the background.</string>
+    <string name="bubble_form">Form</string>
+    <string name="bubble_circle">Circle</string>
+    <string name="bubble_square">Square</string>
+    <string name="bubble_color">Background Color</string>
+    <string name="bubble_color_reset">Reset to default color</string>
+    <string name="bubble_color_select">Select Color</string>
+    <string name="color_title">Full Color Picker</string>
+    <string name="color_red">Red: %1$d</string>
+    <string name="color_green">Green: %1$d</string>
+    <string name="color_blue">Blue: %1$d</string>
+    <string name="color_select">Select</string>
+
+    <!-- Overlay settings: notification center -->
+    <string name="panel_layout">Layout</string>
+    <string name="panel_bottom_right">Bottom-Right</string>
+    <string name="panel_bottom_left">Bottom-Left</string>
+    <string name="panel_top_right">Top-Right</string>
+    <string name="panel_top_left">Top-Left</string>
+    <string name="panel_width">Width</string>
+    <string name="panel_height">Height</string>
+    <string name="panel_margin">Corner Margin</string>
+    <string name="panel_reverse_header">Reverse Header Order</string>
+    <string name="panel_reverse_header_text">Close button on the left, title on the right</string>
+    <string name="panel_gestures">Gestures</string>
+    <string name="panel_tap_expand">Tap to Expand</string>
+    <string name="panel_tap_expand_text">Tap a notification to expand it instead of holding it. Tapping then no longer reads it aloud; use the Play button for that</string>
+    <string name="panel_swipe_close">Swipe to Close</string>
+    <string name="panel_swipe_close_text">Swipe in any direction to close the notification center</string>
+    <string name="panel_outside_close">Close When Tapping Outside</string>
+    <string name="panel_outside_close_text">Tapping anywhere outside the notification center closes it (not while typing a reply)</string>
+
+    <!-- Overlay settings: voice -->
+    <string name="voice_reading">Reading Aloud</string>
+    <string name="voice_volume">Speech Volume</string>
+    <string name="voice_volume_text" formatted="false">Volume of messages read aloud. Above 100% boosts the loudness further. The system volume of the output below applies on top.</string>
+    <string name="voice_speed">Speech Speed</string>
+    <string name="voice_speed_text">How fast messages are read aloud. 1.0× is Android\'s normal speed.</string>
+    <string name="voice_voice">Voice</string>
+    <string name="voice_none_installed">No other voices installed for this language</string>
+    <string name="voice_default">Default</string>
+    <string name="voice_online">online</string>
+    <string name="voice_offline">offline</string>
+    <string name="voice_detect">Read in the Message\'s Language</string>
+    <string name="voice_detect_text">A German message is read with a German voice, while words like \"Anna says\" keep their own language</string>
+    <string name="voice_output">Output</string>
+    <string name="channel_notification">Notification</string>
+    <string name="channel_media">Media</string>
+    <string name="channel_voice">Voice</string>
+    <string name="channel_assistant">Assistant</string>
+    <string name="channel_call">Call</string>
+    <string name="channel_alarm">Alarm</string>
+    <string name="voice_test">Test Voice</string>
+    <string name="voice_test_stop">Stop Test</string>
+    <string name="voice_test_text">Repeats until stopped. Change a setting to hear the difference.</string>
+    <string name="voice_sample">This is how loud your messages will be read.</string>
+    <string name="voice_other_audio">Other Audio While Speaking</string>
+    <string name="voice_other_audio_text">What happens to music while messages are read aloud. Android sets how far \"Lower\" turns it down; while you dictate, music is paused unless this is off.</string>
+    <string name="voice_audio_keep">Keep Playing</string>
+    <string name="voice_audio_lower">Lower</string>
+    <string name="voice_audio_pause">Pause</string>
+    <string name="voice_sounds">Listening Sounds</string>
+    <string name="voice_sounds_play">Play Listening Sounds</string>
+    <string name="voice_sounds_play_text">A short tone when the microphone opens for your reply, and another when it closes</string>
+    <string name="voice_sound_volume">Sound Volume</string>
+    <string name="voice_sound_test">Play Sound</string>
+    <string name="voice_replies">Voice Replies</string>
+    <string name="voice_reply">Reply by Voice</string>
+    <string name="voice_reply_text">Like Android Auto: after reading a message, the overlay asks whether to reply, listens, and reads your message back before sending</string>
+    <string name="voice_languages">Languages</string>
+    <string name="voice_language_device">Device language (%1$s)</string>
+    <string name="voice_language_primary">%1$s (primary)</string>
+
+    <!-- Overlay settings: speech recognition -->
+    <string name="speech_title">Speech Recognition Engine</string>
+    <string name="speech_text">Turns your spoken replies into text. On-device engines are downloaded once; until then, Google is used.</string>
+    <string name="speech_google_text">Android\'s built-in speech recognition (Google\'s service, as used by Assistant and Gboard).</string>
+    <string name="speech_google_pro_1">No download</string>
+    <string name="speech_google_pro_2">Shows your words live while you speak</string>
+    <string name="speech_google_pro_3">Understands yes/no instantly</string>
+    <string name="speech_google_con_1">Needs internet and the Google app</string>
+    <string name="speech_google_con_2">Weaker with loud road noise or a poor microphone</string>
+    <string name="speech_on_device">%1$s (on device)</string>
+    <string name="speech_whisper_text">OpenAI\'s Whisper, running offline on this device. Trained on huge amounts of real-world, noisy audio.</string>
+    <string name="speech_whisper_pro_1">Copes well with road noise and weak microphones</string>
+    <string name="speech_offline_pro">Works offline, nothing leaves the device</string>
+    <string name="speech_whisper_pro_3">About 100 languages</string>
+    <string name="speech_whisper_con_1">One-time download</string>
+    <string name="speech_whisper_con_2">Text appears after you finish speaking</string>
+    <string name="speech_whisper_con_3">Small is more accurate but slower on weak hardware</string>
+    <string name="speech_parakeet_text">NVIDIA Parakeet TDT v3, running offline on this device. Among the most accurate open speech models.</string>
+    <string name="speech_parakeet_pro_1">Most accurate, even in loud cars</string>
+    <string name="speech_parakeet_pro_2">Fast for its accuracy</string>
+    <string name="speech_parakeet_con_1">25 European languages only (including English and German)</string>
+    <string name="speech_parakeet_con_2">670 MB download; needs a 64-bit device with about 2 GB of free memory</string>
+    <string name="speech_parakeet_32bit">This device runs 32-bit apps only; Parakeet will likely not fit in memory. Whisper is the safer choice here.</string>
+    <string name="speech_detection">Language detection (Experimental)</string>
+    <string name="speech_detection_text">With two or more speech languages, a separate on-device model tells which one you speak. Works with Google (Android 13 and newer) and Whisper, not with Parakeet.</string>
+    <string name="speech_detection_hint">Best over Wi-Fi. Until it\'s downloaded, nothing changes.</string>
+    <string name="speech_model_hint">Best over Wi-Fi. Until it\'s downloaded, Google is used.</string>
+    <string name="speech_downloading">Downloading… %1$s of %2$s</string>
+    <string name="speech_ready">Downloaded · ready to use</string>
+    <string name="speech_detector_missing">Voice detector missing</string>
+    <string name="speech_download">Download</string>
+    <string name="speech_download_size">Download (%1$s)</string>
+    <string name="speech_download_failed">Download failed: %1$s</string>
+    <string name="languages_title">Speech Recognition Languages</string>
+    <string name="languages_google">If recognition fails or falls back to text, make sure the offline speech pack is downloaded in your device settings (Google App -> Voice -> Languages).</string>
+    <string name="languages_whisper">Whisper works offline, no language pack needed. With one language it listens for exactly that one; with several it detects which one you speak.</string>
+    <string name="languages_parakeet">Parakeet works offline and detects the language by itself, among 25 European languages. For other primary languages, Google is used.</string>
+    <string name="languages_not_ready">Its model isn\'t downloaded yet (see Speech Recognition Engine); until then Google is used.</string>
+    <string name="languages_none">Nothing selected: your device language (%1$s) is used.</string>
+    <string name="languages_first">The first language is the primary one: prompts and the read-aloud voice use it.</string>
+    <string name="languages_cannot_check">Downloaded speech packs can only be checked on Android 13 and newer with Google\'s speech recognition.</string>
+    <string name="languages_primary">Primary</string>
+    <string name="languages_unsupported">Not supported by %1$s</string>
+    <string name="languages_not_installed">Not installed</string>
+    <string name="languages_installed">Installed</string>
+    <string name="languages_make_primary">Make primary</string>
+    <string name="languages_use_device">Use device language</string>
+    <string name="language_chinese_simplified">Chinese (Simplified)</string>
+
+    <!-- Overlay settings: advanced -->
+    <string name="advanced_dismiss">Only Dismiss in Notification Center</string>
+    <string name="advanced_dismiss_text">Dismissing a notification here keeps it in the Android notification bar and on the other device</string>
+    <string name="advanced_delayed">Delayed Counter Reset</string>
+    <string name="advanced_delayed_text">Only clear the unseen counter after the notification center stayed open for a while, so a quick accidental open doesn\'t mark everything as seen</string>
+    <string name="advanced_delay">Counter Reset Delay</string>
+
+    <!-- Overlay -->
+    <string name="panel_title">Notifications</string>
+    <string name="panel_clear_all">Clear all</string>
+    <string name="panel_earlier">Earlier</string>
+    <plurals name="panel_dismissed">
+        <item quantity="one">Notification dismissed</item>
+        <item quantity="other">%1$d notifications dismissed</item>
+    </plurals>
+    <string name="panel_undo">Undo</string>
+    <string name="empty_access">Notification access needed</string>
+    <string name="empty_no_network">No Wi-Fi or hotspot</string>
+    <string name="empty_no_network_text">Connect to a Wi-Fi network or turn on the hotspot to reach your other device</string>
+    <string name="empty_no_device">No device connected</string>
+    <string name="empty_none">No new notifications</string>
+    <string name="banner_no_network">No Wi-Fi or hotspot: your other device can\'t be reached</string>
+    <string name="card_play">Play</string>
+    <string name="card_stop">Stop</string>
+    <string name="card_reply">Reply</string>
+    <string name="card_dismiss">Dismiss</string>
+    <string name="card_navigate">Navigate</string>
+    <plurals name="card_navigate_places">
+        <item quantity="one">Navigate · %1$d place</item>
+        <item quantity="other">Navigate · %1$d places</item>
+    </plurals>
+    <string name="card_you">You</string>
+    <string name="card_sent_by_you">Sent by you</string>
+    <plurals name="card_earlier">
+        <item quantity="one">+%1$d earlier message</item>
+        <item quantity="other">+%1$d earlier messages</item>
+    </plurals>
+    <string name="card_type_reply">Type a reply…</string>
+    <string name="card_send_reply">Send Reply</string>
+    <string name="card_sticker">Sticker</string>
+    <string name="card_picture">Picture</string>
+    <string name="card_action">Action</string>
+    <string name="card_action_failed">That didn\'t work. Is the device still connected?</string>
+    <string name="card_not_sent">Not sent: the device isn\'t connected</string>
+    <string name="reply_not_sent_disconnected">Your reply couldn\'t be sent: the device isn\'t connected</string>
+    <string name="reply_not_sent_gone">Your reply couldn\'t be sent: the conversation is gone from the other device</string>
+    <string name="reply_not_confirmed">No confirmation from the other device that your reply was sent</string>
+    <string name="clock_times_up">Time\'s up</string>
+    <string name="clock_ringing">Ringing</string>
+    <string name="clock_paused">Paused</string>
+    <string name="sheet_reply_to">Reply to %1$s?</string>
+    <string name="sheet_send_to">Send to %1$s?</string>
+    <string name="sheet_transcribing">Transcribing…</string>
+    <string name="sheet_listening">Listening…</string>
+    <string name="sheet_speak">Speak your message</string>
+    <string name="sheet_no">No</string>
+    <string name="sheet_send">Send</string>
+    <string name="sheet_change">Change</string>
+    <string name="mic_channel">Voice Replies</string>
+    <string name="mic_listening">Listening for your reply</string>
+    <string name="mic_no_permission">Please grant Microphone permission for voice replies</string>
+    <string name="mic_no_recognition">Speech recognition not available on this device. Download an on-device model in the overlay settings.</string>
+    <string name="mic_no_language_pack">Language pack not installed. Please download it in Google App -> Voice -> Languages, or use an on-device model.</string>
+    <string name="mic_blocked">Android blocked the microphone for the overlay.</string>
+    <string name="mic_error">Voice recognition error.</string>
+    <string name="mic_error_detail">Voice recognition error (%1$s).</string>
+    <string name="mic_parakeet_language">Parakeet doesn\'t support this language, using Google.</string>
+    <string name="mic_model_missing">%1$s model not downloaded yet, using Google. Download it in the overlay settings.</string>
+
+    <!-- Places -->
+    <string name="places_recent">Recent places</string>
+    <string name="places_confirm_clear">Tap to confirm</string>
+    <string name="places_empty">No places yet</string>
+    <string name="places_empty_text">Places you send from your other device will show up here.</string>
+    <string name="places_looking_up">Looking up…</string>
+    <string name="places_via">via %1$s</string>
+    <string name="places_where_to">Where to?</string>
+    <plurals name="places_count">
+        <item quantity="one">%1$d place</item>
+        <item quantity="other">%1$d places</item>
+    </plurals>
+    <string name="places_link">%1$s link</string>
+    <string name="places_link_text">Opens to show where it leads</string>
+    <string name="places_pinned">Pinned location</string>
+    <string name="places_stop">Stop</string>
+    <string name="time_now">now</string>
+    <string name="time_just_now">Just now</string>
+    <string name="time_minutes_ago">%1$d min ago</string>
+    <string name="time_hours_ago">%1$d h ago</string>
+    <string name="time_at">at %1$s</string>
+    <string name="time_today">Today</string>
+    <string name="time_yesterday">Yesterday</string>
 </resources>

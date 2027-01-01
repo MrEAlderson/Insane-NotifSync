@@ -22,12 +22,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.ui.MainViewModel
 
 @Composable
@@ -104,8 +106,8 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
     if (showDialog) {
         AlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text("Permissions Required") },
-            text = { Text("To sync messages automatically, this app needs Notification access, and ideally Location/Nearby devices for WiFi discovery. Please grant them in the next steps.") },
+            title = { Text(stringResource(R.string.permissions_title)) },
+            text = { Text(stringResource(R.string.permissions_text)) },
             confirmButton = {
                 Button(onClick = {
                     launcher.launch(permissionsToRequest)
@@ -114,10 +116,10 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         } catch (_: Exception) {}
                     }
-                }) { Text("Grant") }
+                }) { Text(stringResource(R.string.permissions_grant)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDialog = false }) { Text("Not Now") }
+                TextButton(onClick = { showDialog = false }) { Text(stringResource(R.string.not_now)) }
             },
         )
     }
@@ -126,16 +128,16 @@ fun PermissionWrapper(viewModel: MainViewModel, content: @Composable () -> Unit)
     if (showBatteryDialog && !showDialog && !batteryDialogDismissed) {
         AlertDialog(
             onDismissRequest = { batteryDialogDismissed = true },
-            title = { Text("Stay connected") },
-            text = { Text("Battery optimisation pauses the app while the screen is off, which disconnects your devices. Allow the app to run in the background to keep the connection.") },
+            title = { Text(stringResource(R.string.battery_title)) },
+            text = { Text(stringResource(R.string.battery_text)) },
             confirmButton = {
                 Button(onClick = {
                     batteryDialogDismissed = true
                     requestBatteryExemption(context)
-                }) { Text("Allow") }
+                }) { Text(stringResource(R.string.allow)) }
             },
             dismissButton = {
-                TextButton(onClick = { batteryDialogDismissed = true }) { Text("Not Now") }
+                TextButton(onClick = { batteryDialogDismissed = true }) { Text(stringResource(R.string.not_now)) }
             },
         )
     }
@@ -198,7 +200,7 @@ fun BackgroundLocationPrompt() {
 
     Column(modifier = Modifier.padding(vertical = 8.dp)) {
         Text(
-            "Wi-Fi Whitelist needs location access set to \"Allow all the time\" to read the Wi-Fi name while the app is closed.",
+            stringResource(R.string.location_prompt),
             style = MaterialTheme.typography.bodyMedium
         )
         Button(
@@ -207,6 +209,6 @@ fun BackgroundLocationPrompt() {
                 else fineLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
             },
             modifier = Modifier.padding(top = 8.dp)
-        ) { Text("Allow location") }
+        ) { Text(stringResource(R.string.location_allow)) }
     }
 }

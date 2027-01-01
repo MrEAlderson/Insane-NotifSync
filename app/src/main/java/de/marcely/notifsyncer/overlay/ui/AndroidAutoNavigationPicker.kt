@@ -37,10 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.NavigationLink
 import de.marcely.notifsyncer.share.maps.LinkPreview
 import de.marcely.notifsyncer.share.maps.LinkPreviewLoader
@@ -72,14 +75,14 @@ internal fun AndroidAutoNavigationPicker(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Where to?", color = colors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text("${links.size} places", color = colors.TextSecondary, fontSize = 14.sp, maxLines = 1)
+                Text(stringResource(R.string.places_where_to), color = colors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(pluralStringResource(R.plurals.places_count, links.size, links.size), color = colors.TextSecondary, fontSize = 14.sp, maxLines = 1)
             }
             IconButton(
                 onClick = onClose,
                 modifier = Modifier.size(56.dp).clip(CircleShape).background(colors.ButtonBg)
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.TextPrimary, modifier = Modifier.size(28.dp))
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close), tint = colors.TextPrimary, modifier = Modifier.size(28.dp))
             }
         }
         LazyColumn(
@@ -109,7 +112,7 @@ private fun DestinationRow(link: NavigationLink, onClick: () -> Unit) {
             .heightIn(min = 96.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(colors.Card)
-            .clickable(onClickLabel = "Navigate", onClick = onClick)
+            .clickable(onClickLabel = stringResource(R.string.card_navigate), onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -129,7 +132,7 @@ private fun DestinationRow(link: NavigationLink, onClick: () -> Unit) {
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = shown?.title ?: "Looking up…",
+                text = shown?.title ?: stringResource(R.string.places_looking_up),
                 color = colors.TextPrimary, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
@@ -141,7 +144,7 @@ private fun DestinationRow(link: NavigationLink, onClick: () -> Unit) {
             }
             if (shown != null && shown.stops.isNotEmpty()) {
                 Text(
-                    text = "via " + shown.stops.joinToString(" · "),
+                    text = stringResource(R.string.places_via, shown.stops.joinToString(" · ")),
                     color = colors.TextSecondary, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }

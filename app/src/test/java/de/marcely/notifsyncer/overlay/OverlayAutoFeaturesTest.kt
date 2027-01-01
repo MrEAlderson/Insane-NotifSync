@@ -96,4 +96,18 @@ class OverlayAutoFeaturesTest {
         val b = a.copy(key = "local_b", notificationId = 2)
         assertTrue(a.getConversationKey() != b.getConversationKey())
     }
+
+    @Test
+    fun answersInEveryLanguageOfTheApp() {
+        val yes = listOf("да", "так", "tak", "sì", "evet", "네", "có", "gửi đi", "Отправить", "wyślij", "보내 줘", "Gönder")
+        val no = listOf(
+            "нет", "не отправляй", "ні, дякую", "nie wysyłaj", "no, grazie", "hayır", "İptal", "iptal et",
+            "아니요", "보내지 마", "không", "không gửi", "đừng gửi",
+        )
+        val retry = listOf("изменить", "ні, змінити", "zmień", "cambia", "değiştir", "수정", "sửa lại")
+        yes.forEach { assertEquals(it, Answer.YES, OverlayVoiceTranslations.classifyAnswer(it)) }
+        no.forEach { assertEquals(it, Answer.NO, OverlayVoiceTranslations.classifyAnswer(it)) }
+        retry.forEach { assertEquals(it, Answer.RETRY, OverlayVoiceTranslations.classifyAnswer(it)) }
+        listOf("Отмена.", "İptal", "취소", "hủy").forEach { assertTrue(it, OverlayVoiceTranslations.isCancelCommand(it)) }
+    }
 }

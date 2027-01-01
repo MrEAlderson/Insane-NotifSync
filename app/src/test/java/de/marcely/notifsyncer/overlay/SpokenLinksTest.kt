@@ -40,4 +40,12 @@ class SpokenLinksTest {
         assertEquals("ein Google Maps Link", SpokenLinks.shorten("https://maps.app.goo.gl/a", "de"))
         assertEquals("Meet at 5.30, e.g. at the station", english("Meet at 5.30, e.g. at the station"))
     }
+
+    @Test
+    fun theWordOrderFollowsTheLanguage() {
+        val place = "https://www.google.com/maps/place/Ankara/@39.9,32.8,17z"
+        assertEquals("Ankara için bir Google Maps bağlantısı", SpokenLinks.shorten(place, "tr"))
+        assertEquals("ссылка Google Maps на Ankara", SpokenLinks.shorten(place, "ru"))
+        assertEquals("abcasd.de 링크", SpokenLinks.shorten("https://abcasd.de/x", "ko"))
+    }
 }

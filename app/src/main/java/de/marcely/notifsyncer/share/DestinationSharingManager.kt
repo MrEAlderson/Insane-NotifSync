@@ -81,10 +81,10 @@ class DestinationSharingManager(private val app: MessengerApp) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Destination Sharing",
+                app.getString(R.string.settings_destination),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Notifications for active destination sharing operations"
+                description = app.getString(R.string.destination_channel_text)
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -128,7 +128,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
 
         val shortcuts = devices.map { device ->
             // A shortcut without a name is an error, and the name is what the other device says.
-            val name = device.name.ifBlank { "Paired device" }
+            val name = device.name.ifBlank { app.getString(R.string.device_paired) }
             val intent = Intent(app, DestinationShareActivity::class.java).apply {
                 action = Intent.ACTION_SEND
                 type = "text/plain"
@@ -136,7 +136,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             }
             ShortcutInfoCompat.Builder(app, "dest_share_${device.id}")
                 .setShortLabel(name)
-                .setLongLabel("Send destination to $name")
+                .setLongLabel(app.getString(R.string.destination_send_to, name))
                 .setIcon(IconCompat.createWithResource(app, R.drawable.ic_notification))
                 .setIntent(intent)
                 .setCategories(setOf("de.marcely.notifsyncer.category.SHARE_DESTINATION"))
@@ -176,8 +176,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 updateNotification()
                 reportFailure(
                     item,
-                    if (sent) "$deviceName didn't confirm the destination."
-                    else "No device to receive it: $deviceName didn't connect within $timeoutMinutes minutes."
+                    if (sent) app.getString(R.string.destination_not_confirmed, deviceName)
+                    else app.resources.getQuantityString(R.plurals.destination_not_connected, timeoutMinutes, timeoutMinutes, deviceName)
                 )
             }
         }
@@ -216,7 +216,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             removeFromQueue(item.targetDeviceId)
             updateNotification()
             if (!event.accepted) {
-                reportFailure(item, "No device to receive it: ${item.targetDeviceName} has receiving destinations turned off.")
+                reportFailure(item, app.getString(R.string.destination_receiving_off, item.targetDeviceName))
             }
         }
     }
@@ -230,7 +230,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     private fun reportFailure(item: QueuedDestination, reason: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager.createNotificationChannel(
-                NotificationChannel(FAILED_CHANNEL_ID, "Undelivered Destinations", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(FAILED_CHANNEL_ID, app.getString(R.string.destination_channel_failed), NotificationManager.IMPORTANCE_HIGH)
             )
         }
         notificationManager.notify(
@@ -238,7 +238,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             FAILED_NOTIFICATION_ID,
             NotificationCompat.Builder(app, FAILED_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Destination not received")
+                .setContentTitle(app.getString(R.string.destination_not_received))
                 .setContentText(reason)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
                 .setAutoCancel(true)
@@ -265,23 +265,23 @@ class DestinationSharingManager(private val app: MessengerApp) {
         )
 
         val statusText = when {
-            syncingDeviceName != null -> "Syncing destination to $syncingDeviceName..."
+            syncingDeviceName != null -> app.getString(R.string.destination_syncing, syncingDeviceName)
             awaitingReply.containsAll(queuedDestinations.keys) && queuedDestinations.size == 1 ->
-                "Waiting for ${queuedDestinations.values.first().targetDeviceName} to confirm..."
+                app.getString(R.string.destination_waiting_confirm, queuedDestinations.values.first().targetDeviceName)
             queuedDestinations.size == 1 -> {
                 val targetName = queuedDestinations.values.first().targetDeviceName
-                "Waiting for $targetName to connect..."
+                app.getString(R.string.destination_waiting_connect, targetName)
             }
-            else -> "Waiting for ${queuedDestinations.size} target devices to connect..."
+            else -> app.resources.getQuantityString(R.plurals.destination_waiting_many, queuedDestinations.size, queuedDestinations.size)
         }
 
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Destination Sharing")
+            .setContentTitle(app.getString(R.string.settings_destination))
             .setContentText(statusText)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(R.drawable.ic_notification, "Cancel", cancelPendingIntent)
+            .addAction(R.drawable.ic_notification, app.getString(R.string.cancel), cancelPendingIntent)
             .build()
 
         notificationManager.notify(DESTINATION_SHARING_NOTIFICATION_ID, notification)
@@ -311,7 +311,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             lastReceivedTimestamp = event.timestamp
             val urlOrText = event.urlOrText
             recordInHistory(urlOrText)
-            Toast.makeText(app, "Received shared destination", Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, R.string.destination_received_shared, Toast.LENGTH_SHORT).show()
             openDestination(urlOrText)
         }
     }
@@ -319,7 +319,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     /** Remembers a place another device sent, if the location history is on. */
     fun recordInHistory(urlOrText: String, sender: String? = null) {
         if (!app.settingsManager.locationHistoryEnabled) return
-        val name = sender ?: app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: "Other device"
+        val name = sender ?: app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: app.getString(R.string.device_other)
         app.locationHistory.record(urlOrText, name, app.settingsManager.locationHistoryDays)
     }
 
@@ -330,7 +330,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
             val uri = resolveWithRetries(urlOrText)
             if (uri == null) {
                 // The short link itself leads nowhere but to an error page in a browser.
-                Toast.makeText(context, "Couldn't look up the map link, please send it again", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, R.string.destination_link_failed, Toast.LENGTH_LONG).show()
                 return@launch
             }
             launchMapsUri(context, urlOrText, uri)
@@ -421,7 +421,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
                 context.startActivity(fallbackIntent)
             } catch (e2: Exception) {
                 Log.e("DestinationSharing", "Failed to launch maps intent for: $urlOrText", e2)
-                Toast.makeText(context, "No app can open this destination", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, R.string.destination_no_app, Toast.LENGTH_LONG).show()
                 return
             }
         }
@@ -432,7 +432,7 @@ class DestinationSharingManager(private val app: MessengerApp) {
     private fun offerAsNotification(uri: Uri) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager.createNotificationChannel(
-                NotificationChannel(RECEIVED_CHANNEL_ID, "Received Destinations", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(RECEIVED_CHANNEL_ID, app.getString(R.string.destination_channel_received), NotificationManager.IMPORTANCE_HIGH)
             )
         }
         val open = PendingIntent.getActivity(
@@ -445,8 +445,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
             RECEIVED_NOTIFICATION_ID,
             NotificationCompat.Builder(app, RECEIVED_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Received destination")
-                .setContentText("Tap to open")
+                .setContentTitle(app.getString(R.string.destination_received))
+                .setContentText(app.getString(R.string.destination_tap_to_open))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -478,8 +478,8 @@ class DestinationSharingManager(private val app: MessengerApp) {
         if (answer == DriveByAuto.Answer.NOT_LISTENING) {
             val sameKey = context.packageManager.checkSignatures(context.packageName, DriveByAuto.PACKAGE) ==
                 PackageManager.SIGNATURE_MATCH
-            val hint = if (sameKey) "To navigate in DriveBy-Auto, update it, or turn on \"Assistant commands in car apps\" there."
-            else "DriveBy-Auto is signed with a different key than this app: it only takes destinations with root."
+            val hint = if (sameKey) R.string.destination_driveby_hint
+            else R.string.destination_driveby_key
             Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
         }
         return answer == DriveByAuto.Answer.TAKEN

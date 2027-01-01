@@ -25,7 +25,7 @@ class SpeechPlan(speechLanguages: List<String>, deviceTag: String, private val d
     /** The language our own words are written in: the primary one if there are words for it. */
     val phraseLanguage: String = if (primary in PHRASE_LANGUAGES) primary else "en"
 
-    /** For a segment of our own words. English ones standing in for e.g. Italian are read as English. */
+    /** For a segment of our own words. English ones standing in for e.g. Dutch are read as English. */
     val ownLanguage: String? = if (detect) segmentLanguage(phraseLanguage) else null
 
     /**
@@ -51,7 +51,7 @@ class SpeechPlan(speechLanguages: List<String>, deviceTag: String, private val d
     private fun segmentLanguage(language: String): String? = language.takeIf { it != primary }
 
     companion object {
-        private val PHRASE_LANGUAGES = setOf("en", "de", "fr", "es")
+        private val PHRASE_LANGUAGES = setOf("en", "de", "fr", "es", "it", "ru", "uk", "pl", "tr", "ko", "vi")
 
         fun baseOf(tag: String): String = tag.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT)
     }

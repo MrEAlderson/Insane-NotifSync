@@ -35,10 +35,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 
 @Composable
@@ -105,9 +107,9 @@ fun FloatingIconView(
         else -> Icons.Outlined.Notifications
     }
     val glyphDescription = when {
-        showNoNetworkWarning -> "No Wi-Fi or hotspot"
-        showNoDeviceWarning -> "Disconnected"
-        else -> "Notifications"
+        showNoNetworkWarning -> stringResource(R.string.empty_no_network)
+        showNoDeviceWarning -> stringResource(R.string.device_disconnected)
+        else -> stringResource(R.string.panel_title)
     }
 
     // The outer box keeps its full size either way, so the bubble stays as easy to grab.

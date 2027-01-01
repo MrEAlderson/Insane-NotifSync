@@ -130,6 +130,8 @@ object TextLanguage {
         add("ğışİ", "tr")
         add("å", "sv", "da", "nb")
         add("æø", "da", "nb")
+        // Without these, the accents Vietnamese shares with others would pass it off as Italian.
+        add("ơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ", "vi")
     }
 
     /** Everyday words of chats, per language. */
@@ -209,6 +211,9 @@ object TextLanguage {
             "da de daha çok az ne zaman nerede kim nasıl neden burada orada var yok ile için gibi sonra " +
             "önce şimdi her hiç şey iyi güzel teşekkürler teşekkür ederim merhaba selam lütfen bugün yarın " +
             "dün akşam gece geliyorum gel git tamam mı mi musun misin ama çünkü eğer ev iş gün",
+        "vi" to "là và của không có được này đó gì cho với tôi bạn anh em chị mình đang đã sẽ rồi nhé " +
+            "ở đâu bao giờ khi nào vậy thế cũng chưa về đi nhà ơi dạ vâng cảm ơn xin chào hôm nay mai " +
+            "ngày tối sáng chiều một nhiều ít rất quá lắm thì mà nhưng hay hoặc nếu vì sao ai",
     )
 
     private val wordLanguages: Map<String, List<String>> =

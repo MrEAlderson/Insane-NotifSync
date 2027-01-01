@@ -26,7 +26,7 @@ import java.util.concurrent.TimeoutException
 sealed interface InstallResult {
     /** The user closed Android's confirmation. */
     data object Cancelled : InstallResult
-    data class Failed(val message: String) : InstallResult
+    data class Failed(@androidx.annotation.StringRes val message: Int) : InstallResult
 }
 
 /** Downloads a release and installs it over this app. A successful install ends this process. */

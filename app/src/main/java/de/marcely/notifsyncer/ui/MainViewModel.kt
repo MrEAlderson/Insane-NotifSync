@@ -6,6 +6,7 @@ import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.NetPacket
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.security.SecurityManager
@@ -181,14 +182,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val error = withContext(Dispatchers.IO) {
                 try {
                     val json = app.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-                        ?: return@withContext "Couldn't read the file"
+                        ?: return@withContext app.getString(R.string.backup_read_failed)
                     app.settingsManager.importJson(json)
                     null
                 } catch (e: IllegalArgumentException) {
-                    e.message ?: "Not a settings file"
+                    e.message ?: app.getString(R.string.backup_not_settings)
                 } catch (e: Exception) {
                     android.util.Log.e("MainViewModel", "Settings import failed", e)
-                    "Couldn't read the file"
+                    app.getString(R.string.backup_read_failed)
                 }
             }
             if (error != null) {
@@ -215,7 +216,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (app.speechModelManager.isUsable(model)) return
         app.speechModelManager.download(model)
         viewModelScope.launch {
-            _uiFeedback.emit("Downloading the speech model again (see Voice & Speech)")
+            _uiFeedback.emit(app.getString(R.string.backup_model_again))
         }
     }
 
@@ -223,7 +224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportSettings(uri: android.net.Uri) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { writeSettings(uri) }
-            _uiFeedback.emit(if (ok) "Settings exported" else "Couldn't write the file")
+            _uiFeedback.emit(if (ok) app.getString(R.string.backup_exported) else app.getString(R.string.backup_write_failed))
         }
     }
 
@@ -462,8 +463,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.connectionManager.cancelSearch()
         viewModelScope.launch {
             _uiFeedback.emit(
-                if (app.settingsManager.autoStartMode == SettingsManager.AutoStartMode.MANUAL) "Search stopped."
-                else "Automatic connecting paused until the network changes."
+                if (app.settingsManager.autoStartMode == SettingsManager.AutoStartMode.MANUAL) app.getString(R.string.event_search_stopped)
+                else app.getString(R.string.event_connecting_paused)
             )
         }
     }
@@ -819,9 +820,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 if (connected) {
-                    _uiFeedback.emit("Successfully reconnected!")
+                    _uiFeedback.emit(app.getString(R.string.event_reconnected))
                 } else {
-                    _uiFeedback.emit("Reconnection attempt timed out. Make sure the other device is active.")
+                    _uiFeedback.emit(app.getString(R.string.event_reconnect_timeout))
                 }
             } finally {
                 // Not if a newer attempt for the same device replaced this one.
@@ -840,7 +841,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isStealthModeActive.value = newState
         if (newState) {
             viewModelScope.launch {
-                _uiFeedback.emit("Stealth Mode enabled. Requires LSposed module to be active.")
+                _uiFeedback.emit(app.getString(R.string.event_stealth_enabled))
             }
         }
     }

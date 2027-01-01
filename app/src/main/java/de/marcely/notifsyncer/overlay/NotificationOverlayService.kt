@@ -35,6 +35,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoHeadsUp
 import de.marcely.notifsyncer.overlay.ui.OverlayMicHost
 import de.marcely.notifsyncer.overlay.ui.AndroidAutoOverlayView
@@ -329,7 +330,7 @@ class NotificationOverlayService : Service() {
                     app.carAppsManager.recentConversations.collectAsStateWithLifecycle().value
                 } else emptyList()
                 val otherDeviceName = remember(carAppsEnabled, isConnected) {
-                    app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: "Other device"
+                    app.connectionManager.currentPeerId?.let { app.securityManager.getDeviceName(it) } ?: getString(R.string.device_other)
                 }
                 // Media is only watched (here and on the other device) while the Apps view shows.
                 // Re-applied on reconnects: the other device forgets the subscription.
@@ -481,7 +482,7 @@ class NotificationOverlayService : Service() {
     /** Opens a place somebody sent, like a shared destination; the panel gets out of the map's way. */
     private fun navigateTo(url: String) {
         togglePanel(false)
-        android.widget.Toast.makeText(this, "Opening destination…", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, R.string.destination_opening_now, android.widget.Toast.LENGTH_SHORT).show()
         app.destinationSharingManager.openDestination(url)
     }
 
@@ -513,11 +514,11 @@ class NotificationOverlayService : Service() {
         return try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             nm.createNotificationChannel(
-                android.app.NotificationChannel(VOICE_CHANNEL_ID, "Voice Replies", android.app.NotificationManager.IMPORTANCE_LOW)
+                android.app.NotificationChannel(VOICE_CHANNEL_ID, getString(R.string.mic_channel), android.app.NotificationManager.IMPORTANCE_LOW)
             )
             val notification = NotificationCompat.Builder(this, VOICE_CHANNEL_ID)
                 .setSmallIcon(de.marcely.notifsyncer.R.drawable.ic_notification)
-                .setContentTitle("Listening for your reply")
+                .setContentTitle(getString(R.string.mic_listening))
                 .setOngoing(true)
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

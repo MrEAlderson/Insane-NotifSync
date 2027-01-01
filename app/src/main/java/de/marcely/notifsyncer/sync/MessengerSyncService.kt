@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
 import de.marcely.notifsyncer.security.SecurityManager
 import android.service.notification.NotificationListenerService
@@ -222,9 +223,26 @@ class MessengerSyncService : NotificationListenerService() {
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.createNotificationChannel(NotificationChannel(MirrorRenderer.CHANNEL_ID, "Mirrored Notifications", NotificationManager.IMPORTANCE_DEFAULT))
-            notificationManager.createNotificationChannel(NotificationChannel("sync_status", "Sync Status", NotificationManager.IMPORTANCE_LOW))
+            notificationManager.createNotificationChannel(NotificationChannel(MirrorRenderer.CHANNEL_ID, getString(R.string.channel_mirrored), NotificationManager.IMPORTANCE_DEFAULT))
+            notificationManager.createNotificationChannel(NotificationChannel("sync_status", getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW))
+            // Made only when it is needed; if it exists, its name follows the language too.
+            if (notificationManager.getNotificationChannel("sync_background") != null) {
+                notificationManager.createNotificationChannel(NotificationChannel("sync_background", getString(R.string.channel_background), NotificationManager.IMPORTANCE_MIN))
+            }
         }
+    }
+
+    private var shownLanguage: String? = null
+
+    /** What is already on display elsewhere in Android follows a change of the language right away. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val language = getString(R.string.language_tag)
+        if (language == shownLanguage) return
+        shownLanguage = language
+        createNotificationChannels()
+        updateStatusNotification(app.connectionManager.connectionStatus.value)
+        app.destinationSharingManager.updateShortcuts()
     }
 
     private fun registerNetworkReceiver() {
@@ -464,7 +482,7 @@ class MessengerSyncService : NotificationListenerService() {
             MirrorRenderer.ACTION_CLICK -> {
                 val isStealth = isStealthMode()
                 if (!isStealth) {
-                    Toast.makeText(this, "Please open the notification on the sending device.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, R.string.event_open_on_sender, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -658,9 +676,9 @@ class MessengerSyncService : NotificationListenerService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (notificationManager.getNotificationChannel(channelId) == null) {
                 val channel = if (showStatus) {
-                    NotificationChannel(channelId, "Sync Status", NotificationManager.IMPORTANCE_LOW)
+                    NotificationChannel(channelId, getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW)
                 } else {
-                    NotificationChannel(channelId, "Background Sync", NotificationManager.IMPORTANCE_MIN)
+                    NotificationChannel(channelId, getString(R.string.channel_background), NotificationManager.IMPORTANCE_MIN)
                 }
                 notificationManager.createNotificationChannel(channel)
             }
@@ -670,8 +688,8 @@ class MessengerSyncService : NotificationListenerService() {
         val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Messenger Sync")
-            .setContentText(if (showStatus) status.toDisplayString() else "Running in the background")
+            .setContentTitle(getString(R.string.status_title))
+            .setContentText(if (showStatus) status.toDisplayString(this) else getString(R.string.status_background))
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .setPriority(if (showStatus) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)

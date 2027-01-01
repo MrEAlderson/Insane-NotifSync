@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.SpeechEngineType
 import de.marcely.notifsyncer.overlay.SpeechSegment
 import de.marcely.notifsyncer.overlay.stt.GoogleSpeechEngine
@@ -254,7 +255,7 @@ class VoiceReplyController(
             if (LocalSpeechEngine.baseLanguage(primary) !in LocalSpeechEngine.parakeetLanguages) {
                 if (showHints && !unsupportedLanguageHintShown) {
                     unsupportedLanguageHintShown = true
-                    Toast.makeText(context, "Parakeet doesn't support this language, using Google.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, R.string.mic_parakeet_language, Toast.LENGTH_LONG).show()
                 }
                 return null
             }
@@ -263,7 +264,7 @@ class VoiceReplyController(
         if (showHints && !missingModelHintShown) {
             missingModelHintShown = true
             val name = if (settings.overlaySpeechEngine == SpeechEngineType.PARAKEET) "Parakeet" else "Whisper"
-            Toast.makeText(context, "$name model not downloaded yet, using Google. Download it in the overlay settings.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.mic_model_missing, name), Toast.LENGTH_LONG).show()
         }
         return null
     }
@@ -289,11 +290,11 @@ class VoiceReplyController(
 
     private fun canListen(showHints: Boolean): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            if (showHints) Toast.makeText(context, "Please grant Microphone permission for voice replies", Toast.LENGTH_LONG).show()
+            if (showHints) Toast.makeText(context, R.string.mic_no_permission, Toast.LENGTH_LONG).show()
             return false
         }
         if (localModel(showHints) == null && !GoogleSpeechEngine.isAvailable(context)) {
-            if (showHints) Toast.makeText(context, "Speech recognition not available on this device. Download an on-device model in the overlay settings.", Toast.LENGTH_LONG).show()
+            if (showHints) Toast.makeText(context, R.string.mic_no_recognition, Toast.LENGTH_LONG).show()
             return false
         }
         return true
@@ -333,9 +334,9 @@ class VoiceReplyController(
         Log.w(TAG, "Recognition error $error ($detail) in $phase")
 
         when (error) {
-            SpeechError.LANGUAGE_UNAVAILABLE -> Toast.makeText(context, "Language pack not installed. Please download it in Google App -> Voice -> Languages, or use an on-device model.", Toast.LENGTH_LONG).show()
-            SpeechError.MIC_BLOCKED -> Toast.makeText(context, "Android blocked the microphone for the overlay.", Toast.LENGTH_LONG).show()
-            SpeechError.FAILED -> if (phase == Phase.DICTATING) Toast.makeText(context, "Voice recognition error" + (detail?.let { " ($it)" } ?: "") + ".", Toast.LENGTH_SHORT).show()
+            SpeechError.LANGUAGE_UNAVAILABLE -> Toast.makeText(context, R.string.mic_no_language_pack, Toast.LENGTH_LONG).show()
+            SpeechError.MIC_BLOCKED -> Toast.makeText(context, R.string.mic_blocked, Toast.LENGTH_LONG).show()
+            SpeechError.FAILED -> if (phase == Phase.DICTATING) Toast.makeText(context, detail?.let { context.getString(R.string.mic_error_detail, it) } ?: context.getString(R.string.mic_error), Toast.LENGTH_SHORT).show()
             SpeechError.NOT_UNDERSTOOD -> {}
         }
 

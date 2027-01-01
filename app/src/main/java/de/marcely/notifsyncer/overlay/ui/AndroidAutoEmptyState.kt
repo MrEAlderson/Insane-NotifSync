@@ -24,10 +24,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.marcely.notifsyncer.R
 
 /** Android Auto style empty state: one large icon and one short line. */
 @Composable
@@ -67,10 +69,10 @@ fun AndroidAutoEmptyState(
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = when {
-                    showPermissionWarning -> "Notification access needed"
-                    showNoNetwork -> "No Wi-Fi or hotspot"
-                    showNoDevice -> "No device connected"
-                    else -> "No new notifications"
+                    showPermissionWarning -> stringResource(R.string.empty_access)
+                    showNoNetwork -> stringResource(R.string.empty_no_network)
+                    showNoDevice -> stringResource(R.string.empty_no_device)
+                    else -> stringResource(R.string.empty_none)
                 },
                 color = colors.TextPrimary,
                 fontSize = 20.sp,
@@ -80,7 +82,7 @@ fun AndroidAutoEmptyState(
             if (showNoNetwork && !showPermissionWarning) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Connect to a Wi-Fi network or turn on the hotspot to reach your other device",
+                    text = stringResource(R.string.empty_no_network_text),
                     color = colors.TextSecondary,
                     fontSize = 15.sp,
                     textAlign = TextAlign.Center
@@ -89,7 +91,7 @@ fun AndroidAutoEmptyState(
             if (showPermissionWarning) {
                 Spacer(modifier = Modifier.height(20.dp))
                 AutoActionButton(
-                    text = "Open settings",
+                    text = stringResource(R.string.open_settings),
                     icon = null,
                     containerColor = colors.Accent,
                     contentColor = colors.OnAccent,
@@ -120,7 +122,7 @@ fun AndroidAutoNoNetworkBanner(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
-            text = "No Wi-Fi or hotspot: your other device can't be reached",
+            text = stringResource(R.string.banner_no_network),
             color = colors.TextPrimary,
             fontSize = 14.sp
         )

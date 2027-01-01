@@ -1,6 +1,7 @@
 package de.marcely.notifsyncer.update
 
 import android.os.SystemClock
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.marcely.notifsyncer.BuildConfig
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,7 @@ data class UpdateUiState(
     /** The newer release, once one was found. */
     val release: AppRelease? = null,
     val downloadProgress: Float = 0f,
-    val errorMessage: String? = null,
+    @StringRes val errorMessage: Int? = null,
     val isDialogVisible: Boolean = false
 ) {
     val isBusy: Boolean get() = phase == UpdatePhase.DOWNLOADING || phase == UpdatePhase.INSTALLING
@@ -156,8 +158,8 @@ class UpdateViewModel(
                 throw e
             } catch (_: Exception) {
                 fail(
-                    if (isDownloaded) "The update could not be installed."
-                    else "The download failed. Check your internet connection and try again."
+                    if (isDownloaded) R.string.update_not_installed
+                    else R.string.update_download_failed
                 )
             }
         }
@@ -177,7 +179,7 @@ class UpdateViewModel(
         }
     }
 
-    private fun fail(message: String) {
+    private fun fail(@StringRes message: Int) {
         _uiState.update { it.copy(phase = UpdatePhase.INSTALL_FAILED, errorMessage = message, isDialogVisible = true) }
     }
 

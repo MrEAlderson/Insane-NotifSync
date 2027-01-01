@@ -13,6 +13,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.util.LruCache
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.ConnectionManager
 import de.marcely.notifsyncer.network.ConnectionStatus
 import de.marcely.notifsyncer.network.NetPacket
@@ -633,7 +634,7 @@ class NotificationOverlayManager(private val context: Context) {
             scope.launch {
                 delay(REPLY_RESULT_WAIT_MS)
                 if (pendingReplies.remove(requestId) != null) {
-                    tellUser("No confirmation from the other device that your reply was sent")
+                    tellUser(R.string.reply_not_confirmed)
                 }
             }
         }
@@ -651,10 +652,10 @@ class NotificationOverlayManager(private val context: Context) {
                 if (index < 0) replies else replies.filterIndexed { i, _ -> i != index }
             }
         }
-        tellUser("Your reply couldn't be sent: the conversation is gone from the other device")
+        tellUser(R.string.reply_not_sent_gone)
     }
 
-    private fun tellUser(message: String) {
+    private fun tellUser(@androidx.annotation.StringRes message: Int) {
         scope.launch(Dispatchers.Main) {
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
         }
@@ -1021,7 +1022,7 @@ class NotificationOverlayManager(private val context: Context) {
             val isReply = action.remoteInputs?.any { it.resultKey != null } == true
             actions.add(
                 OverlayNotificationAction(
-                    title = action.title?.toString() ?: "Action",
+                    title = action.title?.toString() ?: context.getString(R.string.card_action),
                     isReply = isReply,
                     semanticAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) action.semanticAction else 0,
                     onPerform = { replyText ->
@@ -1130,7 +1131,7 @@ class NotificationOverlayManager(private val context: Context) {
         }
 
         val peerInfo = app.securityManager.getAuthorizedDevices().find { it.id == peerId }
-        val peerName = peerInfo?.name ?: "Remote Device"
+        val peerName = peerInfo?.name ?: context.getString(R.string.device_remote)
 
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
         val flags: Int = state.props.getProp(NotificationProperty.FLAGS) ?: 0

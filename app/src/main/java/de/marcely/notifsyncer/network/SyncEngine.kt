@@ -4,6 +4,7 @@ import android.os.Build
 import android.util.Base64
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.network.serializers.ImplSerializersModule
 import io.ktor.network.sockets.Socket
 import io.ktor.network.sockets.isClosed
@@ -637,7 +638,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             is NetPacket.NotAuthorized -> {
                 val name = app.securityManager.getDeviceName(conn.peerId)
                 Log.w("SyncEngine", "Received NotAuthorized from $name (${conn.peerId})")
-                app.syncController.onProtocolEvent("Authentication failed with $name.")
+                app.syncController.onProtocolEvent(app.getString(R.string.event_auth_failed, name))
                 disconnect(conn)
             }
             is NetPacket.PairingRequest -> {
@@ -676,7 +677,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                     isPairingUserInitiated = false
                     val peerName = (connectionStatus.value as? ConnectionStatus.Handshaking)?.peer ?: event.deviceName
                     updateStatus(conn, ConnectionStatus.Handshaking(peerName, isAuthorized = false, pin = null))
-                    app.syncController.onProtocolEvent("Pairing was declined by ${event.deviceName}.")
+                    app.syncController.onProtocolEvent(app.getString(R.string.event_pairing_declined, event.deviceName))
                 }
                 PeerSession.ResponseAnswer.Ignore ->
                     Log.w("SyncEngine", "Ignoring a pairing answer from ${conn.peerId} that nobody asked for")
@@ -732,7 +733,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
     private fun completePairing(conn: Connection, deviceName: String, key: ByteArray, announce: NetPacket? = null) {
         if (!app.securityManager.saveDeviceKey(conn.peerId, deviceName, key)) {
             Log.e("SyncEngine", "The pairing couldn't be saved")
-            app.syncController.onProtocolEvent("The pairing couldn't be saved. Please try again.")
+            app.syncController.onProtocolEvent(app.getString(R.string.event_pairing_not_saved))
             disconnect(conn)
             return
         }
@@ -791,7 +792,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
             isPairingUserInitiated = false
             val peerName = (connectionStatus.value as? ConnectionStatus.PairingRequested)?.request?.deviceName
                 ?: (connectionStatus.value as? ConnectionStatus.Handshaking)?.peer
-                ?: "Peer Device"
+                ?: app.getString(R.string.device_remote)
             updateStatus(conn, ConnectionStatus.Handshaking(peerName, isAuthorized = false, pin = null))
             delay(300.milliseconds)
             disconnect(conn)
@@ -808,7 +809,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                     val current = connectionStatus.value as? ConnectionStatus.Handshaking
                     // Not over a PIN that is shown already.
                     if (current?.pin == null) {
-                        updateStatus(conn, ConnectionStatus.Handshaking(current?.peer ?: "Peer Device", isAuthorized = false, pin = null))
+                        updateStatus(conn, ConnectionStatus.Handshaking(current?.peer ?: app.getString(R.string.device_remote), isAuthorized = false, pin = null))
                     }
                 }
             }
@@ -896,7 +897,7 @@ abstract class SyncEngine(protected val app: MessengerApp, private val testDevic
                 val isExplicitPairing = connectionStatus.value is ConnectionStatus.PairingRequested || isPairingUserInitiated
                 if (isExplicitPairing && !wasVerified && !isIntentionalDisconnect) {
                     scope.launch {
-                        app.syncController.onProtocolEvent("Pairing failed: Connection lost or handshake failed.")
+                        app.syncController.onProtocolEvent(app.getString(R.string.event_pairing_failed))
                     }
                 }
                 isPairingUserInitiated = false

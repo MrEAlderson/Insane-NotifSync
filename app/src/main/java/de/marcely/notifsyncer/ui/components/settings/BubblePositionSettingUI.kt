@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.marcely.notifsyncer.R
 import de.marcely.notifsyncer.overlay.BubblePosition
 import de.marcely.notifsyncer.overlay.FloatingIconForm
 import de.marcely.notifsyncer.ui.MainViewModel
@@ -91,10 +94,10 @@ internal fun BubblePositionSetting(
         if (storedY != BubblePosition.UNSET) storedY else BubblePosition.defaultY(screenHeight, windowPx, overhang)
     )
 
-    SettingsHeader("Position")
+    SettingsHeader(stringResource(R.string.bubble_position))
 
     Text(
-        "Drag the bubble or tap anywhere on the screen below.",
+        stringResource(R.string.bubble_position_text),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp)
@@ -114,19 +117,19 @@ internal fun BubblePositionSetting(
     )
 
     AxisSetting(
-        title = "Horizontal (X)",
+        title = stringResource(R.string.bubble_horizontal),
         axis = xAxis,
         px = x,
-        presets = listOf("Left" to 0f, "Center" to 0.5f, "Right" to 1f),
+        presets = listOf(stringResource(R.string.bubble_left) to 0f, stringResource(R.string.bubble_center) to 0.5f, stringResource(R.string.bubble_right) to 1f),
         enabled = enabled,
         onChange = { viewModel.setOverlayIconPosition(it, y) }
     )
 
     AxisSetting(
-        title = "Vertical (Y)",
+        title = stringResource(R.string.bubble_vertical),
         axis = yAxis,
         px = y,
-        presets = listOf("Top" to 0f, "Middle" to 0.5f, "Bottom" to 1f),
+        presets = listOf(stringResource(R.string.bubble_top) to 0f, stringResource(R.string.bubble_middle) to 0.5f, stringResource(R.string.bubble_bottom) to 1f),
         enabled = enabled,
         onChange = { viewModel.setOverlayIconPosition(x, it) }
     )
@@ -137,7 +140,7 @@ internal fun BubblePositionSetting(
     ) {
         TextButton(enabled = enabled && !isDefault, onClick = { viewModel.resetOverlayIconPosition() }) {
             Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text("Reset position", modifier = Modifier.padding(start = 6.dp))
+            Text(stringResource(R.string.bubble_reset), modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -157,6 +160,7 @@ private fun ScreenPreview(
     onMove: (Float, Float) -> Unit
 ) {
     val currentOnMove by rememberUpdatedState(onMove)
+    val previewDescription = stringResource(R.string.bubble_preview)
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -189,7 +193,7 @@ private fun ScreenPreview(
                 .clip(frame)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(3.dp, MaterialTheme.colorScheme.outlineVariant, frame)
-                .semantics { contentDescription = "Screen preview, drag to place the bubble" }
+                .semantics { contentDescription = previewDescription }
                 // The lambdas capture the sizes and axes, so they restart when those change.
                 .pointerInput(enabled, widthPx, heightPx, bubblePx, screenWidth, screenHeight) {
                     if (enabled) detectTapGestures { moveTo(it) }
@@ -269,7 +273,12 @@ private fun AxisSetting(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f).padding(end = 12.dp)
+            )
             Text(
                 "${(fraction * 100).roundToInt()} % · $px px",
                 style = MaterialTheme.typography.bodyMedium,
@@ -278,7 +287,7 @@ private fun AxisSetting(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = enabled && px > axis.min, onClick = { onChange(axis.clamp(px - nudge)) }) {
-                Icon(Icons.Default.Remove, contentDescription = "$title: move back")
+                Icon(Icons.Default.Remove, contentDescription = stringResource(R.string.bubble_move_back, title))
             }
             Slider(
                 value = fraction,
@@ -287,10 +296,10 @@ private fun AxisSetting(
                 modifier = Modifier.weight(1f)
             )
             IconButton(enabled = enabled && px < axis.max, onClick = { onChange(axis.clamp(px + nudge)) }) {
-                Icon(Icons.Default.Add, contentDescription = "$title: move forward")
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.bubble_move_forward, title))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             presets.forEach { (label, target) ->
                 FilterChip(
                     selected = px == axis.pxAt(target),
