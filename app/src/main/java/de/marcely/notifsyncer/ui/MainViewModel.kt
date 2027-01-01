@@ -404,6 +404,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutomationMaxSearchSeconds(seconds: Int) {
         app.settingsManager.automationMaxSearchSeconds = seconds
         _automationMaxSearchSeconds.value = seconds
+        if (app.settingsManager.isSearchConstant) app.connectionManager.skipRetryPause()
     }
 
     fun setAppTheme(theme: SettingsManager.AppTheme) {

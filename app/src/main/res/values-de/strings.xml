@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Wecker, Timer und SMS per Sprache im Auto, ausgeführt auf deinem Handy</string>
     <string name="settings_assistant_text">Wecker, Timer und SMS, um die du im Auto bittest, werden auf deinem Handy ausgeführt.</string>
     <string name="settings_assistant_needs">Benötigt DriveBy-Auto auf diesem oder einem gekoppelten Gerät</string>
-    <string name="settings_privileged">Privilegierte Funktionen</string>
     <string name="settings_stealth">Starker Tarnmodus</string>
     <string name="settings_stealth_text">Deaktiviert (derzeit instabil)</string>
     <string name="settings_stealth_warning">Warnung: Der starke Tarnmodus ist derzeit instabil und wurde deaktiviert.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Keine automatische Suche außerhalb deiner eingetragenen WLANs. Von Hand kannst du weiterhin verbinden.</string>
     <string name="auto_stop_away_hotspot">Keine automatische Suche, während der Hotspot dieses Handys aus ist. Von Hand kannst du weiterhin verbinden.</string>
     <string name="auto_search_duration">Suchdauer</string>
-    <string name="auto_search_duration_text">Wie lange jede Suche nach deinem anderen Gerät dauert. Wird es nicht gefunden, versucht es die App nach einer Pause von bis zu 2 Minuten erneut. Längeres Suchen braucht mehr Akku.\nNur eine Seite muss die andere finden. Bei einem Hotspot ist meist das Gerät schneller, das ihm beigetreten ist.</string>
+    <string name="auto_search_duration_text">Wie lange jede Suche nach deinem anderen Gerät dauert. Wird es nicht gefunden, versucht es die App nach einer Pause von bis zu 2 Minuten erneut. Längeres Suchen braucht mehr Akku. Beim höchsten Wert sucht sie ohne Pause.\nNur eine Seite muss die andere finden. Bei einem Hotspot ist meist das Gerät schneller, das ihm beigetreten ist.</string>
+    <string name="auto_search_constantly">Ständig</string>
     <string name="wifi_networks">Erlaubte Netzwerke</string>
     <string name="wifi_add_current">Aktuelles hinzufügen: %1$s</string>
     <string name="wifi_name">Netzwerkname (SSID)</string>

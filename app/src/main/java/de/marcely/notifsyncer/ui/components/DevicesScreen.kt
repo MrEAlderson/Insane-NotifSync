@@ -219,7 +219,7 @@ private fun NetworkErrorBanner(errorMessage: String, onRetry: () -> Unit) {
     }
 }
 
-/** Shown while devices are being searched for, with the time left and a way to stop it. */
+/** Shown while devices are being searched for, with the time left (if it ends) and a way to stop it. */
 @Composable
 private fun SearchingHint(search: P2pSyncEngine.SearchState?, onCancel: () -> Unit) {
     // Ticks once a second while shown; a new search restarts it.
@@ -229,7 +229,7 @@ private fun SearchingHint(search: P2pSyncEngine.SearchState?, onCancel: () -> Un
             kotlinx.coroutines.delay(1_000)
         }
     }
-    val secondsLeft = search?.let { (it.maxSeconds - (now - it.startedAt) / 1000).coerceAtLeast(0) }
+    val secondsLeft = search?.maxSeconds?.let { (it - (now - search.startedAt) / 1000).coerceAtLeast(0) }
     Surface(
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),

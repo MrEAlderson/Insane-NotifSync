@@ -4,6 +4,7 @@ import android.os.Build
 import android.util.Log
 import de.marcely.notifsyncer.MessengerApp
 import de.marcely.notifsyncer.R
+import de.marcely.notifsyncer.settings.SettingsManager
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.ServerSocket
@@ -45,8 +46,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     private val _search = MutableStateFlow<SearchState?>(null)
     val search = _search.asStateFlow()
 
-    /** A running search: whom it looks for, and since when / for how long at most. */
-    data class SearchState(val targets: Set<String>, val startedAt: Long, val maxSeconds: Int)
+    /**
+     * A running search: whom it looks for, and since when / for how long at most ([maxSeconds] is
+     * null if the next one follows without a pause).
+     */
+    data class SearchState(val targets: Set<String>, val startedAt: Long, val maxSeconds: Int?)
 
     /** The user cancelled the automatic search: the retry loop waits for a new trigger. */
     @Volatile private var autoSearchPaused = false
@@ -61,7 +65,8 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
         searchByUser = byUser
         val job = scope.launch(start = CoroutineStart.LAZY) { block() }
         searchJob = job
-        _search.value = SearchState(targets, System.currentTimeMillis(), maxSeconds)
+        val isConstant = app.settingsManager.isSearchConstant && app.settingsManager.autoStartMode != SettingsManager.AutoStartMode.MANUAL
+        _search.value = SearchState(targets, System.currentTimeMillis(), maxSeconds.takeUnless { isConstant })
         // Only if no newer search replaced it in the meantime.
         job.invokeOnCompletion { if (searchJob === job) _search.value = null }
         job.start()
@@ -435,11 +440,19 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
                 if (!autoSearchPaused && app.securityManager.getAuthorizedDevices().isNotEmpty() &&
                     !areAllDevicesConnected() && !isPeerConnected() &&
                     app.syncController.isAutomaticSearchAllowed()) {
-                    if (searchJob?.isActive != true) {
+                    val startedAt = System.currentTimeMillis()
+                    val running = searchJob?.takeIf { it.isActive } ?: run {
                         val maxSeconds = app.settingsManager.automationMaxSearchSeconds
                         launchSearch(missingDevices(), maxSeconds) {
                             searchForPeers(maxSeconds)
-                        }.join()
+                        }
+                    }
+                    running.join()
+                    if (app.settingsManager.isSearchConstant) {
+                        retryDelaySeconds = MIN_RETRY_DELAY_SECONDS
+                        // Straight on to the next search. Not if this one ended right away (e.g.
+                        // during pairing), or the loop would spin.
+                        if (System.currentTimeMillis() - startedAt >= MIN_RETRY_DELAY_SECONDS * 1000) continue
                     }
                     val wait = retryDelaySeconds
                     retryDelaySeconds = (wait * 2).coerceAtMost(MAX_RETRY_DELAY_SECONDS)
@@ -458,6 +471,11 @@ class P2pSyncEngine(app: MessengerApp, testDeviceId: String? = null) : SyncEngin
     /** Waits [seconds], or less if [requestRetrySoon] is called meanwhile. */
     private suspend fun waitForRetry(seconds: Long) {
         withTimeoutOrNull(seconds.seconds) { retryNow.receive() }
+    }
+
+    /** Ends the running pause between two searches; a search the user cancelled stays cancelled. */
+    fun skipRetryPause() {
+        retryNow.trySend(Unit)
     }
 
     /** Resets the backoff and wakes the retry loop, so a missing device is searched for now. */

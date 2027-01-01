@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Araçtan sesli alarm, zamanlayıcı ve SMS; telefonunuzda yapılır</string>
     <string name="settings_assistant_text">Araçta istediğiniz alarmlar, zamanlayıcılar ve SMS’ler telefonunuzda yapılır.</string>
     <string name="settings_assistant_needs">Burada veya eşlenen bir cihazda DriveBy-Auto gerekir</string>
-    <string name="settings_privileged">Ayrıcalıklı özellikler</string>
     <string name="settings_stealth">Yüksek gizlilik modu</string>
     <string name="settings_stealth_text">Kapalı (şu anda kararsız)</string>
     <string name="settings_stealth_warning">Uyarı: Yüksek gizlilik modu şu anda kararsız ve devre dışı bırakıldı.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Listedeki Wi-Fi ağlarınızın dışında otomatik arama yapılmaz. Yine de elle bağlanabilirsiniz.</string>
     <string name="auto_stop_away_hotspot">Bu telefonun hotspot’u kapalıyken otomatik arama yapılmaz. Yine de elle bağlanabilirsiniz.</string>
     <string name="auto_search_duration">Arama süresi</string>
-    <string name="auto_search_duration_text">Diğer cihazınız için her aramanın ne kadar süreceği. Bulunamazsa uygulama en fazla 2 dakikalık bir aradan sonra yeniden dener. Daha uzun süre daha fazla pil kullanır.\nBir tarafın diğerini bulması yeterlidir. Hotspot kullanırken genellikle ona katılan cihaz daha hızlıdır.</string>
+    <string name="auto_search_duration_text">Diğer cihazınız için her aramanın ne kadar süreceği. Bulunamazsa uygulama en fazla 2 dakikalık bir aradan sonra yeniden dener. Daha uzun süre daha fazla pil kullanır. En yüksek değerde ara vermeden arar.\nBir tarafın diğerini bulması yeterlidir. Hotspot kullanırken genellikle ona katılan cihaz daha hızlıdır.</string>
+    <string name="auto_search_constantly">Sürekli</string>
     <string name="wifi_networks">Onaylı ağlar</string>
     <string name="wifi_add_current">Geçerli ağı ekle: %1$s</string>
     <string name="wifi_name">Ağ adı (SSID)</string>

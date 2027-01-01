@@ -119,7 +119,6 @@
     <string name="settings_assistant_summary">Voice alarms, timers and texts from the car, done on your phone</string>
     <string name="settings_assistant_text">Alarms, timers and texts you ask for in the car are done on your phone.</string>
     <string name="settings_assistant_needs">Needs DriveBy-Auto here or on a paired device</string>
-    <string name="settings_privileged">Privileged Features</string>
     <string name="settings_stealth">High Stealth Mode</string>
     <string name="settings_stealth_text">Disabled (Currently unstable)</string>
     <string name="settings_stealth_warning">Warning: High Stealth Mode is currently unstable and has been disabled.</string>
@@ -143,7 +142,8 @@
     <string name="auto_stop_away_wifi">No automatic searching outside your listed Wi-Fi networks. You can still connect by hand.</string>
     <string name="auto_stop_away_hotspot">No automatic searching while this phone\'s hotspot is off. You can still connect by hand.</string>
     <string name="auto_search_duration">Search Duration</string>
-    <string name="auto_search_duration_text">How long each search for your other device lasts. If it isn\'t found, the app tries again after a pause of up to 2 minutes. Longer uses more battery.\nOnly one side needs to find the other. On a hotspot, the device that joined it is usually quicker.</string>
+    <string name="auto_search_duration_text">How long each search for your other device lasts. If it isn\'t found, the app tries again after a pause of up to 2 minutes. Longer uses more battery. At the highest value, it searches without a pause.\nOnly one side needs to find the other. On a hotspot, the device that joined it is usually quicker.</string>
+    <string name="auto_search_constantly">Constantly</string>
     <string name="wifi_networks">Approved Networks</string>
     <string name="wifi_add_current">Add current: %1$s</string>
     <string name="wifi_name">Network Name (SSID)</string>

@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Alarmes, minuteurs et SMS vocaux depuis la voiture, exécutés sur votre téléphone</string>
     <string name="settings_assistant_text">Les alarmes, minuteurs et SMS que vous demandez en voiture sont exécutés sur votre téléphone.</string>
     <string name="settings_assistant_needs">Nécessite DriveBy-Auto ici ou sur un appareil associé</string>
-    <string name="settings_privileged">Fonctionnalités privilégiées</string>
     <string name="settings_stealth">Mode furtif renforcé</string>
     <string name="settings_stealth_text">Désactivé (actuellement instable)</string>
     <string name="settings_stealth_warning">Attention : le mode furtif renforcé est actuellement instable et a été désactivé.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Pas de recherche automatique en dehors des réseaux Wi-Fi de votre liste. Vous pouvez toujours vous connecter manuellement.</string>
     <string name="auto_stop_away_hotspot">Pas de recherche automatique tant que le point d’accès de ce téléphone est désactivé. Vous pouvez toujours vous connecter manuellement.</string>
     <string name="auto_search_duration">Durée de la recherche</string>
-    <string name="auto_search_duration_text">Durée de chaque recherche de votre autre appareil. S’il n’est pas trouvé, l’appli réessaie après une pause de 2 minutes maximum. Une durée plus longue consomme plus de batterie.\nIl suffit que l’un des deux trouve l’autre. Avec un point d’accès, l’appareil qui s’y est connecté est généralement plus rapide.</string>
+    <string name="auto_search_duration_text">Durée de chaque recherche de votre autre appareil. S’il n’est pas trouvé, l’appli réessaie après une pause de 2 minutes maximum. Une durée plus longue consomme plus de batterie. À la valeur maximale, elle cherche sans pause.\nIl suffit que l’un des deux trouve l’autre. Avec un point d’accès, l’appareil qui s’y est connecté est généralement plus rapide.</string>
+    <string name="auto_search_constantly">En continu</string>
     <string name="wifi_networks">Réseaux approuvés</string>
     <string name="wifi_add_current">Ajouter l’actuel : %1$s</string>
     <string name="wifi_name">Nom du réseau (SSID)</string>

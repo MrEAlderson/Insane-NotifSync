@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Sveglie, timer e SMS vocali dall\'auto, eseguiti sul telefono</string>
     <string name="settings_assistant_text">Le sveglie, i timer e gli SMS che chiedi in auto vengono eseguiti sul telefono.</string>
     <string name="settings_assistant_needs">Richiede DriveBy-Auto qui o su un dispositivo associato</string>
-    <string name="settings_privileged">Funzioni privilegiate</string>
     <string name="settings_stealth">Modalità invisibile avanzata</string>
     <string name="settings_stealth_text">Disattivata (al momento instabile)</string>
     <string name="settings_stealth_warning">Attenzione: la modalità invisibile avanzata è al momento instabile ed è stata disattivata.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Nessuna ricerca automatica al di fuori delle reti Wi-Fi elencate. Puoi comunque connetterti manualmente.</string>
     <string name="auto_stop_away_hotspot">Nessuna ricerca automatica mentre l\'hotspot di questo telefono è spento. Puoi comunque connetterti manualmente.</string>
     <string name="auto_search_duration">Durata della ricerca</string>
-    <string name="auto_search_duration_text">Quanto dura ogni ricerca dell\'altro dispositivo. Se non viene trovato, l\'app riprova dopo una pausa fino a 2 minuti. Una durata maggiore consuma più batteria.\nBasta che uno dei due trovi l\'altro. Con un hotspot, di solito è più veloce il dispositivo che vi si è connesso.</string>
+    <string name="auto_search_duration_text">Quanto dura ogni ricerca dell\'altro dispositivo. Se non viene trovato, l\'app riprova dopo una pausa fino a 2 minuti. Una durata maggiore consuma più batteria. Al valore massimo cerca senza pause.\nBasta che uno dei due trovi l\'altro. Con un hotspot, di solito è più veloce il dispositivo che vi si è connesso.</string>
+    <string name="auto_search_constantly">Sempre</string>
     <string name="wifi_networks">Reti approvate</string>
     <string name="wifi_add_current">Aggiungi attuale: %1$s</string>
     <string name="wifi_name">Nome della rete (SSID)</string>

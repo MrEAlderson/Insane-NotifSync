@@ -22,6 +22,9 @@ class SettingsManager(private val context: Context) {
         /** The floating icon's background color until the user picks another. */
         const val DEFAULT_ICON_BG_COLOR = "#1C1E26"
 
+        /** Highest search duration. Stands for searching constantly, see [isSearchConstant]. */
+        const val CONSTANT_SEARCH_SECONDS = 180
+
         /** Marks an exported settings file (see exportJson). */
         private const val EXPORT_FORMAT = "insane-notif-sync-settings"
     }
@@ -63,6 +66,9 @@ class SettingsManager(private val context: Context) {
             if (value == automationMaxSearchSeconds) return
             prefs.edit().putInt("automation_max_search_seconds", value).apply()
         }
+
+    /** Automatic searches follow each other without a pause. */
+    val isSearchConstant: Boolean get() = automationMaxSearchSeconds >= CONSTANT_SEARCH_SECONDS
 
     /** Whitelist modes only: no automatic searching while their condition isn't met. */
     var stopSearchWhenAway: Boolean

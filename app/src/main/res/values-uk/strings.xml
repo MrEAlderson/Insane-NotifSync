@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Голосові будильники, таймери й SMS з авто, які виконує телефон</string>
     <string name="settings_assistant_text">Будильники, таймери й SMS, про які ви просите в авто, виконує ваш телефон.</string>
     <string name="settings_assistant_needs">Потрібен DriveBy-Auto на цьому або сполученому пристрої</string>
-    <string name="settings_privileged">Привілейовані функції</string>
     <string name="settings_stealth">Режим посиленого маскування</string>
     <string name="settings_stealth_text">Вимкнено (наразі нестабільний)</string>
     <string name="settings_stealth_warning">Увага: режим посиленого маскування наразі нестабільний і вимкнений.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Без автоматичного пошуку поза вказаними мережами Wi-Fi. Підключитися вручну можна й далі.</string>
     <string name="auto_stop_away_hotspot">Без автоматичного пошуку, доки точку доступу цього телефона вимкнено. Підключитися вручну можна й далі.</string>
     <string name="auto_search_duration">Тривалість пошуку</string>
-    <string name="auto_search_duration_text">Скільки триває кожен пошук іншого пристрою. Якщо його не знайдено, додаток спробує знову після паузи до 2 хвилин. Що довший пошук, то більше витрачається заряд.\nДостатньо, щоб одна сторона знайшла іншу. З точкою доступу зазвичай швидший той пристрій, який до неї підключився.</string>
+    <string name="auto_search_duration_text">Скільки триває кожен пошук іншого пристрою. Якщо його не знайдено, додаток спробує знову після паузи до 2 хвилин. Що довший пошук, то більше витрачається заряд. За максимального значення пошук триває без пауз.\nДостатньо, щоб одна сторона знайшла іншу. З точкою доступу зазвичай швидший той пристрій, який до неї підключився.</string>
+    <string name="auto_search_constantly">Постійно</string>
     <string name="wifi_networks">Дозволені мережі</string>
     <string name="wifi_add_current">Додати поточну: %1$s</string>
     <string name="wifi_name">Назва мережі (SSID)</string>

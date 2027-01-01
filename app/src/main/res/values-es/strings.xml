@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Alarmas, temporizadores y SMS por voz desde el coche, realizados en tu teléfono</string>
     <string name="settings_assistant_text">Las alarmas, los temporizadores y los SMS que pides en el coche se realizan en tu teléfono.</string>
     <string name="settings_assistant_needs">Necesita DriveBy-Auto aquí o en un dispositivo vinculado</string>
-    <string name="settings_privileged">Funciones privilegiadas</string>
     <string name="settings_stealth">Modo de alto sigilo</string>
     <string name="settings_stealth_text">Desactivado (actualmente inestable)</string>
     <string name="settings_stealth_warning">Advertencia: el modo de alto sigilo es inestable por ahora y se ha desactivado.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Sin búsqueda automática fuera de las redes wifi de tu lista. Puedes seguir conectándote a mano.</string>
     <string name="auto_stop_away_hotspot">Sin búsqueda automática mientras el punto de acceso de este teléfono esté desactivado. Puedes seguir conectándote a mano.</string>
     <string name="auto_search_duration">Duración de la búsqueda</string>
-    <string name="auto_search_duration_text">Cuánto dura cada búsqueda de tu otro dispositivo. Si no lo encuentra, la app vuelve a intentarlo tras una pausa de hasta 2 minutos. Cuanto más dure, más batería gasta.\nBasta con que uno de los dos encuentre al otro. Con un punto de acceso, el dispositivo que se ha unido a él suele ser más rápido.</string>
+    <string name="auto_search_duration_text">Cuánto dura cada búsqueda de tu otro dispositivo. Si no lo encuentra, la app vuelve a intentarlo tras una pausa de hasta 2 minutos. Cuanto más dure, más batería gasta. Con el valor máximo, busca sin pausas.\nBasta con que uno de los dos encuentre al otro. Con un punto de acceso, el dispositivo que se ha unido a él suele ser más rápido.</string>
+    <string name="auto_search_constantly">Siempre</string>
     <string name="wifi_networks">Redes aprobadas</string>
     <string name="wifi_add_current">Añadir la actual: %1$s</string>
     <string name="wifi_name">Nombre de la red (SSID)</string>

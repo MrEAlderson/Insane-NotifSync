@@ -164,6 +164,11 @@ class ConnectionManager(private val app: MessengerApp) {
         if (addressesChanged) engine.onNetworkChanged()
     }
 
+    /** The user switched to constant searching: don't sit out the current pause. */
+    fun skipRetryPause() {
+        _engine.value?.skipRetryPause()
+    }
+
     fun connectAll() {
         if (app.securityManager.getAuthorizedDevices().isEmpty()) {
             return

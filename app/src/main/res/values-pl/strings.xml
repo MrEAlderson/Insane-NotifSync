@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Głosowe alarmy, minutniki i SMS-y z samochodu, wykonywane na telefonie</string>
     <string name="settings_assistant_text">Alarmy, minutniki i SMS-y, o które prosisz w samochodzie, wykonuje Twój telefon.</string>
     <string name="settings_assistant_needs">Wymaga DriveBy-Auto na tym lub sparowanym urządzeniu</string>
-    <string name="settings_privileged">Funkcje uprzywilejowane</string>
     <string name="settings_stealth">Tryb silnego ukrycia</string>
     <string name="settings_stealth_text">Wyłączony (obecnie niestabilny)</string>
     <string name="settings_stealth_warning">Uwaga: tryb silnego ukrycia jest obecnie niestabilny i został wyłączony.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Bez automatycznego szukania poza podanymi sieciami Wi-Fi. Nadal możesz połączyć się ręcznie.</string>
     <string name="auto_stop_away_hotspot">Bez automatycznego szukania, gdy hotspot tego telefonu jest wyłączony. Nadal możesz połączyć się ręcznie.</string>
     <string name="auto_search_duration">Czas szukania</string>
-    <string name="auto_search_duration_text">Jak długo trwa każde szukanie drugiego urządzenia. Jeśli nie zostanie znalezione, aplikacja spróbuje ponownie po przerwie do 2 minut. Dłuższe szukanie zużywa więcej baterii.\nWystarczy, że jedna strona znajdzie drugą. Przy hotspocie zwykle szybsze jest urządzenie, które do niego dołączyło.</string>
+    <string name="auto_search_duration_text">Jak długo trwa każde szukanie drugiego urządzenia. Jeśli nie zostanie znalezione, aplikacja spróbuje ponownie po przerwie do 2 minut. Dłuższe szukanie zużywa więcej baterii. Przy najwyższej wartości szuka bez przerwy.\nWystarczy, że jedna strona znajdzie drugą. Przy hotspocie zwykle szybsze jest urządzenie, które do niego dołączyło.</string>
+    <string name="auto_search_constantly">Ciągle</string>
     <string name="wifi_networks">Dozwolone sieci</string>
     <string name="wifi_add_current">Dodaj bieżącą: %1$s</string>
     <string name="wifi_name">Nazwa sieci (SSID)</string>

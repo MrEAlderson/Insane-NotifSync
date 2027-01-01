@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Báo thức, hẹn giờ và SMS bằng giọng nói từ ô tô, thực hiện trên điện thoại</string>
     <string name="settings_assistant_text">Báo thức, hẹn giờ và SMS bạn yêu cầu trên ô tô được thực hiện trên điện thoại.</string>
     <string name="settings_assistant_needs">Cần DriveBy-Auto trên thiết bị này hoặc thiết bị đã ghép nối</string>
-    <string name="settings_privileged">Tính năng đặc quyền</string>
     <string name="settings_stealth">Chế độ ẩn nâng cao</string>
     <string name="settings_stealth_text">Đã tắt (hiện chưa ổn định)</string>
     <string name="settings_stealth_warning">Cảnh báo: Chế độ ẩn nâng cao hiện chưa ổn định và đã bị tắt.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Không tự động tìm ngoài các mạng Wi-Fi trong danh sách. Bạn vẫn có thể kết nối thủ công.</string>
     <string name="auto_stop_away_hotspot">Không tự động tìm khi điểm phát sóng của điện thoại này đang tắt. Bạn vẫn có thể kết nối thủ công.</string>
     <string name="auto_search_duration">Thời gian tìm</string>
-    <string name="auto_search_duration_text">Mỗi lần tìm thiết bị kia của bạn kéo dài bao lâu. Nếu không thấy, ứng dụng thử lại sau khi nghỉ tối đa 2 phút. Tìm lâu hơn sẽ tốn pin hơn.\nChỉ cần một bên tìm thấy bên kia. Khi dùng điểm phát sóng, thiết bị kết nối vào thường nhanh hơn.</string>
+    <string name="auto_search_duration_text">Mỗi lần tìm thiết bị kia của bạn kéo dài bao lâu. Nếu không thấy, ứng dụng thử lại sau khi nghỉ tối đa 2 phút. Tìm lâu hơn sẽ tốn pin hơn. Ở mức cao nhất, ứng dụng tìm liên tục không nghỉ.\nChỉ cần một bên tìm thấy bên kia. Khi dùng điểm phát sóng, thiết bị kết nối vào thường nhanh hơn.</string>
+    <string name="auto_search_constantly">Liên tục</string>
     <string name="wifi_networks">Mạng được chấp thuận</string>
     <string name="wifi_add_current">Thêm mạng hiện tại: %1$s</string>
     <string name="wifi_name">Tên mạng (SSID)</string>

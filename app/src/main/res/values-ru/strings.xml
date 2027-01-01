@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">Голосовые будильники, таймеры и SMS из машины, выполняемые на телефоне</string>
     <string name="settings_assistant_text">Будильники, таймеры и SMS, о которых вы просите в машине, выполняет ваш телефон.</string>
     <string name="settings_assistant_needs">Нужен DriveBy-Auto на этом или сопряжённом устройстве</string>
-    <string name="settings_privileged">Привилегированные функции</string>
     <string name="settings_stealth">Режим усиленной маскировки</string>
     <string name="settings_stealth_text">Отключён (пока нестабилен)</string>
     <string name="settings_stealth_warning">Внимание: режим усиленной маскировки пока нестабилен и отключён.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">Без автоматического поиска за пределами указанных сетей Wi-Fi. Подключиться вручную по-прежнему можно.</string>
     <string name="auto_stop_away_hotspot">Без автоматического поиска, пока точка доступа этого телефона выключена. Подключиться вручную по-прежнему можно.</string>
     <string name="auto_search_duration">Длительность поиска</string>
-    <string name="auto_search_duration_text">Сколько длится каждый поиск другого устройства. Если оно не найдено, приложение повторит попытку после паузы до 2 минут. Чем дольше поиск, тем больше расход батареи.\nДостаточно, чтобы одна сторона нашла другую. При использовании точки доступа обычно быстрее то устройство, которое к ней подключилось.</string>
+    <string name="auto_search_duration_text">Сколько длится каждый поиск другого устройства. Если оно не найдено, приложение повторит попытку после паузы до 2 минут. Чем дольше поиск, тем больше расход батареи. При максимальном значении поиск идёт без пауз.\nДостаточно, чтобы одна сторона нашла другую. При использовании точки доступа обычно быстрее то устройство, которое к ней подключилось.</string>
+    <string name="auto_search_constantly">Постоянно</string>
     <string name="wifi_networks">Разрешённые сети</string>
     <string name="wifi_add_current">Добавить текущую: %1$s</string>
     <string name="wifi_name">Имя сети (SSID)</string>

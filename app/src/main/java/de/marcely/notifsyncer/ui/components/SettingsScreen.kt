@@ -142,6 +142,28 @@ fun SettingsScreen(
                                     enabled = showNotifications,
                                     onCheckedChange = { viewModel.setSwipeSyncEnabled(it) }
                                 )
+
+                                Column {
+                                    SettingsActionItem(
+                                        title = stringResource(R.string.settings_stealth),
+                                        description = stringResource(R.string.settings_stealth_text),
+                                        icon = Icons.Default.Security,
+                                        action = {
+                                            Switch(
+                                                checked = false,
+                                                enabled = false,
+                                                onCheckedChange = {}
+                                            )
+                                        },
+                                        onClick = {}
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_stealth_warning),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -313,40 +335,6 @@ fun SettingsScreen(
                     }*/
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader(stringResource(R.string.settings_privileged))
-
-                    Column {
-                        SettingsActionItem(
-                            title = stringResource(R.string.settings_stealth),
-                            description = stringResource(R.string.settings_stealth_text),
-                            icon = Icons.Default.Security,
-                            action = {
-                                Switch(
-                                    checked = false,
-                                    enabled = false,
-                                    onCheckedChange = {}
-                                )
-                            },
-                            onClick = {}
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_stealth_warning),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 4.dp)
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    SettingsHeader(stringResource(R.string.settings_appearance))
-                
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_theme), fontWeight = FontWeight.Medium) },
-                        supportingContent = { ThemeSelector(appTheme, viewModel) },
-                        leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) }
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     SettingsHeader(stringResource(R.string.settings_automation))
                 }
 
@@ -425,14 +413,30 @@ fun SettingsScreen(
                             Slider(
                                 value = maxSearchSeconds.toFloat(),
                                 onValueChange = { viewModel.setAutomationMaxSearchSeconds(it.toInt()) },
-                                valueRange = 5f..180f,
+                                valueRange = 5f..SettingsManager.CONSTANT_SEARCH_SECONDS.toFloat(),
                                 steps = 34,
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(16.dp))
-                            Text(stringResource(R.string.duration_seconds, maxSearchSeconds.toString()), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (maxSearchSeconds >= SettingsManager.CONSTANT_SEARCH_SECONDS) stringResource(R.string.auto_search_constantly)
+                                else stringResource(R.string.duration_seconds, maxSearchSeconds.toString()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
+                }
+
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    SettingsHeader(stringResource(R.string.settings_appearance))
+
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.settings_theme), fontWeight = FontWeight.Medium) },
+                        supportingContent = { ThemeSelector(appTheme, viewModel) },
+                        leadingContent = { Icon(Icons.Default.Palette, contentDescription = null) }
+                    )
                 }
 
                 item {

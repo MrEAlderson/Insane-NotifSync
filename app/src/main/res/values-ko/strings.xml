@@ -115,7 +115,6 @@
     <string name="settings_assistant_summary">차에서 음성으로 요청한 알람, 타이머, 문자를 휴대전화에서 실행</string>
     <string name="settings_assistant_text">차에서 요청한 알람, 타이머, 문자가 휴대전화에서 실행됩니다.</string>
     <string name="settings_assistant_needs">이 기기 또는 페어링된 기기에 DriveBy-Auto 필요</string>
-    <string name="settings_privileged">특수 권한 기능</string>
     <string name="settings_stealth">강력 스텔스 모드</string>
     <string name="settings_stealth_text">사용 중지됨(현재 불안정)</string>
     <string name="settings_stealth_warning">경고: 강력 스텔스 모드는 현재 불안정하여 사용 중지되었습니다.</string>
@@ -139,7 +138,8 @@
     <string name="auto_stop_away_wifi">목록에 있는 Wi-Fi 네트워크 밖에서는 자동으로 검색하지 않습니다. 직접 연결할 수는 있습니다.</string>
     <string name="auto_stop_away_hotspot">이 휴대전화의 핫스팟이 꺼져 있는 동안에는 자동으로 검색하지 않습니다. 직접 연결할 수는 있습니다.</string>
     <string name="auto_search_duration">검색 시간</string>
-    <string name="auto_search_duration_text">다른 기기를 한 번 검색할 때 걸리는 시간입니다. 찾지 못하면 최대 2분 쉬었다가 다시 시도합니다. 길수록 배터리를 더 사용합니다.\n한쪽만 상대를 찾으면 됩니다. 핫스팟에서는 보통 접속한 기기가 더 빠릅니다.</string>
+    <string name="auto_search_duration_text">다른 기기를 한 번 검색할 때 걸리는 시간입니다. 찾지 못하면 최대 2분 쉬었다가 다시 시도합니다. 길수록 배터리를 더 사용합니다. 최댓값으로 설정하면 쉬지 않고 계속 검색합니다.\n한쪽만 상대를 찾으면 됩니다. 핫스팟에서는 보통 접속한 기기가 더 빠릅니다.</string>
+    <string name="auto_search_constantly">계속</string>
     <string name="wifi_networks">승인된 네트워크</string>
     <string name="wifi_add_current">현재 네트워크 추가: %1$s</string>
     <string name="wifi_name">네트워크 이름(SSID)</string>

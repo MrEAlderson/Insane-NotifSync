@@ -41,7 +41,7 @@ internal object SettingsSchema {
             "ssid_whitelist", "whitelist"
         )) put(key, TextSet)
 
-        put("automation_max_search_seconds", Whole(5..180))
+        put("automation_max_search_seconds", Whole(5..SettingsManager.CONSTANT_SEARCH_SECONDS))
         put("destination_sharing_timeout_minutes", Whole(1..60))
         put("location_history_days", Whole(1..90))
         put("overlay_collapsed_conversation_messages", Whole(1..10))
