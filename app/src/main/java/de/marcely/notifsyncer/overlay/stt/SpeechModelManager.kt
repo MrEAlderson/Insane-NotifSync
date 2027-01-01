@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -181,6 +182,9 @@ class SpeechModelManager(context: Context) {
         downloads[model] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var done = 0L
             try {
+                // Undispatched, this is still the caller's (main) thread, and withContext(IO) wouldn't
+                // leave it: the scope is on IO already. yield() does.
+                yield()
                 for (part in parts) {
                     fileLocks.getValue(part).withLock {
                         for (file in part.files) {
@@ -227,6 +231,7 @@ class SpeechModelManager(context: Context) {
         // Undispatched, so that a download started right after this waits its turn.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             fileLocks.getValue(model).withLock {
+                yield() // Off the caller's thread, see download().
                 if (model == SpeechModel.LANGUAGE_ID) LanguageId.release()
                 val released = CompletableDeferred<Unit>()
                 runOnWorker {
@@ -234,7 +239,7 @@ class SpeechModelManager(context: Context) {
                     released.complete(Unit)
                 }
                 released.await()
-                withContext(Dispatchers.IO) { dirOf(model).deleteRecursively() }
+                dirOf(model).deleteRecursively()
             }
         }
     }
