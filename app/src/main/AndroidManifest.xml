@@ -61,6 +61,12 @@
             android:foregroundServiceType="microphone"
             android:exported="false" />
 
+        <!-- Only started on FYT head units, which need this very process name (see ToneService). -->
+        <service
+            android:name="de.marcely.notifsyncer.overlay.ui.ToneService"
+            android:process=":com.fyt.tones"
+            android:exported="false" />
+
         <meta-data
             android:name="libxposed_module"
             android:value="true" />

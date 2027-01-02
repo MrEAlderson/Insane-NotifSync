@@ -59,6 +59,8 @@ class MessengerApp : Application() {
     @SuppressLint("HardwareIds")
     override fun onCreate() {
         super.onCreate()
+        // That process only plays tones: no second sync in there.
+        if (de.marcely.notifsyncer.overlay.ui.ToneService.isOwnProcess()) return
         instance = this
 
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)

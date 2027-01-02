@@ -10,12 +10,32 @@ import java.util.Locale
 
 enum class SoundType { BLINK, INVERTED_BLINK }
 
-fun playSound(type: SoundType, force: Boolean = false) {
-    val settings = runCatching { de.marcely.notifsyncer.MessengerApp.instance.settingsManager }.getOrNull()
+/** Plays a listening tone as set in the settings. Returns whether it will be heard. */
+fun playSound(type: SoundType, force: Boolean = false): Boolean {
+    val app = runCatching { de.marcely.notifsyncer.MessengerApp.instance }.getOrNull()
+    val settings = runCatching { app?.settingsManager }.getOrNull()
     // force: the settings' test button plays it even while the tones are off.
-    if (!force && settings?.overlaySoundEnabled == false) return
+    if (!force && settings?.overlaySoundEnabled == false) return false
     val volume = (settings?.overlaySoundVolume ?: 1f).coerceIn(0f, 3f)
     val usage = settings?.overlaySoundChannel?.usage ?: android.media.AudioAttributes.USAGE_NOTIFICATION
+    // Played from this process, it would stop the radio on these head units: rather no tone then.
+    if (app != null && ToneHelper.isNeeded(app)) return ToneHelper.play(type, usage, volume)
+    playTone(type, usage, volume)
+    return true
+}
+
+/** The settings' test button, which has no voice reply around it that keeps [ToneHelper] ready. */
+fun playTestSound(context: android.content.Context) {
+    val holder = "test"
+    ToneHelper.hold(context, holder)
+    ToneHelper.whenReady {
+        playSound(SoundType.BLINK, force = true)
+        ToneHelper.release(context, holder)
+    }
+}
+
+/** Plays a tone from the process this is called in. */
+internal fun playTone(type: SoundType, usage: Int, volume: Float) {
     try {
         val sampleRate = 16000
         val numSamples = sampleRate / 5 // 200ms

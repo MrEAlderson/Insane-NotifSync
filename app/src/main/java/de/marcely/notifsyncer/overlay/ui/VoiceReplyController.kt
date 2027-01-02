@@ -88,6 +88,7 @@ class VoiceReplyController(
     /** One more try per step when nothing was understood. */
     private var retriesLeft = 2
     private val focusHolder = "recognizer@" + System.identityHashCode(this)
+    private val toneHolder = "voice@" + System.identityHashCode(this)
 
     companion object {
         private const val TAG = "VoiceReply"
@@ -95,6 +96,8 @@ class VoiceReplyController(
         private const val START_TONE_MS = 200
         /** A sound is heard a little after it is played. */
         private const val TONE_LATENCY_MS = 60
+        /** And a little later still if [ToneHelper] plays it. */
+        private const val TONE_HELPER_LATENCY_MS = 60
 
         /** The "model not downloaded, using Google" hint is shown once per app start. */
         @Volatile
@@ -183,6 +186,7 @@ class VoiceReplyController(
         session++
         stopRecognizer()
         phase = Phase.IDLE
+        ToneHelper.release(context, toneHolder)
     }
 
     /** Asks "send it?", or in [searchMode] hands the text on right away. */
@@ -217,6 +221,9 @@ class VoiceReplyController(
         // next step speaks. Silent: the next step either plays its own sound or none at all.
         stopRecognizer(playSound = false)
         phase = newPhase
+        // Ready by the time the question has been read out.
+        if (newPhase == Phase.IDLE) ToneHelper.release(context, toneHolder)
+        else if (app.settingsManager.overlaySoundEnabled) ToneHelper.hold(context, toneHolder)
         retriesLeft = 2
         return session
     }
@@ -356,6 +363,15 @@ class VoiceReplyController(
 
     private fun listen(yesNo: Boolean, s: Int) {
         if (session != s) return
+        // Only a reply started by its button, on a head unit that needs the helper, waits here.
+        if (app.settingsManager.overlaySoundEnabled && ToneHelper.isNeeded(context)) {
+            ToneHelper.whenReady { if (session == s) startListening(yesNo, s) }
+        } else {
+            startListening(yesNo, s)
+        }
+    }
+
+    private fun startListening(yesNo: Boolean, s: Int) {
         stopRecognizer(playSound = false)
         val model = localModel(showHints = false)
         val detect = detectsLanguage()
@@ -373,10 +389,10 @@ class VoiceReplyController(
         // Recording from the overlay needs a (short) microphone foreground service. Google's
         // recognizer records on the app's behalf, so it needs it just as much.
         holdsMicForeground = OverlayMicHost.enter()
-        playSound(SoundType.BLINK)
         // Timed from the tone's start: the microphone opens a little later.
-        val toneEndsAt = if (app.settingsManager.overlaySoundEnabled) {
-            SystemClock.uptimeMillis() + START_TONE_MS + TONE_LATENCY_MS
+        val toneEndsAt = if (playSound(SoundType.BLINK)) {
+            SystemClock.uptimeMillis() + START_TONE_MS + TONE_LATENCY_MS +
+                if (ToneHelper.isNeeded(context)) TONE_HELPER_LATENCY_MS else 0
         } else 0L
 
         val request = ListenRequest(

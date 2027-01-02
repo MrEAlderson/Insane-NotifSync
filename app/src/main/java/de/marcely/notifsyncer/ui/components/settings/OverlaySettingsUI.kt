@@ -826,7 +826,7 @@ private fun VoicePage(viewModel: MainViewModel, enabled: Boolean) {
         Row(modifier = Modifier.padding(horizontal = 16.dp)) {
             OutlinedButton(
                 enabled = enabled,
-                onClick = { de.marcely.notifsyncer.overlay.ui.playSound(de.marcely.notifsyncer.overlay.ui.SoundType.BLINK, force = true) }
+                onClick = { de.marcely.notifsyncer.overlay.ui.playTestSound(context) }
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
